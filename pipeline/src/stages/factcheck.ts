@@ -1,0 +1,245 @@
+// Stage 5: fact and policy check (automatic gate). Code checks first, then an independent checker
+// that starts with no context from the writer, then a policy review. Flagged paragraphs go back to
+// the writer for up to `script.repairRounds` rounds. If you edited the script at checkpoint B, your
+// version is checked as written and never auto-repaired.
+import fs from "node:fs";
+import path from "node:path";
+import { findPhrases, overlap, wordCount } from "../checks/lint";
+import { styleIssues } from "../checks/style";
+import { untracedNumbers, findNumbers } from "../checks/numbers";
+import { contextAround } from "../checks/quotes";
+import { channelBrief, loadPrompt } from "../core/prompts";
+import { log } from "../core/log";
+import type { Stage, StageContext } from "../core/runner";
+import {
+  ClaimCheckLlm,
+  DossierSchema,
+  OutlineSchema,
+  PolicyLlm,
+  RevisedParagraphsLlm,
+  ScriptSchema,
+  type Dossier,
+  type Factcheck,
+  type Issue,
+  type Outline,
+  type Script,
+} from "../schemas";
+
+export const factcheckStage: Stage = {
+  name: "factcheck",
+  inputs: (ctx) => ["dossier.json", "outline.json", "script.voiced.json", ...(ctx.store.has("script.edited.json") ? ["script.edited.json"] : [])],
+  outputs: ["script.json", "factcheck.json"],
+  prompts: ["factcheck-claims", "factcheck-policy", "script-repair"],
+  configKeys: ["script", "similarity"],
+  run: async (ctx) => {
+    const dossier = ctx.store.read("dossier.json", DossierSchema);
+    const outline = ctx.store.read("outline.json", OutlineSchema);
+    const edited = ctx.store.has("script.edited.json");
+    let script = ctx.store.read(edited ? "script.edited.json" : "script.voiced.json", ScriptSchema);
+    const maxRounds = edited ? 0 : ctx.config.script.repairRounds;
+
+    let round = 0;
+    let issues: Issue[] = [];
+    let checks: Factcheck["checks"] = [];
+    let similarity: Factcheck["similarity"] = { maxOverlap: 0, against: null };
+    for (;;) {
+      const code = codeChecks(ctx, script, dossier, outline);
+      similarity = code.similarity;
+      // One checker: the model selected for the fact_checker role (the control panel's AI model).
+      const fc = await claimCheck(ctx, script, dossier, round);
+      const policy = await policyCheck(ctx, script, round);
+      checks = fc.checks;
+      issues = [...code.issues, ...fc.issues, ...policy];
+
+      const fixable = issues.filter((i) => i.paragraph && i.type !== "word_count" && i.type !== "repeated_opener");
+      if (fixable.length === 0 || round >= maxRounds) break;
+      round++;
+      log.info(`factcheck round ${round}: repairing ${new Set(fixable.map((i) => i.paragraph)).size} paragraphs`);
+      script = await repair(ctx, script, dossier, fixable, round);
+    }
+
+    const passed = !issues.some((i) => i.severity === "block");
+    ctx.store.writeJson("script.json", script);
+    const report: Factcheck = { rounds: round, passed, issues, checks, similarity };
+    ctx.store.writeJson("factcheck.json", report);
+    const blocks = issues.filter((i) => i.severity === "block").length;
+    const warns = issues.length - blocks;
+    return {
+      status: "done",
+      message: passed
+        ? `passed after ${round} repair round(s)${warns ? `, ${warns} warning(s)` : ""}`
+        : `${blocks} blocking issue(s) remain for you to resolve at checkpoint B`,
+    };
+  },
+};
+
+export function codeChecks(
+  ctx: Pick<StageContext, "bible" | "config" | "dataRoot" | "history" | "store">,
+  script: Script,
+  dossier: Dossier,
+  outline: Outline,
+): { issues: Issue[]; similarity: Factcheck["similarity"] } {
+  const issues: Issue[] = [];
+  const byId = new Map(dossier.claims.map((c) => [c.id, c]));
+  const insight = outline.computedInsight;
+  const allowedExtra = [insight.result, Math.round(insight.result), ...insight.inputs.map((i) => i.value)];
+  for (const s of dossier.dataSeries) for (const p of s.points) allowedExtra.push(p.y);
+
+  for (const p of script.paragraphs) {
+    const unknown = p.claims.filter((c) => !byId.has(c));
+    if (unknown.length) {
+      issues.push({ paragraph: p.id, source: "code", type: "unknown_claim", detail: `cites claims that don't exist: ${unknown.join(", ")}`, severity: "block" });
+    }
+    const cited = p.claims.map((c) => byId.get(c)).filter((c) => c !== undefined);
+    const missing = untracedNumbers(p.text, cited, allowedExtra);
+    const years = new Set(findNumbers(p.text).filter((f) => f.isYear).map((f) => f.raw));
+    const hard = missing.filter((m) => !years.has(m));
+    const soft = missing.filter((m) => years.has(m));
+    if (hard.length) {
+      issues.push({ paragraph: p.id, source: "code", type: "untraced_number", detail: `numbers not found in any cited claim: ${hard.join(", ")}`, severity: "block" });
+    }
+    if (soft.length) {
+      issues.push({ paragraph: p.id, source: "code", type: "untraced_year", detail: `years not found in any cited claim: ${soft.join(", ")}`, severity: "warn" });
+    }
+    for (const h of findPhrases(p.text, ctx.bible.banned_phrases)) {
+      issues.push({ paragraph: p.id, source: "code", type: "banned_phrase", detail: `"${h.phrase}" in "…${h.excerpt}…"`, severity: "block" });
+    }
+    for (const h of findPhrases(p.text, ctx.bible.alarm_words)) {
+      issues.push({ paragraph: p.id, source: "code", type: "alarm_word", detail: `"${h.phrase}" in "…${h.excerpt}…"`, severity: "warn" });
+    }
+  }
+
+  for (const s of styleIssues(script.paragraphs, ctx.bible.ai_tells.phrases, ctx.bible.ai_tells.notXbutY)) {
+    issues.push({ paragraph: s.paragraph, source: "code", type: s.type, detail: s.detail, severity: "warn" });
+  }
+
+  const words = wordCount(script.paragraphs.map((p) => p.text).join(" "));
+  if (words < ctx.config.script.minWords || words > ctx.config.script.maxWords) {
+    issues.push({
+      paragraph: null,
+      source: "code",
+      type: "word_count",
+      detail: `${words} words; target ${ctx.config.script.minWords}–${ctx.config.script.maxWords}`,
+      severity: "warn",
+    });
+  }
+
+  // Similarity with the channel's recent approved scripts (wording).
+  const text = script.paragraphs.map((p) => p.text).join("\n");
+  let maxOverlap = 0;
+  let against: string | null = null;
+  const self = ctx.store.state().id;
+  for (const h of ctx.history().filter((h) => h.id !== self).slice(-ctx.config.similarity.window)) {
+    const file = path.join(ctx.dataRoot, h.scriptFile);
+    if (!fs.existsSync(file)) continue;
+    const o = overlap(text, fs.readFileSync(file, "utf8"));
+    if (o > maxOverlap) {
+      maxOverlap = o;
+      against = h.id;
+    }
+  }
+  if (maxOverlap > ctx.config.similarity.maxShingleOverlap) {
+    issues.push({
+      paragraph: null,
+      source: "code",
+      type: "similar_to_past_script",
+      detail: `${(maxOverlap * 100).toFixed(1)}% of five-word sequences also appear in ${against}`,
+      severity: "block",
+    });
+  }
+  return { issues, similarity: { maxOverlap, against } };
+}
+
+async function claimCheck(ctx: StageContext, script: Script, dossier: Dossier, round: number) {
+  const byId = new Map(dossier.claims.map((c) => [c.id, c]));
+  const sourceText = new Map<string, string>();
+  const textOf = (sid: string) => {
+    if (!sourceText.has(sid)) {
+      const s = dossier.sources.find((x) => x.id === sid);
+      sourceText.set(sid, s && ctx.store.has(s.file) ? ctx.store.readText(s.file) : "");
+    }
+    return sourceText.get(sid)!;
+  };
+
+  const items = script.paragraphs
+    .map((p) => {
+      const claimBlocks = p.claims
+        .map((cid) => byId.get(cid))
+        .filter((c) => c !== undefined)
+        .map((c) => {
+          const context = contextAround(textOf(c.source), c.quote) ?? c.quote;
+          return `  Claim ${c.id} (source ${c.source}, ${c.url}): ${c.text}\n  Source context: ${context}`;
+        });
+      return `## Paragraph ${p.id}\n${p.text}\n\nCited claims:\n${claimBlocks.length ? claimBlocks.join("\n\n") : "  (none)"}`;
+    })
+    .join("\n\n");
+
+  const prompt = loadPrompt(ctx.root, "factcheck-claims", { items });
+  // No channel brief and no writer context: the checker starts fresh.
+  const out = await ctx.llm.json({
+    role: "fact_checker",
+    label: `factcheck.claims r${round}`,
+    system: prompt.text,
+    input: [{ type: "text", text: "Check every paragraph." }],
+    output: { name: "claim_checks", schema: ClaimCheckLlm },
+  });
+
+  const issues: Issue[] = [];
+  for (const c of out.checks) {
+    if (c.verdict === "supported") continue;
+    issues.push({
+      paragraph: c.paragraph,
+      source: "fact_checker",
+      type: c.verdict,
+      detail: `${c.claim}: ${c.note}`,
+      severity: c.verdict === "partly_supported" ? "warn" : "block",
+    });
+  }
+  for (const u of out.uncitedFacts) {
+    issues.push({ paragraph: u.paragraph, source: "fact_checker", type: "uncited_fact", detail: u.sentence, severity: "block" });
+  }
+  return { checks: out.checks, issues };
+}
+
+async function policyCheck(ctx: StageContext, script: Script, round: number): Promise<Issue[]> {
+  const prompt = loadPrompt(ctx.root, "factcheck-policy", {
+    alarmWords: ctx.bible.alarm_words.join(", "),
+    script: script.paragraphs.map((p) => `[${p.id}] ${p.text}`).join("\n\n"),
+  });
+  const out = await ctx.llm.json({
+    role: "policy_linter",
+    label: `factcheck.policy r${round}`,
+    system: channelBrief(ctx.bible) + "\n\n" + prompt.text,
+    input: [{ type: "text", text: "Review the script." }],
+    output: { name: "policy_flags", schema: PolicyLlm },
+  });
+  return out.flags.map((f) => ({ paragraph: f.paragraph, source: "policy" as const, type: f.type, detail: f.detail, severity: f.severity }));
+}
+
+async function repair(ctx: StageContext, script: Script, dossier: Dossier, issues: Issue[], round: number): Promise<Script> {
+  const ids = new Set(issues.map((i) => i.paragraph!));
+  const targets = script.paragraphs.filter((p) => ids.has(p.id));
+  const prompt = loadPrompt(ctx.root, "script-repair", {
+    problems: issues.map((i) => `- [${i.paragraph}] ${i.type}: ${i.detail}`).join("\n"),
+    paragraphs: JSON.stringify(targets, null, 2),
+  });
+  const claimList = dossier.claims.map((c) => `${c.id} | ${c.kind} | ${c.value ?? ""} | ${c.text}`).join("\n");
+  const out = await ctx.llm.json({
+    role: "writer",
+    label: `factcheck.repair r${round}`,
+    system: channelBrief(ctx.bible) + "\n\n" + prompt.text,
+    input: [
+      { type: "text", text: `Verified claims you may cite:\n${claimList}` },
+      { type: "text", text: "Rewrite the flagged paragraphs." },
+    ],
+    output: { name: "revised_paragraphs", schema: RevisedParagraphsLlm },
+  });
+  const revised = new Map(out.paragraphs.filter((p) => ids.has(p.id)).map((p) => [p.id, p]));
+  const paragraphs = script.paragraphs.map((p) => revised.get(p.id) ?? p);
+  return {
+    ...script,
+    paragraphs,
+    wordCount: wordCount(paragraphs.map((p) => p.text).join(" ")),
+    revision: script.revision + 1,
+  };
+}

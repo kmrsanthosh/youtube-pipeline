@@ -1,0 +1,169 @@
+# Pipeline configuration. Every stage reads this file; change a role's model or effort here,
+# never in code. Run `npm run pipe -- doctor` after editing to validate it.
+
+channel: documentary            # which file in bible/ to load
+
+llm:
+  # Providers:
+  #   claude-code: Claude Code's headless mode (`claude -p`) on your Claude subscription.
+  #   codex:       OpenAI's Codex CLI (`codex exec`) on your ChatGPT plan, e.g. GPT-6.3 Astra.
+  #                Install: npm install -g @openai/codex   Sign in once: codex login
+  #   anthropic:   the Claude API (API credits, billed per token).
+  # One model does everything, fact checks included. Switch in the control panel (Setup → AI
+  # model), or here: default: { provider: codex, model: gpt-6.3-astra }
+  default: { provider: claude-code, model: claude-opus-5-5 }
+  codex:
+    model: gpt-6.3-astra
+    # The highest effort Codex is asked for; higher role efforts are capped to it. Per OpenAI's
+    # model page, GPT-6.3 Astra offers Light and Medium on Plus (low, medium); Pro offers more.
+    maxEffort: medium
+    command: ""          # empty = find it automatically (npm global install)
+  # Server-side refusal fallback (Claude API only). Set to false to turn it off.
+  refusalFallback: true
+  roles:
+    scout:          { effort: low }
+    # Quality first: the roles that decide what viewers read, hear and see think hardest. Higher
+    # effort uses more of your plan's limits and takes longer; it never changes the cost per video
+    # on a subscription.
+    researcher:     { effort: xhigh }
+    writer:         { effort: xhigh }
+    editor:         { effort: xhigh }   # the human-voice pass: rhythm, humor, cutting AI tells
+    explorer:       { effort: low }     # the tutorial browser agent: one quick decision per action
+    fact_checker:   { effort: max }     # accuracy matters most
+    policy_linter:  { effort: medium }
+    visual_planner: { effort: high }    # which shot shows what: the picture quality starts here
+    qa_vision:      { effort: high }    # looks at every shot of the finished video
+    packager:       { effort: high }    # titles and thumbnails decide who clicks
+    repurposer:     { effort: medium }
+    analyst:        { effort: high }
+
+# US dollars per million tokens, and per 1,000 web searches. Checked December 2026.
+prices:
+  claude-opus-5-5:   { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }
+  claude-sonnet-5-5: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }
+  # GPT-6.3 Astra API rates as reported at launch (December 11, 2026). Cached-input rate not
+  # confirmed: assumed 10% of input. On a ChatGPT plan these are estimates, not charges.
+  gpt-6.3-astra:     { input: 8, output: 40, cacheRead: 0.8, cacheWrite: 0 }
+  webSearchPer1000: 10
+
+budgets:
+  perVideoUsd: 20        # the run stops before a model call that would start above this
+  perScoutUsd: 3
+
+checkpoints:
+  A: manual              # topic slate: you pick topics with `pipe new --from-slate`
+  B: manual              # script: `pipe approve <id>`; set to auto to approve when every check passes
+  C: manual              # final cut: watch final.mp4, then `pipe approve <id>`
+
+research:
+  minSources: 8
+  minPrimarySources: 3
+  maxShareFromOneSource: 0.3
+  maxSourcesToSnapshot: 14
+  maxSearches: 20
+  maxSourceChars: 600000   # longer sources are skipped with a warning, never cut silently
+  # SEC asks automated clients to identify themselves. Put your own name or company and a
+  # contact address here before using the EDGAR connector; leave it empty to skip EDGAR.
+  secUserAgent: ""
+
+script:
+  minWords: 1500
+  maxWords: 3000
+  repairRounds: 2
+
+similarity:
+  window: 30               # compare against the last 30 approved scripts
+  maxShingleOverlap: 0.12  # share of 5-word sequences a new script may share with any past one
+
+visuals:
+  # Shot types the planner may use. Stock and AI-generated clips join when their adapters and keys exist.
+  enabledTypes: [chart, document, quote, number, timeline, scene3d, photo]
+  minEvidenceShare: 0.4    # charts, documents, timelines and 3D scenes built from the dossier
+  maxAiShare: 0.25
+  maxSameTypeSeconds: 20
+  shotSeconds: [3, 8]
+  wordsPerMinute: 155      # for estimating timing before the voice exists
+
+assets:
+  # Wikimedia asks API clients for a descriptive User-Agent. Add your own contact address if you like;
+  # nothing personal is sent by default.
+  wikimediaUserAgent: "faceless-pipeline/0.1 (archival photo search)"
+  musicDir: library/music  # optional; each track needs an entry in library/music/index.json
+
+voice:
+  # elevenlabs (the channel's choice): Eleven v4 with a voice designed for this channel.
+  #   Set ELEVENLABS_API_KEY, then create the voice: npm run pipe -- voice-design "description"
+  #   (it writes voiceId below). About $1 of credits per 15-minute script (1 credit per character).
+  #   stability: null = ElevenLabs' default; lower is more expressive, higher more consistent.
+  #   directions: true adds delivery tags ([dry], [curious]) checked not to change a word. Off by
+  #   default until you've listened to a test: some tags can be read aloud or misread as sound effects.
+  # sapi: Windows' built-in voice, free and robotic, for testing timing and the render.
+  # fish: Fish Audio Drama 3 (set FISH_API_KEY; voiceId = the voice's reference_id); $50 per million characters.
+  # recorded: your own voice. Read outputs/teleprompter.html, then: npm run pipe -- voice-file <id> <audio file>
+  provider: elevenlabs
+  sapiVoice: ""            # empty = the system default voice
+  fish: { voiceId: "", model: drama-3, directions: true }
+  elevenlabs: { voiceId: "", modelId: eleven_v4, stability: null, directions: false, outputFormat: mp3_44100_192 }
+  # outputFormat: mp3_44100_192 needs the Creator plan (falls back to 128 kbps on Starter);
+  # pcm_44100 (uncompressed, best) needs Pro.
+  alignModel: base.en      # whisper.cpp model for word alignment (downloads once, about 150 MB)
+  checkTranscript: true    # transcribe synthetic narration back and flag skipped or garbled lines
+  paragraphGapMs: 450
+  targetLufs: -14
+
+blender:
+  # Tier-2 3D: signature shots rendered in Blender (EEVEE) from templates in scenes3d/.
+  # command: auto finds blender.exe, BLENDER_BIN, or the Microsoft Store launcher.
+  enabled: true
+  command: auto
+  maxShots: 4            # the plan caps Blender shots at 3-6 per video
+  samples: 48
+  timeoutMinutes: 60     # per shot; at 4K a 10-second shot takes about 18 minutes. A slower render
+                         # falls back to the Remotion 3D version, which looks flatter
+
+render:
+  # Quality first. The design is 1920x1080; scale 2 renders it at 3840x2160, because YouTube
+  # gives 4K uploads a much higher bitrate and better codecs, which viewers see even at 1080p.
+  # Rendering takes several times longer. Set scale: 1 and x264Preset: medium for quick drafts.
+  fps: 30
+  width: 1920
+  height: 1080
+  scale: 2
+  burnSubtitles: false     # YouTube gets a caption file instead; Shorts will burn them in
+  crf: 16                  # lower = better; 16 leaves headroom for YouTube's re-encode
+  x264Preset: slow         # better picture for the same file size
+  frameFormat: png         # lossless frames (jpeg is faster but softens text and pen lines)
+
+qa:
+  visionCheck: true        # a vision model looks at a frame of every shot before checkpoint C
+
+publish:
+  # Uploads always go up private with a scheduled publish time; `pipe publish` is never automatic.
+  categoryId: "27"            # Education
+  defaultLanguage: en
+  notifySubscribers: true
+  # Series name -> YouTube playlist id, filled in once the playlists exist.
+  playlists: {}
+  # auto = true only when the ledger holds realistic AI-generated visuals.
+  containsSyntheticMedia: auto
+  # Discovery in other languages: the title and description are also uploaded translated, so
+  # someone searching in Spanish or Hindi finds the video (YouTube's auto-dubbing serves the audio).
+  # Names, numbers, sources and disclosures stay as written. Empty list = English only.
+  localizations: [es, pt, fr, de, hi]
+
+links:
+  site: ""                     # e.g. https://yourdomain.com; written guides live at <site>/<video id>/
+  newsletter: ""               # newsletter sign-up URL
+
+tutorial:
+  # The tutorial channel keeps its own data in tutorials/ (videos, history, site), separate from documentaries.
+  research: { minSources: 2, minPrimarySources: 1, maxShareFromOneSource: 1 }
+  maxExploreActions: 40
+  headless: true                 # set false to watch the agent work
+  # Buttons and links the explorer must never press unless the spec is marked risky.
+  riskyPattern: "delete|remove|buy|purchase|pay|checkout|subscribe|upgrade|send|invite|publish|cancel plan|close account"
+  # Hidden before recording: CSS selectors blurred, and text matching these patterns blurred.
+  maskSelectors: ["input[type=password]", "[autocomplete=email]", "[data-sensitive]"]
+  maskPatterns: ["[\\w.+-]+@[\\w-]+\\.[\\w.]+", "sk-[A-Za-z0-9_-]{12,}", "\\b(?:\\d[ -]?){13,16}\\b"]
+  # Affiliate links by tool name, disclosed at the top of the description.
+  affiliates: {}

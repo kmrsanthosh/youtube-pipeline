@@ -1,0 +1,231 @@
+import fs from "node:fs";
+import path from "node:path";
+import { parse as parseYaml } from "yaml";
+import { z } from "zod";
+
+export const EffortSchema = z.enum(["low", "medium", "high", "xhigh", "max"]);
+export type Effort = z.infer<typeof EffortSchema>;
+
+export const ROLES = [
+  "scout",
+  "researcher",
+  "writer",
+  "editor",
+  "explorer",
+  "fact_checker",
+  "policy_linter",
+  "visual_planner",
+  "qa_vision",
+  "packager",
+  "repurposer",
+  "analyst",
+] as const;
+export type Role = (typeof ROLES)[number];
+
+const ModelRef = z.object({ provider: z.string(), model: z.string() });
+const RoleRoute = z.object({
+  provider: z.string().optional(),
+  model: z.string().optional(),
+  effort: EffortSchema.default("medium"),
+  batch: z.boolean().optional(),
+});
+const Price = z.object({
+  input: z.number(),
+  output: z.number(),
+  cacheRead: z.number(),
+  cacheWrite: z.number(),
+});
+
+export const ConfigSchema = z.object({
+  channel: z.string(),
+  llm: z.object({
+    default: ModelRef,
+    refusalFallback: z.boolean().default(true),
+    /** OpenAI's Codex CLI (`codex exec`) on your ChatGPT plan. */
+    codex: z
+      .object({
+        model: z.string().default("gpt-6.3-astra"),
+        maxEffort: EffortSchema.default("medium"),
+        command: z.string().default(""),
+      })
+      .default({ model: "gpt-6.3-astra", maxEffort: "medium", command: "" }),
+    roles: z.record(z.enum(ROLES), RoleRoute),
+  }),
+  prices: z
+    .object({ webSearchPer1000: z.number() })
+    .catchall(z.union([Price, z.number()])),
+  budgets: z.object({ perVideoUsd: z.number(), perScoutUsd: z.number() }),
+  checkpoints: z.object({ A: z.enum(["manual", "auto"]), B: z.enum(["manual", "auto"]), C: z.enum(["manual", "auto"]).default("manual") }),
+  research: z.object({
+    minSources: z.number().int(),
+    minPrimarySources: z.number().int(),
+    maxShareFromOneSource: z.number(),
+    maxSourcesToSnapshot: z.number().int(),
+    maxSearches: z.number().int(),
+    maxSourceChars: z.number().int(),
+    secUserAgent: z.string().default(""),
+  }),
+  script: z.object({
+    minWords: z.number().int(),
+    maxWords: z.number().int(),
+    repairRounds: z.number().int(),
+  }),
+  similarity: z.object({ window: z.number().int(), maxShingleOverlap: z.number() }),
+  visuals: z.object({
+    enabledTypes: z.array(z.string()),
+    minEvidenceShare: z.number(),
+    maxAiShare: z.number(),
+    maxSameTypeSeconds: z.number(),
+    shotSeconds: z.tuple([z.number(), z.number()]),
+    wordsPerMinute: z.number(),
+  }),
+  assets: z.object({ wikimediaUserAgent: z.string(), musicDir: z.string() }),
+  voice: z.object({
+    provider: z.enum(["sapi", "elevenlabs", "fish", "recorded"]),
+    sapiVoice: z.string().default(""),
+    elevenlabs: z.object({
+      voiceId: z.string(),
+      modelId: z.string(),
+      stability: z.number().nullable().default(null),
+      directions: z.boolean().default(false),
+      outputFormat: z.string().default("mp3_44100_192"),
+    }),
+    fish: z.object({ voiceId: z.string(), model: z.string(), directions: z.boolean() }).default({ voiceId: "", model: "drama-3", directions: true }),
+    alignModel: z.string().default("base.en"),
+    checkTranscript: z.boolean().default(true),
+    paragraphGapMs: z.number(),
+    targetLufs: z.number(),
+  }),
+  blender: z
+    .object({ enabled: z.boolean(), command: z.string(), maxShots: z.number().int(), samples: z.number().int(), timeoutMinutes: z.number() })
+    .default({ enabled: false, command: "auto", maxShots: 4, samples: 48, timeoutMinutes: 20 }),
+  publish: z
+    .object({
+      categoryId: z.string(),
+      defaultLanguage: z.string(),
+      notifySubscribers: z.boolean(),
+      playlists: z.record(z.string(), z.string()).default({}),
+      containsSyntheticMedia: z.union([z.literal("auto"), z.boolean()]),
+      /** Languages to translate the title and description into (YouTube localizations). */
+      localizations: z.array(z.string()).default([]),
+    })
+    .default({ categoryId: "27", defaultLanguage: "en", notifySubscribers: true, playlists: {}, containsSyntheticMedia: "auto", localizations: [] }),
+  links: z.object({ site: z.string(), newsletter: z.string() }).default({ site: "", newsletter: "" }),
+  tutorial: z
+    .object({
+      research: z.object({ minSources: z.number(), minPrimarySources: z.number(), maxShareFromOneSource: z.number() }),
+      maxExploreActions: z.number().int(),
+      headless: z.boolean(),
+      riskyPattern: z.string(),
+      maskSelectors: z.array(z.string()),
+      maskPatterns: z.array(z.string()),
+      affiliates: z.record(z.string(), z.object({ url: z.string(), terms: z.string().optional() })).default({}),
+    })
+    .default({
+      research: { minSources: 2, minPrimarySources: 1, maxShareFromOneSource: 1 },
+      maxExploreActions: 40,
+      headless: true,
+      riskyPattern: "delete|remove|buy|purchase|pay|checkout|subscribe|upgrade|send|invite|publish",
+      maskSelectors: ["input[type=password]"],
+      maskPatterns: [],
+      affiliates: {},
+    }),
+  render: z.object({
+    fps: z.number().int(),
+    width: z.number().int(),
+    height: z.number().int(),
+    burnSubtitles: z.boolean(),
+    crf: z.number().int(),
+    /** Output size multiplier: 2 renders the 1080p design at 3840x2160. */
+    scale: z.number().min(1).max(3).default(1),
+    x264Preset: z.enum(["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"]).default("medium"),
+    /** png: lossless frames before encoding; jpeg adds compression artefacts to text and grain. */
+    frameFormat: z.enum(["png", "jpeg"]).default("png"),
+  }),
+  qa: z
+    .object({
+      /** Look at a frame of every shot with a vision model before checkpoint C. */
+      visionCheck: z.boolean().default(true),
+    })
+    .default({ visionCheck: true }),
+});
+export type Config = z.infer<typeof ConfigSchema>;
+export type ModelPrice = z.infer<typeof Price>;
+
+export const BibleSchema = z.object({
+  kind: z.enum(["documentary", "tutorial"]).default("documentary"),
+  name: z.string(),
+  positioning: z.string(),
+  audience: z.string(),
+  series: z.array(z.string()),
+  voice: z.object({ narrator: z.string(), rules: z.array(z.string()) }),
+  banned_phrases: z.array(z.string()),
+  humor: z
+    .object({ style: z.string(), frequency: z.string(), rules: z.array(z.string()), examples: z.array(z.string()) })
+    .default({ style: "", frequency: "", rules: [], examples: [] }),
+  ai_tells: z.object({ phrases: z.array(z.string()), notXbutY: z.boolean() }).default({ phrases: [], notXbutY: true }),
+  alarm_words: z.array(z.string()),
+  structures: z.array(z.object({ id: z.string(), description: z.string() })).min(2),
+  rotation: z.object({ noRepeatInARow: z.boolean(), maxShareOfLast10: z.number() }),
+  title_shapes: z.array(z.string()),
+  policy_rules: z.array(z.string()),
+  visual_style: z.string(),
+  disclosure: z.record(z.string(), z.string()),
+});
+export type Bible = z.infer<typeof BibleSchema>;
+
+export interface RouteFor {
+  provider: string;
+  model: string;
+  effort: Effort;
+}
+
+/** The model a provider uses when a role names the provider but no model. */
+export function defaultModelFor(config: Config, provider: string): string {
+  if (provider === config.llm.default.provider) return config.llm.default.model;
+  if (provider === "codex") return config.llm.codex.model;
+  return "claude-opus-5-5";
+}
+
+export function routeFor(config: Config, role: Role): RouteFor {
+  const r = config.llm.roles[role];
+  const provider = r?.provider ?? config.llm.default.provider;
+  return {
+    provider,
+    model: r?.model ?? defaultModelFor(config, provider),
+    effort: r?.effort ?? "medium",
+  };
+}
+
+export function priceFor(config: Config, model: string): ModelPrice | undefined {
+  const p = config.prices[model];
+  return typeof p === "object" ? p : undefined;
+}
+
+function readYaml(file: string): unknown {
+  return parseYaml(fs.readFileSync(file, "utf8"));
+}
+
+function formatZodError(file: string, err: z.ZodError): string {
+  const lines = err.issues.map((i) => `  - ${i.path.join(".") || "(root)"}: ${i.message}`);
+  return `${file} is invalid:\n${lines.join("\n")}`;
+}
+
+/** Root of the pipeline package (the folder holding config.yaml). */
+export function pipelineRoot(): string {
+  return process.env.PIPELINE_ROOT ?? process.cwd();
+}
+
+export function loadConfig(root = pipelineRoot()): Config {
+  const file = path.join(root, "config.yaml");
+  const parsed = ConfigSchema.safeParse(readYaml(file));
+  if (!parsed.success) throw new Error(formatZodError(file, parsed.error));
+  return parsed.data;
+}
+
+export function loadBible(root: string, channel: string): Bible {
+  const file = path.join(root, "bible", `${channel}.yaml`);
+  const parsed = BibleSchema.safeParse(readYaml(file));
+  if (!parsed.success) throw new Error(formatZodError(file, parsed.error));
+  return parsed.data;
+}

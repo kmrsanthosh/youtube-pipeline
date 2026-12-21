@@ -1,0 +1,312 @@
+// Phase 3 operations that act outside the video folder or on many videos: publishing, analytics,
+// the weekly memo, the appeal kit and the dashboard. Publishing is never automatic.
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { authedClient, insertParams, YouTubeAnalytics, YouTubePublisher, type UploadRequest } from "./adapters/youtube";
+import { chapterStamp } from "./checks/titles";
+import { timedSentences, traceRetention, type RetentionReport } from "./checks/retention";
+import type { Config } from "./core/config";
+import type { Llm } from "./core/llm-call";
+import { log } from "./core/log";
+import { channelBrief } from "./core/prompts";
+import type { HistoryRow } from "./core/runner";
+import { readCosts } from "./core/runner";
+import { VideoStore } from "./core/store";
+import type { RunContext } from "./pipeline";
+import { PackageSchema, PublishRecordSchema, QaSchema, TimingsSchema, type PublishRecord } from "./schemas";
+import { writeGuide } from "./stages/owned";
+import { DossierSchema, OutlineSchema, ScriptSchema } from "./schemas";
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+// ---------- Publish ----------
+
+export function buildUpload(store: VideoStore, config: Config, publishAt: string, thumbnail: number) {
+  if (!store.state().approvals.C) throw new Error("the final cut isn't approved (checkpoint C)");
+  if (store.state().stages.package?.status !== "done") throw new Error("package the video first: npm run pipe -- run <id>");
+  const pkg = PackageSchema.parse(store.readJson("package/package.json"));
+  const when = new Date(publishAt);
+  if (Number.isNaN(when.getTime())) throw new Error(`--at must be a date and time, e.g. 2027-01-08T15:00:00Z (got "${publishAt}")`);
+  if (when.getTime() < Date.now() + 15 * 60_000) throw new Error("--at must be at least 15 minutes in the future");
+  const thumb = pkg.thumbnails[thumbnail - 1];
+  if (!thumb) throw new Error(`--thumbnail must be 1–${pkg.thumbnails.length}`);
+  const req: UploadRequest = {
+    file: store.path("final.mp4"),
+    title: pkg.chosen[0]!,
+    description: pkg.description,
+    tags: pkg.tags,
+    categoryId: pkg.categoryId,
+    language: pkg.defaultLanguage,
+    publishAt: when.toISOString(),
+    notifySubscribers: config.publish.notifySubscribers,
+    containsSyntheticMedia: pkg.flags.containsSyntheticMedia,
+    hasPaidProductPlacement: pkg.flags.hasPaidProductPlacement,
+    localizations: pkg.localizations,
+  };
+  return { req, pkg, thumbFile: store.path(thumb.file) };
+}
+
+export async function publish(ctx: RunContext, opts: { at: string; thumbnail: number; dryRun: boolean }): Promise<PublishRecord | null> {
+  const { store, config } = ctx;
+  if (store.has("publish.json") && !opts.dryRun) {
+    const p = PublishRecordSchema.parse(store.readJson("publish.json"));
+    throw new Error(`already uploaded as ${p.url}; change it in Studio`);
+  }
+  const { req, pkg, thumbFile } = buildUpload(store, config, opts.at, opts.thumbnail);
+  if (opts.dryRun) {
+    const { media: _m, ...params } = { ...insertParams(req), media: undefined };
+    console.log(JSON.stringify(params, null, 2));
+    console.log(`\nThen: thumbnails.set (${path.basename(thumbFile)}), captions.insert (package/captions.srt)${pkg.playlistId ? `, playlistItems.insert (${pkg.playlistId})` : ""}.`);
+    return null;
+  }
+  const yt = new YouTubePublisher(authedClient(ctx.dataRoot));
+  let last = -10;
+  const videoId = await yt.upload(req, (pct) => {
+    if (pct >= last + 10) {
+      last = pct;
+      log.info(`upload: ${pct}%`);
+    }
+  });
+  const rec: PublishRecord = {
+    videoId,
+    url: `https://youtu.be/${videoId}`,
+    publishAt: req.publishAt,
+    uploadedAt: new Date().toISOString(),
+    title: req.title,
+    thumbnail: false,
+    captions: false,
+    playlist: false,
+  };
+  // Save the id at once, so a failure below never leads to a second upload.
+  store.writeJson("publish.json", rec);
+  const step = async (name: keyof PublishRecord, fn: () => Promise<void>) => {
+    try {
+      await fn();
+      (rec[name] as boolean) = true;
+    } catch (e) {
+      log.warn(`${name}: ${(e as Error).message} (do it in Studio)`);
+    }
+    store.writeJson("publish.json", rec);
+  };
+  await step("thumbnail", () => yt.setThumbnail(videoId, thumbFile));
+  await step("captions", () => yt.addCaptions(videoId, store.path("package/captions.srt"), req.language));
+  if (pkg.playlistId) await step("playlist", () => yt.addToPlaylist(videoId, pkg.playlistId!));
+  // The written guide now embeds the video.
+  await writeGuide(ctx, store.read("dossier.json", DossierSchema), store.read("outline.json", OutlineSchema), store.read("script.json", ScriptSchema), pkg);
+  return rec;
+}
+
+/**
+ * The YouTube Short (the 30–60 second cut), uploaded private and scheduled like the long video. Its
+ * description links to the long video, which must be uploaded first; in Studio you then set the
+ * Short's Related video (no API for that).
+ */
+export async function publishShort(ctx: RunContext, opts: { at: string; dryRun: boolean }): Promise<PublishRecord | null> {
+  const { store, config } = ctx;
+  if (!store.has("shorts/shorts.json")) throw new Error("no Shorts yet: run the pipeline through the shorts stage");
+  if (store.has("shorts/publish.json") && !opts.dryRun) throw new Error(`the Short is already uploaded: ${store.readJson<{ url: string }>("shorts/publish.json").url}`);
+  const long = store.has("publish.json") ? PublishRecordSchema.parse(store.readJson("publish.json")) : null;
+  if (!long && !opts.dryRun) throw new Error("upload the long video first (the Short links to it): npm run pipe -- publish <id> --at <time>");
+  const short = store.readJson<{ title: string; caption: string; cuts: { youtube: { file: string; seconds: number } } }>("shorts/shorts.json");
+  if (short.cuts.youtube.seconds > 60) throw new Error(`the YouTube cut is ${short.cuts.youtube.seconds}s; it must be 60s or less`);
+  const pkg = PackageSchema.parse(store.readJson("package/package.json"));
+  const when = new Date(opts.at);
+  if (Number.isNaN(when.getTime()) || when.getTime() < Date.now() + 15 * 60_000) throw new Error("--at must be a date and time at least 15 minutes in the future");
+  const req: UploadRequest = {
+    file: store.path(short.cuts.youtube.file),
+    title: short.title,
+    // Topic hashtags stay (they lead to hashtag pages); YouTube shows the first three.
+    description: [short.caption.replace(/#\w+/g, "").trim(), "", `The full story: ${long?.url ?? "<long video link>"}`, "", ctx.bible.disclosure.description ?? "", "", (short.caption.match(/#[\p{L}\p{N}_]+/gu) ?? []).slice(0, 3).join(" ")].join("\n").trim(),
+    tags: pkg.tags.slice(0, 8),
+    categoryId: pkg.categoryId,
+    language: pkg.defaultLanguage,
+    publishAt: when.toISOString(),
+    notifySubscribers: false,
+    containsSyntheticMedia: pkg.flags.containsSyntheticMedia,
+    hasPaidProductPlacement: false,
+  };
+  if (opts.dryRun) {
+    console.log(JSON.stringify({ ...insertParams(req) }, null, 2));
+    return null;
+  }
+  const yt = new YouTubePublisher(authedClient(ctx.dataRoot));
+  const videoId = await yt.upload(req);
+  const rec: PublishRecord = { videoId, url: `https://youtube.com/shorts/${videoId}`, publishAt: req.publishAt, uploadedAt: new Date().toISOString(), title: req.title, thumbnail: false, captions: false, playlist: false };
+  // Captions are burned into the Short itself, so no caption file is uploaded.
+  store.writeJson("shorts/publish.json", rec);
+  return rec;
+}
+
+// ---------- Analytics ----------
+
+export async function pullAnalytics(dataRoot: string, ids: string[]): Promise<{ id: string; report: string }[]> {
+  const ya = new YouTubeAnalytics(authedClient(dataRoot));
+  const today = new Date().toISOString().slice(0, 10);
+  const out: { id: string; report: string }[] = [];
+  for (const id of ids) {
+    const store = new VideoStore(dataRoot, id);
+    if (!store.has("publish.json")) continue;
+    const pub = PublishRecordSchema.parse(store.readJson("publish.json"));
+    const start = pub.publishAt.slice(0, 10);
+    if (start > today) continue;
+    const stats = await ya.stats(pub.videoId, start, today);
+    const curve = await ya.retention(pub.videoId, start, today);
+    const timings = TimingsSchema.parse(store.readJson("voice/timings.json"));
+    const retention = traceRetention(curve, timings.durationMs + 1500, timedSentences(timings.words));
+    store.writeJson(`analytics/${today}.json`, { date: today, stats, curve, retention });
+    const report = retentionMarkdown(id, pub, stats, retention);
+    store.writeText("analytics/latest.md", report);
+    fs.mkdirSync(path.join(dataRoot, "data"), { recursive: true });
+    fs.appendFileSync(path.join(dataRoot, "data", "analytics.jsonl"), JSON.stringify({ id, date: today, ...stats, at30s: retention.at30s }) + "\n");
+    out.push({ id, report });
+  }
+  return out;
+}
+
+export function retentionMarkdown(id: string, pub: { title: string; url: string }, stats: { views: number; averageViewPercentage: number; minutesWatched: number }, r: RetentionReport): string {
+  const pct = (x: number | null) => (x === null ? "n/a" : `${Math.round(x * 100)}%`);
+  return [
+    `# ${pub.title}`,
+    "",
+    `${pub.url} · ${stats.views.toLocaleString("en-US")} views · ${Math.round(stats.averageViewPercentage)}% average viewed · ${Math.round(stats.minutesWatched).toLocaleString("en-US")} minutes watched`,
+    "",
+    `Still watching at 30 seconds: **${pct(r.at30s)}** · at the end: ${pct(r.atEnd)}`,
+    "",
+    "## Where viewers left",
+    ...(r.drops.length ? r.drops.map((d) => `- ${chapterStamp(d.atMs)} (−${(d.lost * 100).toFixed(1)} pts) [${d.paragraph}] "${d.sentence}"`) : ["- not enough data yet"]),
+    "",
+    "## Where they rewatched",
+    ...(r.holds.length ? r.holds.map((d) => `- ${chapterStamp(d.atMs)} (+${(d.gained * 100).toFixed(1)} pts) [${d.paragraph}] "${d.sentence}"`) : ["- none yet"]),
+    "",
+    `<!-- ${id} -->`,
+  ].join("\n");
+}
+
+export async function weeklyMemo(llm: Llm, ctx: Pick<RunContext, "bible" | "dataRoot">, history: HistoryRow[]): Promise<string> {
+  const reports = history
+    .map((h) => {
+      const f = path.join(ctx.dataRoot, "videos", h.id, "analytics", "latest.md");
+      return fs.existsSync(f) ? `## ${h.id} (structure ${h.structure}, title shape ${h.titleShape})\n${fs.readFileSync(f, "utf8")}` : null;
+    })
+    .filter(Boolean);
+  if (!reports.length) throw new Error("no analytics yet: publish a video, wait a few days, then run `pipe analytics`");
+  const r = await llm.text({
+    role: "analyst",
+    label: "weekly memo",
+    system:
+      channelBrief(ctx.bible) +
+      "\n\nYou are the channel's analyst. Write a short weekly memo for the creator from the reports below. " +
+      "Cover: what the best videos did differently; which story structures, title shapes and openings hold viewers; the script lines where viewers left most and what those lines have in common; and three specific, testable changes for the next scripts or topic choices. " +
+      "Say plainly when the data is too thin to conclude anything. Under 600 words, Markdown.",
+    input: [{ type: "text", text: reports.join("\n\n") }],
+  });
+  const today = new Date().toISOString().slice(0, 10);
+  const file = path.join(ctx.dataRoot, "data", "memos", `${today}.md`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, r.text);
+  return file;
+}
+
+// ---------- Appeal kit ----------
+
+const KIT = [
+  ["state.json", "Stage history and your approvals (checkpoints B and C), with timestamps"],
+  ["edits.jsonl", "Every edit you made to the script, before and after"],
+  ["script.draft.json", "The first draft, for comparison with what you approved"],
+  ["script.json", "The approved script"],
+  ["review.html", "The checkpoint B review page you worked from"],
+  ["factcheck.json", "Every fact and policy check result"],
+  ["dossier.json", "The research: claims with word-for-word quotes and sources"],
+  ["sources", "Saved copies of every source"],
+  ["assets/ledger.json", "License record of every visual"],
+  ["voice/ledger.json", "Narration record"],
+  ["scenes3d/ledger.json", "Blender scenes (own work)"],
+  ["qa.md", "Automatic QA report"],
+  ["package/description.txt", "Published description with sources and credits"],
+  ["publish.json", "Upload record"],
+  ["costs.jsonl", "Every model call, showing the AI's role was assistance"],
+] as const;
+
+export function appealKit(store: VideoStore): string {
+  const dir = path.join(store.root, "appeal", store.id);
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  const included: string[] = [];
+  for (const [rel, what] of KIT) {
+    if (!store.has(rel)) continue;
+    fs.cpSync(store.path(rel), path.join(dir, rel), { recursive: true });
+    included.push(`- \`${rel}\`: ${what}`);
+  }
+  const st = store.state();
+  const edits = store.readJsonl("edits.jsonl").length;
+  const sources = store.has("sources.json") ? store.readJson<unknown[]>("sources.json").length : 0;
+  fs.writeFileSync(
+    path.join(dir, "README.md"),
+    [
+      `# Evidence of human creative input: ${store.id}`,
+      "",
+      `Topic: ${st.topic}`,
+      "",
+      `- Script approved by the creator: ${st.approvals.B?.at ?? "n/a"}${st.approvals.B?.override ? ` (override: ${st.approvals.B.override})` : ""}`,
+      `- Final cut approved by the creator: ${st.approvals.C?.at ?? "n/a"}`,
+      `- Script edits by the creator: ${edits}`,
+      `- Primary and secondary sources saved: ${sources}`,
+      "",
+      "## Contents",
+      ...included,
+      "",
+      "Appeal within 21 days of a monetization decision. Don't delete, re-upload or disguise videos while it's under review.",
+      "",
+    ].join("\n"),
+  );
+  const zip = `${dir}.zip`;
+  try {
+    fs.rmSync(zip, { force: true });
+    // Windows ships bsdtar, which writes zip with -a; a GNU tar earlier on PATH can't.
+    const tar = process.platform === "win32" ? path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
+    execFileSync(tar, ["-a", "-c", "-f", zip, "-C", path.dirname(dir), path.basename(dir)], { windowsHide: true, stdio: "ignore" });
+    return zip;
+  } catch {
+    return dir;
+  }
+}
+
+// ---------- Dashboard ----------
+
+export function dashboard(dataRoot: string, stageNames: readonly string[]): string {
+  const ids = VideoStore.list(dataRoot);
+  const analytics = new Map<string, { views: number; averageViewPercentage: number; estimatedRevenue: number | null }>();
+  const af = path.join(dataRoot, "data", "analytics.jsonl");
+  if (fs.existsSync(af)) for (const l of fs.readFileSync(af, "utf8").split("\n").filter(Boolean)) {
+    const r = JSON.parse(l);
+    analytics.set(r.id, r);
+  }
+  let totalCost = 0;
+  let totalRevenue = 0;
+  const rows = ids.map((id) => {
+    const store = new VideoStore(dataRoot, id);
+    const st = store.state();
+    const cost = readCosts(store.path("costs.jsonl")).reduce((n, r) => n + r.usd, 0);
+    totalCost += cost;
+    const last = [...stageNames].reverse().find((s) => st.stages[s]);
+    const stage = last ? `${last}: ${st.stages[last]!.status}` : "not started";
+    const qa = store.has("qa.json") ? (QaSchema.parse(store.readJson("qa.json")).passed ? "passed" : "issues") : "";
+    const pub = store.has("publish.json") ? PublishRecordSchema.parse(store.readJson("publish.json")) : null;
+    const a = analytics.get(id);
+    if (a?.estimatedRevenue) totalRevenue += a.estimatedRevenue;
+    return `<tr><td>${esc(id)}<br><span>${esc(st.topic)}</span></td><td>${esc(stage)}</td><td>${qa}</td><td>${pub ? `<a href="${esc(pub.url)}">${esc(pub.publishAt.slice(0, 10))}</a>` : ""}</td><td class="n">${a ? a.views.toLocaleString("en-US") : ""}</td><td class="n">${a ? Math.round(a.averageViewPercentage) + "%" : ""}</td><td class="n">$${cost.toFixed(2)}</td><td class="n">${a?.estimatedRevenue != null ? "$" + a.estimatedRevenue.toFixed(2) : ""}</td></tr>`;
+  });
+  const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Pipeline dashboard</title>
+<style>body{margin:0;background:#EFE8DB;color:#1C1B19;font:15px/1.5 system-ui,sans-serif}main{max-width:1100px;margin:0 auto;padding:32px 20px}
+h1{font:600 30px Georgia,serif;margin:0 0 6px}table{width:100%;border-collapse:collapse;background:#FBF8F2}th,td{text-align:left;padding:9px 10px;border-bottom:1px solid #E2D8C6;vertical-align:top}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#615C54}td span{color:#615C54;font-size:13px}.n{text-align:right;font-variant-numeric:tabular-nums}
+.cards{display:flex;gap:14px;margin:18px 0 26px}.card{background:#FBF8F2;padding:14px 18px;border-radius:6px;min-width:160px}.card b{display:block;font:600 26px Georgia,serif}a{color:#64819A}</style></head>
+<body><main><h1>Pipeline dashboard</h1><p>${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC · model costs are API-rate estimates when running on a subscription</p>
+<div class="cards"><div class="card">Videos<b>${ids.length}</b></div><div class="card">Model cost<b>$${totalCost.toFixed(2)}</b></div><div class="card">Est. revenue<b>$${totalRevenue.toFixed(2)}</b></div></div>
+<table><tr><th>Video</th><th>Stage</th><th>QA</th><th>Published</th><th class="n">Views</th><th class="n">Avg viewed</th><th class="n">Cost</th><th class="n">Revenue</th></tr>${rows.join("")}</table></main></body></html>`;
+  const file = path.join(dataRoot, "data", "dashboard.html");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, html);
+  return file;
+}

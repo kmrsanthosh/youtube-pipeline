@@ -1,0 +1,29 @@
+// Paper desk house style (see the style mockups): one warm tabletop, ink, one signal-orange accent.
+import { loadFont as loadNewsreader } from "@remotion/google-fonts/Newsreader";
+import { loadFont as loadPlexSans } from "@remotion/google-fonts/IBMPlexSans";
+import { loadFont as loadPlexMono } from "@remotion/google-fonts/IBMPlexMono";
+
+export const serif = loadNewsreader("normal", { weights: ["400", "600"], subsets: ["latin"] }).fontFamily;
+export const sans = loadPlexSans("normal", { weights: ["400", "500", "600"], subsets: ["latin"] }).fontFamily;
+export const mono = loadPlexMono("normal", { weights: ["400", "500"], subsets: ["latin"] }).fontFamily;
+
+export const C = {
+  paper: "#EFE8DB",
+  desk: "#E2D8C6",
+  sheet: "#FBF8F2",
+  ink: "#1C1B19",
+  graphite: "#615C54",
+  signal: "#C2410C",
+  slate: "#64819A",
+  peach: "#F6C7A3",
+};
+
+/** Minimum on-screen label size at 1080p, so text reads on a TV across the room. */
+export const MIN_LABEL_PX = 28;
+
+/**
+ * Line breaking for everything on screen: short text (headings, labels, captions) is balanced so
+ * no word is left alone on a line; running text (document excerpts) uses "pretty" wrapping, which
+ * avoids a single-word last line.
+ */
+export const WRAP_CSS = "*{text-wrap:balance}.prose{text-wrap:pretty}";

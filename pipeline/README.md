@@ -1,0 +1,425 @@
+# Faceless video pipeline
+
+> **New here? Start with [GETTING-STARTED.md](GETTING-STARTED.md)**: the steps from an empty channel to your first finished video.
+>
+> **Prefer buttons to commands?** Double-click `Start control panel.cmd` (or `npm run ui`). The control panel (`src/ui/`) runs the same commands as background jobs, shows each video's next step, and streams progress. It listens on 127.0.0.1 only, refuses other host names, needs a per-session token for every action, and never serves `data/secrets/` or browser profiles.
+
+The code for [the pipeline plan](../plans/Automated%20video%20pipeline%20plan.md). **Built so far:**
+- **Phase 1, the script factory:** a topic becomes a fact-checked script that you approve.
+- **Phase 2, the video factory:** the approved script becomes a rendered, QA-checked video that you approve.
+
+```
+research → outline → script → editor → factcheck → review (checkpoint B) → export
+  → visualplan → assets → voice → scenes3d (Blender) → render → qa → final (checkpoint C)
+  → package → owned → shorts
+```
+then `publish`, `analytics`, `memo`, `appeal-kit` and `dashboard` as commands. Publishing is never automatic.
+
+## Setup
+
+You need Node.js 22 or later.
+
+```
+cd pipeline
+npm install
+npm run pipe -- doctor        # checks config, bible, prompts and credentials
+```
+
+### Which Claude account pays
+
+`llm.default.provider` in `config.yaml` sets this:
+
+- **`claude-code` (the default): your Claude subscription.**
+  - Each model call runs through Claude Code's headless mode (`claude -p`), so you need Claude Code installed and signed in. No API account is needed.
+  - Calls count against your plan's usage limits, and a full research run makes 15–25 of them at Opus effort `high`. On a smaller plan you may hit the limit partway through. Every finished step is saved, so `npm run pipe -- run <id>` picks up where it stopped once the limit resets.
+  - The costs shown are what the same tokens would cost on the API. They are an estimate, not a bill, and the per-video budget in `config.yaml` uses them as a usage guard.
+  - Limits of this mode: no PDF or image input yet, and web search returns no hit list, so sources come from the model's answer.
+- **`anthropic`: the Claude API, billed per token** to a Claude Console account, separate from claude.ai. Sign in with `ant auth login` (or set `ANTHROPIC_API_KEY`). Max, Ultra and Team plans include monthly API credits, which you claim on claude.ai under Settings → Billing. If Claude Code warns that its own `/login` is expiring or has ended, run `/login` before you go on. Otherwise Claude Code can switch to the Console sign-in without asking and bill the conversation so far to that account.
+
+To pull company financials from SEC EDGAR, put your own name and contact address in `research.secUserAgent` in `config.yaml`; SEC requires automated clients to identify themselves. EDGAR is skipped while that field is empty.
+
+## Try it free first
+
+`--demo` runs every stage with a scripted model and invented sources about a fictional company (Northgate Wholesale, from the style mockups). It makes no API calls, costs nothing, and keeps its files in `demo/`.
+
+```
+npm run pipe -- new "How does Northgate Wholesale really make money?" --demo
+```
+
+Then open `demo/videos/<id>/review.html`, edit `script.md` if you like, and run the `approve` command the pipeline prints. The demo plants a wrong quote, which the quote check drops, and an unsupported "80%", which the repair loop removes.
+
+After approval the demo builds a one-minute video:
+- It plans 9 shots and narrates with Windows' built-in voice.
+- It renders `final.mp4` with Remotion (about 40 seconds on this PC; the first run also downloads a 130 MB headless browser) and runs QA.
+- It stops at checkpoint C. QA blocks approval because of the scratch voice; to approve the demo anyway, add `--override "demo"`.
+
+## A real documentary
+
+```
+npm run pipe -- scout                         # weekly slate in scout/<date>/slate.md (checkpoint A)
+npm run pipe -- new --from-slate 2026-12-21 --pick 2
+#   or: npm run pipe -- new "Why did X fail?" --angle "optional angle"
+```
+
+The run stops at **checkpoint B**. Open `videos/<id>/review.html`:
+- every paragraph sits beside the exact words of its sources;
+- every flag is listed, and the computed insight shows its inputs;
+- the "what we cut" memo and the research standard are at the bottom.
+
+Edit `videos/<id>/script.md` in any editor, then:
+
+```
+npm run pipe -- approve <id>      # 1st time: saves your edits (edits.jsonl) and fact-checks them again
+npm run pipe -- approve <id>      # 2nd time, with no further edits: approves and writes outputs/
+```
+
+Approval is refused while blocking issues remain. Fix them, or approve anyway with `--override "reason"`; the reason is recorded.
+
+After checkpoint B the run carries on by itself:
+1. **Visual plan:** the model picks a shot for each beat. Shots point at dossier claims and data series by id, so every number on screen comes from the research, never from the model.
+2. **Assets:** each shot gets a license record before anything renders.
+3. **Voice:** the narration is synthesized with word-level timings.
+4. **Render:** Remotion renders `final.mp4`.
+5. **QA:** automatic checks run on the finished file.
+
+It stops at **checkpoint C**. Watch `videos/<id>/final.mp4` with `qa.md` beside it, then run `npm run pipe -- approve <id>` again. To change something, re-run from a stage with a note, for example `rerun <id> --from visualplan --note "at 1:42 show the 10-K page instead"`.
+
+Other commands:
+
+| Command | What it does |
+|---|---|
+| `status [id]` | Lists videos, or shows one video's stages |
+| `run <id> [--until outline]` | Runs or resumes a video. Finished stages whose inputs haven't changed are skipped, so re-running is free |
+| `rerun <id> --from script --note "Lead with the 2019 recall"` | Re-runs from a stage, giving the model your note |
+| `costs [id]` | Model spend per video and per call |
+
+## What each video folder holds
+
+| File | Contents |
+|---|---|
+| `sources/S*.txt`, `sources.json` | Private text copies of every source, for fact-checking and appeals |
+| `dossier.json`, `dossier.md` | Claims with word-for-word quotes, all checked in code; also the timeline, people and companies, and data series |
+| `outline.json`, `outline.md` | Angles, structure, beats and the computed insight (calculated in code, not by the model) |
+| `script.draft.json` → `script.json` | The writer's draft, then the fact-checked version |
+| `factcheck.json` | Every check result and flag |
+| `review.html`, `script.md` | Checkpoint B |
+| `edits.jsonl` | Your edits, the evidence of human authorship for an appeal |
+| `outputs/` | `narration.txt` for the voice, `narration.md`, and `sources.md` for the description |
+| `visualplan.json`, `shots.json` | The planned shots, then the shots with their assets attached |
+| `assets/ledger.json`, `assets/credits.md` | A license record for every visual and music track, plus the credits for the description |
+| `voice/narration.wav`, `voice/timings.json`, `voice/captions.srt` | The narration, every word's timing, and a caption file for YouTube |
+| `render/props.json`, `final.mp4` | Exactly what was rendered, and the video |
+| `qa.json`, `qa.md` | The QA report |
+| `costs.jsonl` | Every model call, with its tokens and cost |
+| `state.json` | Stage status, notes and approvals |
+
+## How the checks work
+
+- **Quote check** (`src/checks/quotes.ts`): each claim's quote must appear in the saved source, ignoring typography; `...` skips words, but the pieces must appear in order. Claims that fail are dropped before writing starts.
+- **Number checks** (`src/checks/numbers.ts`): a number claim's value must appear in its quote, and every number in the script must trace to a claim the paragraph cites.
+- **Independent checker:** a separate call that gets no context from the writer judges each paragraph against the source passage around each quote.
+- **Policy check:** flags investment advice, credential claims, unattributed allegations, invented quotes and alarm words.
+- **Similarity:** compares five-word sequences with your last 30 approved scripts.
+- **Repair loop:** flagged paragraphs go back to the writer for up to two rounds. Your own edits are re-checked but never rewritten automatically.
+- **Rotation:** no story structure twice in a row, and none in more than 30% of the last ten videos.
+
+## The human touch
+
+### Writing
+
+`bible/documentary.yaml` gives the narrator a personality and sets the humor rules:
+- The narrator is one curious, slightly dry person who has actually read the filings.
+- The humor is dry and observational, drawn from the facts. Jokes are never aimed at victims, and serious beats stay serious.
+- The file also lists the machine-writing tells to avoid.
+
+The **editor** stage rewrites the researcher's accurate but flat draft in that voice:
+- It varies the rhythm, adds contractions, reactions and a callback to the opening.
+- It adds a light moment roughly every 60–90 seconds.
+- It can't change facts. A paragraph whose rewrite adds a number no cited claim supports goes back to the draft, and the fact check runs after the editor anyway.
+
+The code linter (`src/checks/style.ts`) flags machine writing as warnings at checkpoint B:
+- stock phrases ("here's the thing", "let that sink in");
+- the "it's not X, it's Y" construction;
+- even sentence rhythm (it measures how much sentence lengths vary);
+- too few short sentences;
+- dash-heavy or question-heavy prose;
+- too many rule-of-three lists;
+- uncontracted, stiff grammar;
+- repeated paragraph openers.
+
+The policy check also flags risky jokes (`humor_risk`).
+
+### Visuals
+
+- **Ink:** charts, timelines and underlines are drawn with rough.js ink. Each stroke uses a fixed seed, so it stays the same from frame to frame instead of shimmering. The key value gets circled by hand.
+- **Margin notes:** the visual planner adds a handwritten note in Caveat to about one shot in four. Notes are 7 words at most, carry no new facts, and any number in them is checked against the shot's claims.
+- **Desk:** paper grain covers every frame, the camera drifts slightly like a hand-held rig, a coffee ring turns up at the edge of a few frames, and the source stamps sit at slightly different angles.
+- **Transitions:** each shot enters with a fade, a slide, a lift or a hard cut, so no two cuts look identical.
+
+### Blender (tier-2 3D)
+
+- **Templates:** `scenes3d/render_shot.py` builds each scene from data. `paper_stacks` stacks paper sheets, one pile per value, and is used for money; `desk_bars` uses matte paper blocks. Both render in EEVEE with soft window light, shallow focus and a slow camera move.
+- **Values:** the numbers are drawn on top by Remotion, so they stay crisp and checkable.
+- **Speed and limits:** about 0.8 seconds a frame at 1080p on an RTX 4050, so a 6-second shot takes about 2.5 minutes. Up to `blender.maxShots` shots per video.
+- **Cache and fallback:** finished renders are cached in `data/blender-cache/`. A failure or a timeout falls back to the Remotion 3D version of the shot.
+- **Finding Blender:** `blender.command: auto` finds a normal install, `BLENDER_BIN`, or the Microsoft Store launcher. The Store version can only be started through its launcher, so the pipeline waits for the `done.json` file the script writes at the end.
+
+## Phase 4: the tutorial channel
+
+A separate channel, with its own data in `tutorials/`, its own bible (`bible/tutorial.yaml`, in the Drafting table style) and its own history. It shares the editor, fact check, checkpoints, voice, QA, packaging and owned outputs with the documentaries. Add `--tutorial` to any command.
+
+```
+docs → spec → specreview (checkpoint S) → explore → codify → script → editor → factcheck → review (checkpoint B)
+  → export → voice → record → verify → render → qa → final (checkpoint C) → package → owned
+```
+
+```
+npm run pipe -- browser-login "Notion" https://www.notion.so/login     # once per tool: you sign in by hand
+npm run pipe -- new --tutorial --tool "Notion" --task "build a habit tracker database" --docs notion.so,notion.com
+```
+
+What each stage does:
+- **docs**: the research stage, fenced to the tool's official documentation domains. Every claim is quote-checked.
+- **spec** writes the demo spec from the docs: goal, steps citing the docs, the domains the browser may visit, code-checkable end-state checks, common mistakes, and the **original test** (how many actions the task really takes, where the docs and the app disagree, or what the tool actually produced).
+- **Checkpoint S**: you approve the spec, because the next stage acts in your account.
+- **explore**: a browser agent (Playwright) does the task. Each turn the model sees the page's accessibility tree and returns one action, so it works through your subscription. Every action, including failures, is logged. Code enforces three guards:
+  - navigation is fenced to the spec's domains;
+  - buttons that look like delete, buy, pay, send, invite, publish or upgrade are refused unless the spec is marked risky;
+  - passwords go in as `{{secret:NAME}}` from your environment, never through the model.
+- **codify** turns the successful path into a fixed script (`codified.json`, plus a readable `codified.spec.ts`) and replays it from scratch to prove it works. The run log becomes `sources/RUN.txt`, so the original test's facts pass the same quote check as everything else.
+- **script → review**: narration, one section per step. The same editor, fact check and checkpoint B run as for documentaries.
+- **record** replays the script at human speed, **paced to the narration**, with:
+  - a visible cursor and click ripples;
+  - personal data blurred (`tutorial.maskSelectors` and `maskPatterns`: emails, keys, card numbers);
+  - a screenshot per step.
+- **verify** runs the end-state checks in code, then an image check on each step's screenshot looks for readable personal data and confirms the final result. Image input works on the subscription too, through Claude Code's Read tool.
+- **render** uses the Drafting table frame:
+  - the real recording on a blueprint grid, zooming toward each click;
+  - a step list, and a title block with the tool, version, test date and current step;
+  - an outro card with what the run showed.
+
+  Slow page loads are absorbed by retiming each section.
+- **package / owned** do the same as for documentaries, plus:
+  - numbered series titles ("Notion #3: …");
+  - affiliate disclosure at the top of the description (`tutorial.affiliates` in `config.yaml`);
+  - a "tested with version, on date" line;
+  - screenshot thumbnails;
+  - a guide page with each step's screenshot and a downloadable prompt pack of everything typed;
+  - a LinkedIn post.
+- **drift**: `npm run pipe -- drift --tutorial` replays every tutorial's script. If the tool changed, it writes `drift.md` naming the broken step and the plan's fixed response order: correct the description, pin a comment, trim in Studio, and only then re-record. Run it weekly with Windows Task Scheduler.
+
+The free demo uses Notely, an invented notes app served locally, so a real browser explores, records and verifies with no account:
+
+```
+npm run pipe -- new --tutorial --tool Notely --task "create a tagged note and export it" --demo
+```
+
+The demo docs say "Save" but the app's button is "Save note". The explorer hits that mismatch for real, and it becomes the video's original test.
+
+## Phase 3: publish, own and learn
+
+### After checkpoint C, two stages run by themselves
+
+**package** writes everything the upload needs into `package/`:
+- **Titles:** ten candidates, checked in code. A title is rejected for:
+  - a repeated template (one of the last 30 titles with only the names swapped);
+  - the same opening words as a recent title;
+  - the same title shape as the last video;
+  - alarm words, shouting capitals or exclamation marks;
+  - any number that isn't in the research.
+
+  The best three clean titles are set aside for YouTube's built-in title test.
+- **Thumbnails:** three, rendered in the house style (big number with a hand-drawn circle, a torn paper scrap, or a still from the Blender scene).
+- **Description:** a hook, chapters timed from the narration (they follow YouTube's rules: first at 0:00, at least three, 10 seconds apart), sources, credits from the license ledger, links, the AI disclosure line, and "not financial advice" on finance topics.
+- **Also:** tags, the caption file, the upload flags, and `studio-checklist.md` for the settings that have no API.
+
+**owned** writes the outputs you own:
+- `owned/newsletter.md`: an issue in the narrator's voice. Each fact cites a claim; code checks the numbers, and the citations become numbered source footnotes. You edit it and send it.
+- `site/<id>/index.html`: the written guide, with the computed insight and its chart, the timeline, each key fact beside its source quote, what didn't make the video, and all sources. The video is embedded once it's published.
+- `owned/facebook.txt`: a caption with no links and at most five hashtags, plus the disclosure line.
+- `owned/disclosures.md`: the AI disclosure lines for each platform, which you set in the channel bible.
+
+### Commands
+
+| Command | What it does |
+|---|---|
+| `youtube-auth` | Signs you in to YouTube once (details below) |
+| `publish <id> --at 2027-01-08T15:00:00Z [--thumbnail 2] [--dry-run]` | Uploads the video **private**, scheduled for `--at`, then sets the thumbnail, captions and playlist. `--dry-run` prints the exact request and sends nothing. It refuses to upload a video twice. |
+| `analytics [id]` | Pulls views, watch time, average percentage viewed, revenue (if monetized) and the retention curve. Every drop is traced to the sentence playing at that moment and written to `analytics/latest.md` |
+| `memo` | The weekly analyst memo (`data/memos/<date>.md`): what held viewers, where they left, and three testable changes |
+| `appeal-kit <id>` | Zips the evidence of human authorship (your approvals and edits, the drafts, sources, licenses, QA, costs) with a cover note. Use it if a monetization review starts; appeals are due within 21 days |
+| `dashboard` | Writes `data/dashboard.html`: every video's stage, QA, publish date, views, cost and revenue |
+
+### YouTube setup (once)
+
+1. In Google Cloud, enable the **YouTube Data API v3** and the **YouTube Analytics API**.
+2. Create an **OAuth client** of type "Desktop app" and download its JSON to `data/secrets/youtube-client.json`.
+3. Set the OAuth consent screen to production, accepting the "unverified app" warning for your own account. In Testing status, sign-ins expire after seven days.
+4. Run `npm run pipe -- youtube-auth` and sign in with the account that owns the channel.
+
+Tokens stay in `data/secrets/`, which git ignores. Custom thumbnails need a phone-verified channel.
+
+## Phase 2 in detail
+
+- **Shot types:** chart (bars or lines), document (the saved source with the quote highlighted), quote, big number, timeline, 3D bar scene (`@remotion/three`), and archival photo.
+  - Stock and AI-generated clips aren't built yet; they need API keys.
+  - The Paper desk style lives in `render/theme.ts` and `render/shots/`.
+  - `npm run studio` previews the shots in Remotion Studio, and `npm run stills -- <folder>` renders sample frames.
+- **Mix rules, checked in code at plan time and again on the real timings:**
+  - at least 40% evidence visuals (charts, documents, timelines and 3D scenes);
+  - at most 25% AI-generated;
+  - never the same shot type twice in a row;
+  - nothing on screen for more than 20 seconds of the same type.
+- **Photos:** Wikimedia Commons, with no key needed. Only public-domain, CC0, CC BY and CC BY-SA files are accepted; NC, ND and fair-use files never are. A photo used in an earlier video isn't used again. If no usable photo turns up, the shot switches to the source document.
+- **Music:** optional. Put licensed tracks in `library/music/` with an `index.json` listing `file`, `title`, `mood`, `source`, `license`, `attribution` and `allowsTvAndLicensing` for each. The music ducks under the voice (`render/ducking.ts`): low while the narrator speaks, up in pauses longer than 0.7 seconds and before the first word, then a fade at the end.
+- **Voice:** set `voice.provider` in `config.yaml` to one of:
+  - `elevenlabs` (**the default**): ElevenLabs **Eleven v4** (`eleven_v4`) with a narrator **designed for this channel** from a written description, so no other channel has the same voice.
+    - **Create the narrator:** set `ELEVENLABS_API_KEY`, then:
+      - `npm run pipe -- voice-design "description"` makes previews in `data/voice-design/`;
+      - `voice-design --save <n> --name "..."` saves one to your account and writes its id into `config.yaml`.
+    - **How it's voiced:** each paragraph is sent with the text before and after it, so the delivery carries across. Word timings come back with the audio.
+    - **Cost:** 1 credit per character, about 12,000 credits for a 15-minute script. Starter ($6 a month) covers about two videos; Creator ($22 a month) about eight. Paid plans include the commercial licence.
+    - **`stability`:** `null` uses ElevenLabs' default. Lower is more expressive, higher is more even.
+    - **`directions: true`:** adds audio tags (`[dry]`, `[curious]`), checked not to change a word. Off by default until tested, because tags can occasionally be spoken or misread.
+    - **Not yet called live;** it needs your key.
+  - `sapi`: Windows' built-in voice. Free and robotic, for checking timing and the cut; QA blocks publishing with it.
+  - `fish`: Fish Audio **Drama 3**. Set `FISH_API_KEY` and `voice.fish.voiceId`. $50 per million characters. Not yet called live.
+  - `recorded`: **your own voice.** Read `outputs/teleprompter.html` in one take, then run `npm run pipe -- voice-file <id> <audio file>`. The recording is normalized and aligned word by word to the script. If it matches less than 90% of the script, the stage stops and lists what's missing or changed.
+- **Word timing:** each paragraph is voiced separately and cached, so editing one paragraph re-voices only that one. `retake <id> p7 p12` gives named paragraphs a fresh reading and keeps every other one. Voices that return no timestamps (Fish Audio, your recording) are timed with **whisper.cpp**, which runs locally and installs on first use (about 150 MB), plus a sequence alignment against the script. The narration is normalized to −14 LUFS.
+- **Transcribe-back check:** synthetic narration is transcribed and compared with the script. QA blocks the video if less than 85% was heard or a stretch of six or more words is missing (`voice/check.json`).
+- **Shorts** (stage `shorts`, after packaging) are one mini-story in two cuts from one composition:
+  - **YouTube, 30–60 seconds**, with no music, because a Content ID claim on a Short over 60 seconds blocks it worldwide.
+  - **TikTok and Facebook, 61–90 seconds**, since TikTok pays only from 61 seconds.
+
+  How they're made:
+  - The model writes a hook, a body, extra segments for the long cut, and a pointer to the full video.
+  - Code checks every number against the claims, voices it, measures the real lengths, and asks for a revision until both cuts fit.
+  - The vertical frame reuses the long video's own shots, with word-by-word captions and a "full story" card at the end.
+
+  Files are in `shorts/`. Upload the YouTube cut with `publish <id> --short --at <time>` after the long video, then set its Related video in Studio.
+- **License gate:** rendering stops if any shot's asset or the narration lacks a ledger record.
+- **QA checks:**
+  - length;
+  - the 8-minute mid-roll threshold;
+  - loudness and true peak;
+  - black and frozen picture (measured on sampled frames, because Remotion's bundled ffmpeg leaves out those filters);
+  - the mix rules;
+  - licenses that travel to TV and licensing deals;
+  - the voice;
+  - whether the first 30 seconds' shot sequence repeats a recent video.
+
+## Quality and discovery settings
+
+The pipeline is tuned for the best video, not the fastest.
+
+**Picture**
+- **Rendering:** 4K (3840×2160), rendered from the 1080p design with `render.scale: 2`. YouTube encodes 4K uploads at a much higher bitrate, so the video looks sharper even to people watching in 1080p.
+- **Encoding:**
+  - frames are captured losslessly as PNG, not JPEG;
+  - colour is tagged BT.709, the HD standard YouTube expects;
+  - x264 `slow` preset at CRF 16, with 320 kbps audio.
+- **3D shots:** Blender renders at full 4K, with a 60-minute limit per shot.
+- **Cost:** about 10 minutes of rendering per minute of video, plus about 18 minutes per 3D shot. For drafts, set `scale: 1` and `x264Preset: medium`.
+- **Picture check (QA):** a vision model looks at one frame of every shot, given the shot's data and the narration heard over it.
+  - It blocks wrong numbers on screen, cut-off or overlapping text, broken charts and unrelated photos.
+  - It warns about faint text, awkward line breaks and marks that collide with text.
+  - The frames are kept in `qa/frames/`. In the first real test it found a circle crossing a date, a chart that didn't match its narration, faint text and stranded words. The last two are now fixed in the design for every video.
+- **Typography:** labels and headings break into balanced lines, so no word sits alone. Timeline dates read as "Sep 2024", not "2024-09".
+
+**Sound**
+- ElevenLabs narration is requested at 192 kbps (Creator plan), falling back to 128 kbps on Starter. `pcm_44100` (Pro) is uncompressed.
+
+**Writing and accuracy**
+- The thinking roles run at higher effort: researcher, writer and editor at `xhigh`, the fact checker at `max`, and visual planning, picture check and packaging at `high`.
+
+**Discovery (packaging)**
+- **Search demand:** the pipeline reads YouTube's own search suggestions for the topic, i.e. what people actually type (`package/search-demand.json`). The packager picks the one search phrase the video honestly answers.
+- **Titles:** at least half the candidates use the search phrase's words early. Titles that name the subject rank higher among those that pass the checks.
+- **Description:** it opens with a plain summary line containing the search phrase (search results show the first ~150 characters), then the narrator's hook, the chapters and the sources. Three specific hashtags go at the end.
+- **Tags:** the search phrase, its variants and the names involved, kept under YouTube's 500-character limit.
+- **Translations:** the title and description are uploaded translated (`publish.localizations`, default `es, pt, fr, de, hi`). Names, numbers, sources and disclosures stay as written.
+- **Pinned comment:** a suggested question to pin, in the Studio checklist.
+- **Guide pages:** each one has a canonical address, a search description, link-preview tags and structured data. Once the video is published, the data includes the video with its chapters as clips, which Google can show as "key moments". `site/sitemap.xml` and `robots.txt` list every guide page. Set `links.site` to your site's address.
+- **Shorts:** titles name the subject early, and topic hashtags stay in the description.
+
+## Changing models and prompts
+
+- **Models:** every role's model and effort live in `config.yaml`. Stages call `src/ports/llm.ts`, never a vendor SDK. Three providers:
+  - `claude-code` (the default): Claude Code's headless mode on your Claude subscription (`src/adapters/claude-code.ts`).
+  - `codex`: OpenAI's **GPT-6.3 Astra** through the Codex CLI's headless mode (`codex exec`) on your ChatGPT plan (`src/adapters/codex.ts`).
+    - **Setup:** run `npm install -g @openai/codex`, then `codex login` once.
+    - **Switch:** `default: { provider: codex, model: gpt-6.3-astra }`. One model does all the work, fact checks included.
+    - **Effort cap:** `llm.codex.maxEffort` limits effort, because GPT-6.3 Astra offers only low and medium on ChatGPT Plus. If the plan refuses a higher effort, the call retries at medium.
+    - **How calls run:** read-only sandbox, no saved sessions, live web search only on calls that ask for it, structured answers through `--output-schema`, and images through `-i`. Costs are logged at API rates as estimates.
+    - **Not yet run against the live CLI;** it's tested against a stand-in that follows the documented output.
+  - `anthropic`: the Claude API with API credits (`src/adapters/anthropic.ts`).
+
+  The control panel's **Setup → AI model** switches between Claude and OpenAI. Whichever you pick does everything, including the fact check. The switch edits only those lines of `config.yaml`.
+- **Prompts:** `prompts/*.md` are plain-text templates. Editing one makes the stages that use it re-run on the next `run`.
+- **Channel bible:** `bible/documentary.yaml` holds the voice rules, banned phrases, structures, title shapes and policy rules. Fill in the TODO fields in Phase 0.
+
+## Testing changes on the golden set
+
+Before switching a model, an effort level or a prompt, test it on the golden set: approved past videos, ideally about ten.
+
+```
+npm run pipe -- golden add <id>                                    # after a video's script is approved
+npm run pipe -- eval --label sonnet-writer --candidate cand.yaml   # cand.yaml: config overrides, e.g.
+                                                                   #   llm: { roles: { writer: { model: claude-sonnet-5-5 } } }
+npm run pipe -- eval --label new-script-prompt --prompts my-prompts/   # a folder of replacement prompt files
+```
+
+How it works:
+- **Sandboxes:** each golden video's research and outline are copied into two sandboxes, so the real videos are never touched. One runs script → editor → fact check with the current setup, the other with the candidate.
+- **Comparison:** unsupported or contradicted claims, uncited facts, blocking issues, machine-writing flags, schema repairs, word count, cost and time.
+- **Blind judge:** sees "Script A" and "Script B" in random order and scores accuracy, clarity, voice, hook and pacing.
+- **Rule:** the verdict says adopt only if the candidate has no more unsupported claims, blocking issues, schema repairs or failures, and the judge doesn't prefer the current setup.
+- **Report:** in `evals/<date>-<label>/report.md`.
+- **Cost:** each eval runs real model calls, two full scripts per golden video.
+
+## Tests
+
+```
+npm test            # 80 tests: checks, timing, formatting, licenses, alignment, ducking, Shorts, the browser and an end-to-end run
+npm run typecheck
+```
+
+## Where this differs from the plan
+
+- **The model runs on your Claude subscription by default**, through Claude Code's headless mode (`src/adapters/claude-code.ts`). The plan assumed the Claude API. The API adapter (`src/adapters/anthropic.ts`) is still there: switch `provider` to `anthropic` once you have API access. Batch discounts and the server-side refusal fallback only apply on the API.
+
+- **One npm package instead of a pnpm workspace.** The folders follow the plan's layout under `src/` (core, ports, adapters, stages, checks); it can be split into packages later.
+- **Plain files instead of SQLite.** Job state is `state.json` in each video's folder and costs are in `costs.jsonl`. Every artifact can be opened and read; SQLite can come with the dashboard in Phase 3.
+- **The scout uses web search only for now.** Competitor tracking through the YouTube Data API arrives with the API keys in Phase 3.
+- **Not built yet from Phase 2:**
+  - AI image and video and stock-footage adapters (no keys yet);
+  - map shots;
+  - the sponsor module;
+  - clean versions (no sponsor, textless) and a Facebook master;
+  - checking sampled frames by image analysis against the narration.
+- **PDFs** are read with pdf.js, with page markers, and the original file is kept beside the text copy. Scanned PDFs without a text layer are skipped (they'd need OCR).
+- **Shorts in your own recorded voice** aren't supported yet; the shorts stage skips them when `voice.provider` is `recorded`.
+- **Claude's built-in citations aren't used yet.** Claims come back as structured output with a quote, and our code checks the quote. This is the plan's provider-neutral fallback path.
+
+## Next (Phase 5: extend)
+
+The plan's Phase 5 adds:
+- the podcast edition;
+- TV and course compilations, including stitching a tool's numbered tutorials into one course;
+- launch comparisons;
+- the fast lane;
+- a TikTok route;
+- learned topic selection;
+- refreshes;
+- dubbing;
+- more Blender templates.
+
+Still open from earlier phases:
+- the scout's competitor tracking and demand signals (YouTube outliers, Wikipedia pageviews, EDGAR events);
+- a tool scout for the tutorial channel (pick tools by hand with `--tool` for now);
+- the sponsor module and `brandPartner`;
+- scheduling (weekly scout, daily analytics, weekly drift), an approvals web app and phone notifications;
+- the Facebook and LinkedIn uploads (for now, upload by hand with `owned/facebook.txt` and `owned/linkedin.txt`);
+- map, stock and AI clip shots;
+- checking sampled frames by image analysis;
+- the monthly data export for the appeal kit, and income entry for the money view.

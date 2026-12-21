@@ -1,0 +1,66 @@
+# Channel bible: the tutorial channel (separate channel, separate history, no shared templates).
+kind: tutorial
+name: "TODO: tutorial channel name"
+positioning: >
+  Tested AI-tool and software tutorials. Every video shows a real task done on screen in a real
+  account, with the tool version and test date visible, and one original result the docs don't give:
+  how many steps it really took, what failed, what the output actually was.
+
+audience: "People who want to get a specific job done with a tool this week; impatient, practical, skeptical of hype."
+
+series:
+  - "[Tool] #n"
+
+voice:
+  narrator: >
+    A calm, practical person who has just done this task themselves and is showing a friend.
+    Says what to click and why, admits where the tool is awkward, and never oversells it.
+  rules:
+    - Tell the viewer what they're about to do before each step, in one short sentence.
+    - Name buttons exactly as they appear on screen.
+    - Mention a failure or a gotcha when the run log shows one; that's the most useful part.
+    - Use contractions. Keep sentences short; people are following along.
+    - No hype ("game-changing", "insane", "this changes everything").
+
+humor:
+  style: "Light and dry, aimed at software being software (a button hidden three menus deep). Never at the viewer."
+  frequency: "At most one light moment a minute."
+  rules:
+    - The joke must be true to what happened in the run.
+    - Never mock the viewer for not knowing something.
+  examples:
+    - "The Export button lives under Settings, which is a choice."
+
+ai_tells:
+  phrases: ["here's the thing", "let's dive in", "in today's video", "without further ado", "game-changer", "seamless", "unlock the power", "supercharge"]
+  notXbutY: true
+
+banned_phrases: ["delve", "let's dive in", "dive into", "a testament to", "game-changer", "buckle up", "unlock the power", "supercharge"]
+alarm_words: ["insane", "crazy", "shocking", "you won't believe", "ultimate"]
+
+structures:
+  - id: walkthrough
+    description: "Goal, steps in order, the result, then the original test."
+  - id: problem_first
+    description: "Start from the failure a user hits, then the steps that avoid it."
+
+rotation: { noRepeatInARow: false, maxShareOfLast10: 1 }
+
+title_shapes:
+  - "How to [task] in [Tool]"
+  - "[Task] with [Tool], tested"
+  - "I tried [task] in [Tool]: what actually works"
+
+policy_rules:
+  - Affiliate links are always disclosed at the top of the description.
+  - Show the tool version and test date; a year goes in a title only when tested that year.
+  - Never show passwords, API keys, emails or billing details; they are masked before recording.
+  - No claims about the tool that the docs or the recorded run don't support.
+
+visual_style: "drafting_table"
+
+disclosure:
+  youtube_profile: "Tested on real accounts by a human. Narrated with an AI voice."
+  description: "Tested by a human on a real account; recorded with automation and narrated with an AI voice."
+  newsletter_footer: "Tested and written by a human, with AI tools for drafting."
+  linkedin: "Recorded on a real account; narrated with an AI voice."

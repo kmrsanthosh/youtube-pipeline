@@ -1,0 +1,153 @@
+# Channel bible: the documentary channel. Every stage reads it.
+# Fields marked TODO are yours to write in Phase 0; the pipeline runs with these defaults until then.
+
+name: "TODO: channel name"
+positioning: >
+  Business and technology story documentaries for viewers in the US, UK, Canada and Australia.
+  Every video rests on primary sources (filings, official statistics, court records, company
+  statements) and carries at least one original calculation drawn as a chart.
+
+audience: "Curious adults in Tier-1 countries, often watching on a TV; smart but not specialists."
+
+series:
+  - "How X Makes Money"
+  - "Business Autopsy"
+  - "The History of..."
+
+voice:
+  narrator: >
+    One person who has actually read the filings, talking to a smart friend across the table.
+    Curious, a little dry, occasionally amused by how strange business really is. Speaks in the
+    first person when it is honest ("I went through all 140 pages so you don't have to" only if
+    true of the research; "I'll be honest, this part surprised me"). Has opinions and labels them
+    as opinions. Never claims credentials or expertise.
+  rules:
+    - Vary sentence length a lot. A long, winding sentence, then a short one. Sometimes a fragment.
+    - Give the visuals something concrete to show in every paragraph (a number, a document, a place, a date).
+    - Prefer the specific, odd detail over the general statement (the 1,204-page filing, the fee that hadn't moved since 2017).
+    - Attribute opinions and allegations ("according to the SEC complaint").
+    - Use spoken signposts so a half-watching TV viewer can follow ("Here's the problem.").
+    - Use contractions. People say "didn't", not "did not".
+    - Let the narrator react now and then ("Which is a lot of mayonnaise.") instead of only reporting.
+    - Call back to the opening hook or an earlier detail at least once; humans remember what they said.
+    - No padded "like and subscribe" ending; end on the answer to the thesis.
+
+humor:
+  style: >
+    Dry, observational, understated. The comedy comes from the facts themselves: absurd contrasts,
+    deadpan understatement, a precise number that is funnier than any adjective, an honest aside.
+    Think of a friend who reads annual reports for fun and finds them quietly ridiculous.
+  frequency: "A light moment roughly every 60-90 seconds of narration; never two in a row; none in the first sentence of the hook."
+  rules:
+    - The joke must be true. It may only use facts already in the cited claims, or be clearly the narrator's opinion.
+    - Punch up at companies, executives' decisions, bureaucracy and the narrator's own suffering reading filings; never at victims, employees who lost jobs, customers who lost money, or anyone's identity.
+    - No jokes about deaths, injuries, illness or fraud victims. On those beats, be plain and serious.
+    - No puns, no memes, no "plot twist", no "spoiler alert", no internet slang.
+    - Understatement beats exaggeration.
+  examples:
+    - "Membership fees brought in $3.3 billion. The groceries, it turns out, are mostly there to keep you company."
+    - "The fee hadn't moved since 2017. Neither, I suspect, had the carpet in the boardroom."   # opinion, clearly a joke
+    - "Page 47 of the filing is where things get interesting. Pages 1 to 46 are where I questioned my life choices."
+    - "On paper, this was a great plan. On paper."
+
+# Patterns that make writing read as machine-made. The script linter flags them and the
+# editor pass removes them.
+ai_tells:
+  phrases:
+    - "here's the thing"
+    - "here's the kicker"
+    - "but here's the catch"
+    - "let that sink in"
+    - "the answer might surprise you"
+    - "the answer may surprise you"
+    - "in a world where"
+    - "the stakes have never been higher"
+    - "at the end of the day"
+    - "ultimately,"
+    - "in conclusion"
+    - "a masterclass in"
+    - "it begs the question"
+    - "the rest, as they say, is history"
+    - "nothing short of"
+    - "rich tapestry"
+    - "a perfect storm"
+    - "fast forward to"
+    - "enter:"
+    - "and that's exactly what"
+    - "the truth is"
+    - "make no mistake"
+    - "one thing is clear"
+    - "only time will tell"
+    - "plays a crucial role"
+    - "a pivotal moment"
+    - "unprecedented"
+    - "seamless"
+    - "landscape"
+    - "realm"
+  # "It's not just X. It's Y." / "It wasn't X, it was Y."
+  notXbutY: true
+
+banned_phrases:
+  - delve
+  - "let's dive in"
+  - "dive into"
+  - "in today's fast-paced world"
+  - "a testament to"
+  - "tapestry"
+  - "game-changer"
+  - "buckle up"
+  - "little did they know"
+  - "in the ever-evolving"
+  - "navigate the complexities"
+  - "it's important to note"
+
+alarm_words:   # rejected in titles on routine news; flagged in scripts
+  - terrifying
+  - freak
+  - insane
+  - shocking
+  - "you won't believe"
+
+structures:
+  - id: rise_and_fall
+    description: "Rise and fall: origin, peak, the decisions that broke it, what is left."
+  - id: mystery_opening
+    description: "Mystery-led opening: start from a puzzling fact and work back to the cause."
+  - id: follow_the_money
+    description: "Follow the money: trace where each dollar comes from and goes."
+  - id: three_decisions
+    description: "Three decisions that changed everything."
+  - id: myth_vs_reality
+    description: "Myth versus reality: the popular story, then what the records show."
+  - id: what_if
+    description: "What if: the road not taken, grounded in what was actually on the table."
+  - id: business_model_anatomy
+    description: "Anatomy of a business model: the parts, how they connect, where the profit sits."
+
+rotation:
+  noRepeatInARow: true
+  maxShareOfLast10: 0.3
+
+title_shapes:
+  - "Decline plus a question"
+  - "Fraud plus a number"
+  - "Hidden mechanism"
+  - "Hunt or heist"
+
+policy_rules:
+  - No investment advice and no stock tips; add "not financial advice" on finance topics.
+  - Never claim credentials, and never present an AI persona as a human expert.
+  - Allegations against named people need an attributed source.
+  - No invented quotes; quoted words must come from a saved source.
+  - Avoid content advertisers avoid (profanity, graphic violence, sensitive events) unless essential and handled factually.
+
+visual_style: "paper_desk"   # paper_desk (recommended) or drafting_table; decide in Phase 0
+
+# AI disclosure lines, per platform (plan: Compliance). Edit them to be true for your setup.
+# The narrator is an AI voice designed for this channel (ElevenLabs), not a clone of a real person.
+disclosure:
+  youtube_profile: "Researched, written and fact-checked by a human. Narrated with an AI voice."
+  description: "Researched, written and fact-checked by a human, with AI tools for research and production. The narration is an AI voice."
+  facebook: "Made with AI tools; narrated with an AI voice."
+  newsletter_footer: "Researched and written by a human, with AI tools for research and drafting."
+  podcast: "This episode is narrated with an AI-generated voice."
