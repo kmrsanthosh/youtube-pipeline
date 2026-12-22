@@ -1,147 +1,220 @@
 import React from "react";
-import { useCurrentFrame } from "remotion";
+import { interpolate } from "remotion";
 import { Ink, MarginNote, inkOpts, seedOf } from "../hand";
+import { Cam, Heading, Sheet, ease, easeInOut, useShot, type CamKey } from "../stage";
 import { C, sans, serif } from "../theme";
-import type { ShotData } from "../types";
-import { ease } from "./common";
+import { GROW } from "../timing";
+import type { Bar, ShotData } from "../types";
+import { countUp } from "./NumberShot";
 
 type ChartData = Extract<ShotData, { type: "chart" }>;
 
-const LEFT = 210;
-const TOP = 190;
-const W = 1500;
-const H = 500;
+// The sheet, and the plot area on it.
+const SX = 190;
+const SY = 96;
+const SW = 1540;
+const SH = 846;
 
-export const ChartShot: React.FC<{ id: string; data: ChartData; note: string | null }> = ({ id, data, note }) =>
-  data.kind === "bar" ? <Bars id={id} data={data} note={note} /> : <Lines id={id} data={data} note={note} />;
+export const ChartShot: React.FC<{ data: ChartData; heading: string | null; note: string | null }> = (p) =>
+  p.data.kind === "bar" ? <Bars {...p} data={p.data} /> : <Lines {...p} data={p.data} />;
 
-/** Ink bars, hatched by hand, with the bar that proves the point filled in the accent and circled. */
-const Bars: React.FC<{ id: string; data: Extract<ChartData, { kind: "bar" }>; note: string | null }> = ({ id, data, note }) => {
-  const f = useCurrentFrame();
+/** Ink bars that rise as they are named; the one that proves the point is filled in the accent and circled. */
+const Bars: React.FC<{ data: Extract<ChartData, { kind: "bar" }>; heading: string | null; note: string | null }> = ({ data, heading, note }) => {
+  const { f, id, cue, cues } = useShot();
   const seed = seedOf(id);
-  const max = Math.max(...data.bars.map((b) => Math.abs(b.value)), 1e-9);
   const n = data.bars.length;
+  const top = heading ? 262 : 176;
+  const W = SW - 220;
+  const x0 = 110;
+  const lo = Math.min(0, ...data.bars.map((b) => b.value));
+  const hi = Math.max(0, ...data.bars.map((b) => b.value), lo === 0 ? 1e-9 : 0);
+  const H = SH - 150 - top - (lo < 0 ? 40 : 0);
+  const py = (v: number) => top + ((hi - v) / (hi - lo || 1)) * H;
+  const zero = py(0);
   const slot = W / n;
-  const bw = Math.min(180, slot * 0.56);
-  const hi = data.bars.findIndex((b) => b.highlight);
-  const geo = data.bars.map((b, i) => {
-    const h = (Math.abs(b.value) / max) * (H - 90);
-    return { x: i * slot + (slot - bw) / 2, h };
-  });
-  const circle = ease(f, 34, 50);
+  const bw = Math.min(210, slot * 0.6);
+  const k = data.bars.findIndex((b) => b.highlight);
+  const cx = (i: number) => x0 + i * slot + slot / 2;
+  const small = n > 5;
+  const circleAt = Math.max(...cues) + GROW - 4;
+  const keys: CamKey[] = [{ at: 0, x: 960, y: 540, z: 1 }];
+  if (k >= 0) keys.push({ at: cue(k) + 4, x: 960 + (SX + cx(k) - 960) * 0.16, y: 555, z: 1.07, over: 60 });
+  const neighbour = (i: number) => (i < 0 || i >= n ? Infinity : Math.abs(data.bars[i]!.value));
+  const side = neighbour(k - 1) <= neighbour(k + 1) ? -1 : 1;
   return (
-    <div style={{ position: "absolute", left: LEFT, top: TOP, width: W, height: H + 140 }}>
-      <svg width={W} height={H + 140} style={{ overflow: "visible" }}>
-        <Ink make={(g) => g.line(-10, H, W + 10, H, inkOpts(seed, { strokeWidth: 3 }))} progress={ease(f, 0, 12)} />
+    <Cam keys={keys}>
+      <Sheet x={SX} y={SY} w={SW} h={SH} stock="ledger" seed={id} under={2} fix="tape">
+        <Heading text={heading} />
+        <svg width={SW} height={SH} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
+          {data.bars.map((b, i) => {
+            const g = ease(f, cue(i), cue(i) + GROW);
+            const y1 = py(b.value);
+            const h = Math.abs(zero - y1);
+            const gh = h * g;
+            const y = b.value >= 0 ? zero - gh : zero;
+            return (
+              <g key={i}>
+                {/* The space each bar will fill, pencilled in, so the chart reads before the numbers land. */}
+                <rect x={cx(i) - bw / 2} y={Math.min(zero, y1)} width={bw} height={Math.max(2, h)} fill="none" stroke={C.graphite} strokeWidth={2} strokeDasharray="3 10" opacity={0.42 * (1 - g)} />
+                {g > 0 ? (
+                  <Ink
+                    make={(r) =>
+                      r.rectangle(cx(i) - bw / 2, y, bw, Math.max(2, gh), inkOpts(seed + i * 7, {
+                        fill: b.highlight ? C.signal : "#7F8E9A",
+                        fillStyle: b.highlight ? "solid" : "hachure",
+                        hachureGap: 10,
+                        fillWeight: 2.8,
+                        hachureAngle: -41 + i * 5,
+                        strokeWidth: 3.2,
+                      }))
+                    }
+                  />
+                ) : null}
+              </g>
+            );
+          })}
+          <Ink make={(g) => g.line(x0 - 26, zero, x0 + W + 26, zero, inkOpts(seed, { strokeWidth: 3.6 }))} progress={ease(f, -6, 8)} />
+          {k >= 0 && n > 1 ? (
+            <Ink
+              make={(g) => g.ellipse(cx(k), py(data.bars[k]!.value) - (data.bars[k]!.value >= 0 ? 76 : -76), Math.max(230, data.bars[k]!.display.length * 50), 112, inkOpts(seed + 99, { stroke: C.signal, strokeWidth: 4.5, roughness: 1.7 }))}
+              progress={ease(f, circleAt, circleAt + 14)}
+            />
+          ) : null}
+        </svg>
         {data.bars.map((b, i) => {
-          const grow = ease(f, 6 + i * 5, 28 + i * 5);
-          const { x, h } = geo[i]!;
-          const gh = Math.max(2, h * grow);
+          const g = ease(f, cue(i), cue(i) + GROW);
+          const y1 = b.value >= 0 ? zero - (zero - py(b.value)) * g : zero + (py(b.value) - zero) * g;
           return (
-            <g key={i}>
-              <Ink
-                make={(g) =>
-                  g.rectangle(x, H - gh, bw, gh, inkOpts(seed + i * 7, {
-                    fill: b.highlight ? C.signal : "#8C857A",
-                    fillStyle: b.highlight ? "solid" : "hachure",
-                    hachureGap: 9,
-                    fillWeight: 2.2,
-                    hachureAngle: -41 + i * 7,
-                  }))
-                }
-              />
-              <text x={x + bw / 2} y={H - gh - 24} textAnchor="middle" fontFamily={serif} fontWeight={600} fontSize={b.highlight ? 56 : 44} fill={b.highlight ? C.signal : C.graphite} opacity={grow}>
-                {b.display}
-              </text>
-              <text x={x + bw / 2} y={H + 54} textAnchor="middle" fontFamily={sans} fontSize={32} fill={C.ink}>
-                {b.label}
-              </text>
-            </g>
+            <React.Fragment key={i}>
+              <div style={{ position: "absolute", left: cx(i) - slot / 2, width: slot, top: b.value >= 0 ? y1 - (b.highlight ? 112 : 84) : y1 + (b.highlight ? 40 : 14), textAlign: "center", fontFamily: serif, fontWeight: 600, fontSize: b.highlight ? 66 : small ? 42 : 54, lineHeight: "72px", color: b.highlight ? C.signal : C.ink, opacity: Math.min(1, g * 3), fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+                {countUp(b.display, g)}
+              </div>
+              <div style={{ position: "absolute", left: cx(i) - slot / 2 + 6, width: slot - 12, top: (lo < 0 ? py(lo) + 74 : zero + 18), textAlign: "center", fontFamily: sans, fontWeight: 500, fontSize: small ? 29 : 34, lineHeight: 1.15, color: C.ink, opacity: 0.45 + 0.55 * g }}>{b.label}</div>
+            </React.Fragment>
           );
         })}
-        {hi >= 0 ? (
-          <Ink
-            make={(g) => g.ellipse(geo[hi]!.x + bw / 2, H - geo[hi]!.h - 40, 250, 104, inkOpts(seed + 99, { stroke: C.signal, strokeWidth: 3.5, roughness: 1.6 }))}
-            progress={circle}
-          />
-        ) : null}
-      </svg>
-      {note && hi >= 0 ? (() => {
-        // Write the note above the shorter neighbour, so it never sits on another bar.
-        const left = hi > 0 ? geo[hi - 1]!.h : Infinity;
-        const right = hi < n - 1 ? geo[hi + 1]!.h : Infinity;
-        const side = left <= right ? -1 : 1;
-        const cx = geo[hi]!.x + bw / 2;
-        const top = H - geo[hi]!.h - 40;
-        return (
-          <div style={{ position: "absolute", left: -LEFT, top: -TOP, width: 1920, height: 1080 }}>
-            <MarginNote
-              text={note}
-              seed={seed + 5}
-              x={Math.max(300, Math.min(1620, LEFT + cx + side * 380))}
-              y={TOP + Math.max(40, top - 150)}
-              tx={LEFT + cx + side * 130}
-              ty={TOP + top - 10}
-            />
-          </div>
-        );
-      })() : null}
-    </div>
+        {note && k >= 0 ? <BarNote note={note} seed={seed} x={cx(k)} y={py(data.bars[k]!.value) - 76} side={k === 0 ? 1 : k === n - 1 ? -1 : side} bars={data.bars} k={k} slot={slot} top={top} py={py} /> : null}
+      </Sheet>
+    </Cam>
   );
 };
 
-const Lines: React.FC<{ id: string; data: Extract<ChartData, { kind: "line" }>; note: string | null }> = ({ id, data, note }) => {
-  const f = useCurrentFrame();
+/** The note sits over a shorter neighbour, never on top of another bar's number. */
+const BarNote: React.FC<{ note: string; seed: number; x: number; y: number; side: number; bars: Bar[]; k: number; slot: number; top: number; py: (v: number) => number }> = ({ note, seed, x, y, side, bars, k, slot, top, py }) => {
+  const nb = bars[k + side];
+  const nx = Math.max(240, Math.min(SW - 240, x + side * Math.max(400, slot * 0.95)));
+  const roof = nb ? py(nb.value) - 100 : Infinity;
+  const ny = Math.min(roof - 60, Math.max(top - 30, y));
+  if (ny < top - 90) {
+    // The taller neighbour takes the room above: write in the gap between the two bars, if it's wide enough.
+    const gap = slot - Math.min(210, slot * 0.6);
+    if (gap < 400) return null; // no clear space: leave the chart alone
+    return <MarginNote text={note} seed={seed + 5} x={x + side * (slot / 2 + 30)} y={Math.max(top - 10, y - 110)} tx={x + side * 134} ty={y} w={gap - 130} />;
+  }
+  return <MarginNote text={note} seed={seed + 5} x={nx} y={ny} tx={x + side * 134} ty={y} w={Math.min(420, slot * 0.95 + 80)} />;
+};
+
+/** A line drawn at the speed of the sentence, with the value riding on the pen tip. */
+const Lines: React.FC<{ data: Extract<ChartData, { kind: "line" }>; heading: string | null; note: string | null }> = ({ data, heading, note }) => {
+  const { f, id, cue, dur } = useShot();
   const seed = seedOf(id);
-  const xs = data.series[0]?.points.map((p) => p.x) ?? [];
+  const legend = data.series.length > 1;
+  const top = (heading ? 216 : 120) + (legend ? 44 : 0);
+  const x0 = 170;
+  const W = SW - 380;
+  const H = SH - 130 - top;
+  const first = data.series[0]!;
+  const xs = first.points.map((p) => p.x);
   const all = data.series.flatMap((s) => s.points.map((p) => p.y));
-  const lo = Math.min(0, ...all);
-  const hi = Math.max(...all, 1e-9);
-  const px = (i: number) => (xs.length <= 1 ? W / 2 : (i / (xs.length - 1)) * W);
-  const py = (y: number) => H - ((y - lo) / (hi - lo)) * (H - 60);
-  const draw = ease(f, 6, 48);
-  const colors = [C.signal, C.slate];
-  const labelEvery = Math.max(1, Math.ceil(xs.length / 8));
-  const last = data.series[0]?.points.length ? data.series[0].points.length - 1 : 0;
+  const ticks = data.ticks ?? [];
+  const lo = Math.min(0, ...all, ...ticks.map((t) => t.y));
+  const hi = Math.max(...all, ...ticks.map((t) => t.y), 1e-9);
+  const px = (i: number) => x0 + (xs.length <= 1 ? W / 2 : (i / (xs.length - 1)) * W);
+  const py = (v: number) => top + ((hi - v) / (hi - lo || 1)) * H;
+  // The pen takes its time: up to two thirds of what is left of the shot.
+  const from = Math.min(cue(0), dur * 0.3);
+  const over = Math.max(40, Math.min(110, (dur - from) * 0.6));
+  const draw = easeInOut(f, from, from + over);
+  const colors = [C.signal, C.slate, C.graphite];
+  const every = Math.max(1, Math.ceil(xs.length / 9));
+  const last = first.points.length - 1;
+  const mark = first.points.findIndex((p) => p.x === data.highlightX);
+  const at = (s: (typeof data.series)[number], t: number) => {
+    const u = t * (s.points.length - 1);
+    const i = Math.min(s.points.length - 1, Math.floor(u));
+    const a = s.points[i]!;
+    const b = s.points[Math.min(s.points.length - 1, i + 1)]!;
+    return { x: px(u), y: py(a.y + (b.y - a.y) * (u - i)), near: s.points[Math.round(u)]! };
+  };
+  const focus = mark >= 0 ? mark : last;
   return (
-    <div style={{ position: "absolute", left: LEFT, top: TOP }}>
-      <svg width={W} height={H + 140} style={{ overflow: "visible" }}>
-        <Ink make={(g) => g.line(-10, H, W + 10, H, inkOpts(seed, { strokeWidth: 3 }))} progress={ease(f, 0, 12)} />
-        {xs.map((x, i) =>
-          i % labelEvery === 0 || i === xs.length - 1 ? (
-            <text key={x} x={px(i)} y={H + 54} textAnchor="middle" fontFamily={sans} fontSize={30} fill={C.ink}>
-              {x}
-            </text>
-          ) : null,
-        )}
-        {data.series.map((s, si) => (
-          <g key={s.name}>
-            <Ink make={(g) => g.linearPath(s.points.map((p, i) => [px(i), py(p.y)] as [number, number]), inkOpts(seed + si * 13, { stroke: colors[si % 2], strokeWidth: 5, roughness: 0.9 }))} progress={draw} />
-            {s.points.map((p, i) =>
-              (i === s.points.length - 1 || p.x === data.highlightX) && draw > i / Math.max(1, s.points.length - 1) ? (
-                <g key={i}>
-                  <circle cx={px(i)} cy={py(p.y)} r={9} fill={colors[si % 2]} />
-                  <text x={px(i)} y={py(p.y) - 28} textAnchor="middle" fontFamily={serif} fontWeight={600} fontSize={48} fill={colors[si % 2]}>
-                    {p.display}
-                  </text>
+    <Cam
+      keys={[
+        { at: 0, x: 960, y: 540, z: 1 },
+        { at: from + over * 0.55, x: 960 + (SX + px(focus) - 960) * 0.17, y: 540 + (SY + py(first.points[focus]!.y) - 540) * 0.1, z: 1.075, over: 60 },
+      ]}
+    >
+      <Sheet x={SX} y={SY} w={SW} h={SH} stock="ledger" seed={id} under={2} fix="tape">
+        <Heading text={heading} />
+        <svg width={SW} height={SH} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
+          {ticks.map((t, i) => (
+            <g key={i} opacity={ease(f, -4 + i * 3, 10 + i * 3)}>
+              <line x1={x0} x2={x0 + W} y1={py(t.y)} y2={py(t.y)} stroke={C.graphite} strokeWidth={t.y === 0 ? 0 : 1.6} strokeDasharray="4 9" opacity={0.55} />
+              <text x={x0 - 22} y={py(t.y) + 10} textAnchor="end" fontFamily={sans} fontSize={28} fill={C.graphite}>{t.display}</text>
+            </g>
+          ))}
+          <Ink make={(g) => g.line(x0 - 8, py(0), x0 + W + 20, py(0), inkOpts(seed, { strokeWidth: 3.4 }))} progress={ease(f, -6, 8)} />
+          {xs.map((x, i) =>
+            (i % every === 0 && xs.length - 1 - i >= every * 0.6) || i === xs.length - 1 ? (
+              <text key={i} x={px(i)} y={py(lo) + 52} textAnchor="middle" fontFamily={sans} fontWeight={500} fontSize={30} fill={C.ink}>{x}</text>
+            ) : null,
+          )}
+          <defs>
+            <clipPath id={`area-${id}`}>
+              <rect x={0} y={0} width={x0 + W * draw} height={SH} />
+            </clipPath>
+          </defs>
+          {data.series.length === 1 ? (
+            <g clipPath={`url(#area-${id})`} opacity={0.34}>
+              <Ink make={(g) => g.polygon([[px(0), py(0)], ...first.points.map((p, i) => [px(i), py(p.y)] as [number, number]), [px(last), py(0)]], inkOpts(seed + 3, { stroke: "none", fill: C.signal, fillStyle: "hachure", hachureGap: 13, fillWeight: 2 }))} />
+            </g>
+          ) : null}
+          {data.series.map((s, si) => {
+            const color = colors[si % colors.length]!;
+            const tip = at(s, draw);
+            const m = s.points.findIndex((p) => p.x === data.highlightX);
+            return (
+              <g key={si}>
+                {draw > 0 ? <Ink make={(g) => g.linearPath(s.points.map((p, i) => [px(i), py(p.y)] as [number, number]), inkOpts(seed + si * 13, { stroke: color, strokeWidth: 6.5, roughness: 0.7, disableMultiStroke: true }))} progress={draw} /> : null}
+                {draw > 0 ? <circle cx={tip.x} cy={tip.y} r={12} fill={color} stroke="#FCFAF3" strokeWidth={4} /> : null}
+                {draw > 0 ? <text x={Math.min(tip.x + 24, SW - 190)} y={tip.y + (si === 0 ? -20 : 46)} fontFamily={serif} fontWeight={600} fontSize={56} fill={color} stroke="#FCFAF3" strokeWidth={9} paintOrder="stroke">{tip.near.display}</text> : null}
+                {m >= 0 && m !== s.points.length - 1 && draw * (s.points.length - 1) >= m ? (
+                  <g>
+                    <circle cx={px(m)} cy={py(s.points[m]!.y)} r={11} fill="#FCFAF3" stroke={color} strokeWidth={5} />
+                    <text x={px(m)} y={py(s.points[m]!.y) - 32} textAnchor="middle" fontFamily={serif} fontWeight={600} fontSize={48} fill={color} stroke="#FCFAF3" strokeWidth={9} paintOrder="stroke">{s.points[m]!.display}</text>
+                  </g>
+                ) : null}
+              </g>
+            );
+          })}
+          {legend
+            ? data.series.map((s, si) => (
+                <g key={si} transform={`translate(${x0 + si * (W / data.series.length)}, ${top - 52})`}>
+                  <line x1={0} x2={44} y1={-9} y2={-9} stroke={colors[si % colors.length]} strokeWidth={7} strokeLinecap="round" />
+                  <text x={58} y={0} fontFamily={sans} fontWeight={500} fontSize={28} fill={C.ink}>{s.name.length > 34 ? `${s.name.slice(0, 33)}…` : s.name}</text>
                 </g>
-              ) : null,
-            )}
-          </g>
-        ))}
-        {data.series.length > 1
-          ? data.series.map((s, si) => (
-              <text key={s.name} x={0} y={-30 - si * 40} fontFamily={sans} fontSize={30} fill={colors[si % 2]}>
-                ● {s.name}
-              </text>
-            ))
-          : null}
-      </svg>
-      {note && data.series[0] ? (
-        <div style={{ position: "absolute", left: -LEFT, top: -TOP, width: 1920, height: 1080 }}>
-          <MarginNote text={note} seed={seed + 5} x={LEFT + W * 0.4} y={TOP + 40} tx={LEFT + px(last) - 40} ty={TOP + py(data.series[0].points[last]!.y) - 80} />
-        </div>
-      ) : null}
-    </div>
+              ))
+            : null}
+        </svg>
+        {note && !legend ? <LineNote note={note} seed={seed} tx={px(focus)} ty={py(first.points[focus]!.y)} below={py(first.points[focus]!.y) < top + H * 0.5} x0={x0} /> : null}
+      </Sheet>
+    </Cam>
   );
 };
+
+const LineNote: React.FC<{ note: string; seed: number; tx: number; ty: number; below: boolean; x0: number }> = ({ note, seed, tx, ty, below, x0 }) => (
+  <MarginNote text={note} seed={seed + 5} x={Math.max(x0 + 250, tx - 330)} y={below ? ty + 190 : ty - 190} tx={tx - 14} ty={below ? ty + 34 : ty - 90} w={400} />
+);
+
+/** Fades a value in with a slight rise, for labels that arrive with their bar. */
+export const rise = (f: number, at: number) => ({ opacity: ease(f, at, at + 10), transform: `translateY(${interpolate(ease(f, at, at + 14), [0, 1], [16, 0])}px)` });

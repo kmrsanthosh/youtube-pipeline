@@ -9,6 +9,8 @@ export const mono = loadPlexMono("normal", { weights: ["400", "500"], subsets: [
 
 export const C = {
   paper: "#EFE8DB",
+  /** The desk top under the sheets: darker than they are, so paper reads as paper. */
+  desktop: "#D8CAB0",
   desk: "#E2D8C6",
   sheet: "#FBF8F2",
   ink: "#1C1B19",
@@ -16,7 +18,11 @@ export const C = {
   signal: "#C2410C",
   slate: "#64819A",
   peach: "#F6C7A3",
+  stamp: "#4A5A68",
 };
+
+/** The sea on printed maps. */
+export const TEX_PAPER_SEA = "linear-gradient(160deg, #D3DEDF 0%, #C6D4D8 55%, #BCCCD2 100%)";
 
 /** Minimum on-screen label size at 1080p, so text reads on a TV across the room. */
 export const MIN_LABEL_PX = 28;

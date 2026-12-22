@@ -12,12 +12,16 @@ import time
 import traceback
 
 import bpy
+from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Matrix, Vector
 
 PAPER = "#E9E0CF"
-DESK = "#E2D8C6"
-SHEET = "#EFE8DA"
-BLOCK = "#CFC6B5"
+DESK = "#D3C3A6"
+SHEET = "#F6F0E4"
+BLOCK = "#8E9CA8"
+PROP = "#F4EEE1"
+GRAPHITE = "#3B3833"
+WOOD = "#C89B5E"
 SIGNAL = "#C2410C"
 
 
@@ -109,6 +113,35 @@ def build_desk(rng):
     desk.data.materials.append(paper_material("DeskPaper", DESK, roughness=0.95, bump=0.05, fibre_scale=90))
 
 
+def build_props(rng, span, bars):
+    """What lies around on a working desk: loose sheets and a pencil, out of focus. Nothing readable."""
+    paper = paper_material("Loose", PROP, 0.95, 0.03)
+    for i in range(5):
+        obj = add_box(f"Loose{i}", (2.1, 2.9, 0.006), paper, bevel=0)
+        side = -1 if i % 2 else 1
+        obj.location = (side * (span / 2 + rng.uniform(1.6, 3.2)), rng.uniform(0.6, 4.6), 0.002 + i * 0.007)
+        obj.rotation_euler.z = math.radians(rng.uniform(-38, 38))
+    # The sheet the bars stand on.
+    base = add_box("Base", (span + 1.7, 3.1, 0.006), paper, bevel=0)
+    base.location = (0, 0.15, -0.004)
+    base.rotation_euler.z = math.radians(rng.uniform(-2.5, 2.5))
+    # The margin note is written beside the highlighted bar, so the pencil lies on the other side.
+    lit = next((i for i, b in enumerate(bars) if b["highlight"]), 0)
+    side = 1 if lit <= (len(bars) - 1) / 2 else -1
+    x = side * (span / 2 + 1.6)
+    ang = side * math.radians(rng.uniform(-40, -18))
+    parts = (("Shaft", 0.055, 0.055, 2.0, 0.0, paper_material("Wood", SIGNAL, 0.5, 0.02)), ("Tip", 0.055, 0.012, 0.2, 1.1, paper_material("Tip", WOOD, 0.7, 0.02)), ("Lead", 0.013, 0.002, 0.05, 1.22, paper_material("Lead", GRAPHITE, 0.4, 0.0)))
+    for name, r1, r2, length, off, mat in parts:
+        bpy.ops.mesh.primitive_cone_add(vertices=6 if name == "Shaft" else 24, radius1=r1, radius2=r2, depth=length)
+        obj = bpy.context.active_object
+        obj.name = name
+        obj.data.materials.append(mat)
+        obj.rotation_euler = (math.radians(90), 0, ang)
+        # A cone's axis points along +Z; after the turn it lies along the desk.
+        d = Vector((math.sin(ang), -math.cos(ang), 0))
+        obj.location = Vector((x, -0.9, 0.07)) + d * off
+
+
 def build_lights():
     sun_data = bpy.data.lights.new("Sun", type="SUN")
     sun_data.energy = 2.7
@@ -128,21 +161,44 @@ def build_lights():
     bpy.context.scene.collection.objects.link(fill)
 
 
+def start_of(s, i, default):
+    """The frame bar i is named by the narrator, when the pipeline knows it."""
+    starts = s.get("starts") or []
+    return max(1, int(starts[i])) if i < len(starts) else default
+
+
+def track_feet(feet, frames, out_dir):
+    """Where the foot of each bar is on screen at every frame, so labels can follow it."""
+    scene = bpy.context.scene
+    out = []
+    for f in range(1, frames + 1):
+        scene.frame_set(f)
+        cam = scene.camera.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        row = []
+        for p in feet:
+            v = world_to_camera_view(scene, cam, Vector(p))
+            row.append([round(v.x, 5), round(1 - v.y, 5)])
+        out.append(row)
+    with open(os.path.join(out_dir, "track.json"), "w", encoding="utf-8") as fh:
+        json.dump(out, fh)
+
+
 def template_desk_bars(s, rng):
     """Matte paper blocks on the desk, the highlighted one in the accent colour."""
     bars = s["bars"]
     vmax = max(abs(b["value"]) for b in bars) or 1
     n = len(bars)
     spacing = 1.7
-    tallest = 3.0
+    tallest = 2.55
     mats = {True: paper_material("Accent", SIGNAL, 0.85), False: paper_material("Block", BLOCK)}
     for i, b in enumerate(bars):
         h = max(0.04, abs(b["value"]) / vmax * tallest)
         obj = add_box(f"Bar{i}", (0.95, 0.95, h), mats[bool(b["highlight"])], bevel=0.035)
         obj.location = ((i - (n - 1) / 2) * spacing + rng.uniform(-0.04, 0.04), rng.uniform(-0.05, 0.05), 0)
         obj.rotation_euler.z = math.radians(rng.uniform(-3.5, 3.5))  # set down by hand, not by robot
-        key_scale_z(obj, h, start=4 + i * 5, frames=28)
-    return (n - 1) * spacing + 1, tallest
+        key_scale_z(obj, h, start=start_of(s, i, 4 + i * 5), frames=24)
+    feet = [((i - (n - 1) / 2) * spacing, -0.52, 0) for i in range(n)]
+    return (n - 1) * spacing + 1, tallest, feet
 
 
 def template_paper_stacks(s, rng):
@@ -173,12 +229,17 @@ def template_paper_stacks(s, rng):
             obj.location = (cx + rng.uniform(-0.035, 0.035), rng.uniform(-0.03, 0.03), z)
             obj.rotation_euler.z = math.radians(rng.uniform(-4, 4))
             # Each sheet drops onto the pile, one after another.
-            start = 2 + i * 6 + k
+            start = start_of(s, i, 2 + i * 6) + round(k * 30 / max(1, count))
             obj.location.z = z + 0.7
             obj.keyframe_insert("location", index=2, frame=start)
             obj.location.z = z
             obj.keyframe_insert("location", index=2, frame=start + 5)
-    return (n - 1) * spacing + 1.3, max_sheets * sheet_h
+            # Out of sight until it falls, or the whole pile would hang in the air waiting.
+            for hidden, f in ((True, max(0, start - 1)), (False, start)):
+                obj.hide_render = hidden
+                obj.keyframe_insert("hide_render", frame=f)
+    feet = [((i - (n - 1) / 2) * spacing, -0.36, 0) for i in range(n)]
+    return (n - 1) * spacing + 1.3, max_sheets * sheet_h, feet
 
 
 TEMPLATES = {"desk_bars": template_desk_bars, "paper_stacks": template_paper_stacks}
@@ -187,7 +248,7 @@ TEMPLATES = {"desk_bars": template_desk_bars, "paper_stacks": template_paper_sta
 def build_camera(span, height, frames, rng):
     target = bpy.data.objects.new("Target", None)
     # Aim a little below the middle, leaving the top of the frame clear for the heading.
-    target.location = (0, 0, height * 0.3)
+    target.location = (0, 0, height * 0.43)
     bpy.context.scene.collection.objects.link(target)
 
     cam_data = bpy.data.cameras.new("Camera")
@@ -203,11 +264,13 @@ def build_camera(span, height, frames, rng):
     track.track_axis = "TRACK_NEGATIVE_Z"
     track.up_axis = "UP_Y"
 
-    dist = max(10.0, span * 2.1 + height * 1.4 + 4.5)
-    a0 = math.radians(-14 + rng.uniform(-4, 4))
-    a1 = a0 + math.radians(7 + rng.uniform(0, 3))
-    for frame, a, d in ((1, a0, dist), (frames, a1, dist * 0.93)):
-        cam.location = (math.sin(a) * d, -math.cos(a) * d, d * 0.36 + height * 0.35)
+    dist = max(11.3, span * 1.75 + height * 1.4 + 2.6)
+    side = 1 if rng.random() > 0.5 else -1
+    a0 = math.radians(side * -(17 + rng.uniform(0, 4)))
+    a1 = math.radians(side * (5 + rng.uniform(0, 5)))
+    # A real move: round the desk and in, a little lower at the end, so the bars gain height.
+    for frame, a, d, up in ((1, a0, dist * 1.07, 0.44), (frames, a1, dist * 0.9, 0.30)):
+        cam.location = (math.sin(a) * d, -math.cos(a) * d, d * up + height * 0.35)
         cam.keyframe_insert("location", frame=frame)
 
 
@@ -242,8 +305,10 @@ def main():
         configure(s)
         build_desk(rng)
         build_lights()
-        span, height = TEMPLATES[s["template"]](s, rng)
+        span, height, feet = TEMPLATES[s["template"]](s, rng)
+        build_props(rng, span, s["bars"])
         build_camera(span, height, int(s["frames"]), rng)
+        track_feet(feet, int(s["frames"]), s["out_dir"])
         if s.get("preview_frame"):
             bpy.context.scene.frame_set(int(s["preview_frame"]))
             bpy.context.scene.render.filepath = os.path.join(s["out_dir"], "preview.png")

@@ -382,14 +382,20 @@ export class FakeLlm implements LlmClient {
         return done({
           shots: [
             shot("p1", "Last year, Northgate Wholesale earned", "number", { claims: ["c1"], heading: "Membership fees, fiscal 2025" }),
-            shot("p1", "Its operating income was", "document", { claims: ["c2"] }),
-            shot("p1", "Put the two side by side", "scene3d", { claims: ["c1", "c2"], labels: ["Membership fees", "Operating income"], highlight: "c1", heading: "Fees are two thirds of profit", note: "the actual business" }),
-            shot("p2", "The company says it keeps", "document", { claims: ["c7"] }),
+            shot("p1", "Not from selling anything", "statement", { text: "Not from selling anything. From letting people in.", emphasis: "letting people in." }),
+            shot("p1", "Its operating income was", "scene3d", { claims: ["c1", "c2"], labels: ["Membership fees", "Operating income"], highlight: "c1", heading: "Last year, side by side", note: "the actual business" }),
+            shot("p1", "and the fees come to", "insight", { heading: "The sum they'd rather you didn't do", labels: ["Membership fees", "Operating income"], caption: "of operating income is the card" }),
+            shot("p1", "a very large waiting room", "statement", { text: "a very large waiting room.", emphasis: "waiting room." }),
+            shot("p2", "The company says it keeps", "document", { claims: ["c7"], note: "on purpose" }),
+            shot("p2", "Also convenient, when the real", "flow", { heading: "The order of events", nodes: [["You", null], ["Annual fee", "c10"], ["Your cart", null]], links: [[0, 1, "pay first"], [1, 2, "then shop"]], highlight: "1" }),
             shot("p2", "By the end of fiscal", "number", { claims: ["c3"], heading: "Warehouses at the end of fiscal 2025" }),
             shot("p3", "In September 2024 the", "timeline", { timelineItems: [0, 1, 2], highlight: "1", heading: "The fee, step by step", note: "seven years. seven." }),
-            shot("p3", "In one survey of", "number", { claims: ["c12"], heading: "Members who shop more because of the fee" }),
+            shot("p3", "Seven years is a long", "statement", { text: "Seven years is a long time to leave a price alone.", emphasis: "leave a price alone." }),
+            shot("p3", "In one survey of", "share", { claims: ["c12"], heading: "In a survey of 2,000 members", caption: "said the fee made them shop more often" }),
             shot("p4", "Its chief executive put it", "quote", { claims: ["c6"] }),
-            shot("p4", "fees were $2.1 billion against", "chart", { claims: ["c4", "c1"], labels: ["FY2021", "FY2025"], highlight: "c1", heading: "Membership fees", note: "not bad for a waiting room" }),
+            shot("p4", "I'd love to say", "statement", { text: "I'd love to say that's spin. It isn't.", emphasis: "It isn't." }),
+            shot("p4", "fees were $2.1 billion against", "chart", { claims: ["c4", "c5"], labels: ["Membership fees", "Operating income"], highlight: "c4", heading: "Fiscal 2021: the same story", note: "already the business" }),
+            shot("p4", "The club came first", "statement", { text: "The club came first. The groceries were the bait.", emphasis: "the bait." }),
           ],
         });
       case "package":
@@ -433,12 +439,12 @@ export class FakeLlm implements LlmClient {
           segments: [
             { text: "Northgate Wholesale made $3.3 billion last year before anyone put a single thing in a cart. How?", claims: ["c1"], shot: "v1", cut: "both" },
             { text: "That money is membership fees. Its operating income was $4.9 billion, so the fees are about 67 percent of the profit.", claims: ["c1", "c2"], shot: "v3", cut: "both" },
-            { text: "The company says it keeps its markup on goods at or below 14 percent. On purpose, apparently.", claims: ["c7"], shot: "v4", cut: "both" },
+            { text: "The company says it keeps its markup on goods at or below 14 percent. On purpose, apparently.", claims: ["c7"], shot: "v6", cut: "both" },
             { text: "Cheap groceries get you through the door. The card is the thing you are really buying, and you buy it again every year.", claims: [], shot: null, cut: "both" },
-            { text: "The basic fee went from $60 to $65 in September 2024, the first rise since 2017.", claims: ["c10"], shot: "v6", cut: "long" },
-            { text: "And in one survey of 2,000 members, 41% said the fee made them shop more often. To get their money's worth.", claims: ["c12"], shot: "v7", cut: "long" },
-            { text: "Its chief executive put it plainly: we are a membership business that happens to sell groceries.", claims: ["c6"], shot: "v8", cut: "long" },
-            { text: "So is it a grocery store at all? The full story is in the video linked below.", claims: [], shot: "v9", cut: "both" },
+            { text: "The basic fee went from $60 to $65 in September 2024, the first rise since 2017.", claims: ["c10"], shot: "v9", cut: "long" },
+            { text: "And in one survey of 2,000 members, 41% said the fee made them shop more often. To get their money's worth.", claims: ["c12"], shot: "v11", cut: "long" },
+            { text: "Its chief executive put it plainly: we are a membership business that happens to sell groceries. That was no slip of the tongue. It is the whole model, said out loud to investors.", claims: ["c6"], shot: "v12", cut: "long" },
+            { text: "So is it a grocery store at all? The full story is in the video linked below.", claims: [], shot: "v14", cut: "both" },
           ],
           title: "The $3.3 billion you pay before shopping",
           onScreenHook: "Paid before you shop",
@@ -450,6 +456,8 @@ export class FakeLlm implements LlmClient {
       }
       case "localizations":
         return done({ languages: [] });
+      case "table_read":
+        return done({ notes: [] });
       case "frame_review":
         return done({ frames: [] });
       case "vision_check":
@@ -475,7 +483,7 @@ export class FakeLlm implements LlmClient {
   }
 }
 
-function shot(paragraph: string, anchor: string, type: string, o: { claims?: string[]; labels?: string[]; heading?: string; highlight?: string; timelineItems?: number[]; note?: string }) {
+function shot(paragraph: string, anchor: string, type: string, o: { claims?: string[]; labels?: string[]; heading?: string; highlight?: string; timelineItems?: number[]; note?: string; text?: string; emphasis?: string; caption?: string; nodes?: [string, string | null][]; links?: [number, number, string | null][] }) {
   return {
     paragraph,
     anchor,
@@ -488,6 +496,13 @@ function shot(paragraph: string, anchor: string, type: string, o: { claims?: str
     highlight: o.highlight ?? null,
     photoQuery: null,
     note: o.note ?? null,
+    caption: o.caption ?? null,
+    text: o.text ?? null,
+    emphasis: o.emphasis ?? null,
+    places: [],
+    route: false,
+    nodes: (o.nodes ?? []).map(([label, claim]) => ({ label, claim })),
+    links: (o.links ?? []).map(([from, to, label]) => ({ from, to, label })),
   };
 }
 

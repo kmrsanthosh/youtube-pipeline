@@ -2,7 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { musicVolumeAt, speechSpans } from "../render/ducking";
+import { duckCurve } from "../src/audio/mix";
+import { speechSpans } from "../src/stages/sound";
 import { stripDirections } from "../src/adapters/fish";
 import { alignWords } from "../src/core/align";
 import { loadConfig } from "../src/core/config";
@@ -10,24 +11,19 @@ import { candidateSetup } from "../src/evals";
 import { cutMs, shortProblems, shortProps } from "../src/stages/shorts";
 
 describe("music ducking", () => {
-  const speech = speechSpans(
-    [
-      { startMs: 1000, endMs: 1400 },
-      { startMs: 1600, endMs: 2000 }, // 200 ms gap: still one span
-      { startMs: 5000, endMs: 6000 }, // 3 s pause before this
-    ],
-    30,
-  );
-  const d = { speech, fps: 30, totalFrames: 300, under: 0.07, open: 0.24, rampSeconds: 0.35, fadeOutSeconds: 1.5 };
+  const speech = speechSpans([
+    { startMs: 1000, endMs: 1400 },
+    { startMs: 1600, endMs: 2000 }, // 200 ms gap: still one span
+    { startMs: 6000, endMs: 7000 }, // 4 s pause before this
+  ]);
   it("merges short gaps into one speech span", () => {
-    expect(speech).toEqual([[30, 60], [150, 180]]);
+    expect(speech).toEqual([[1, 2], [6, 7]]);
   });
-  it("sits low under speech, opens in pauses, and fades out at the end", () => {
-    expect(musicVolumeAt(45, d)).toBeCloseTo(0.07);
-    expect(musicVolumeAt(100, d)).toBeCloseTo(0.24); // middle of the 3 s pause
-    expect(musicVolumeAt(62, d)).toBeGreaterThan(0.07);
-    expect(musicVolumeAt(62, d)).toBeLessThan(0.24); // ramping up
-    expect(musicVolumeAt(299, d)).toBeLessThan(0.01);
+  it("sits under speech, opens in pauses, and is down again before the next word", () => {
+    const d = duckCurve(speech, 10);
+    expect(d[150]).toBeGreaterThan(0.95);
+    expect(d[450]).toBeLessThan(0.1); // middle of the pause
+    expect(d[600]).toBeGreaterThan(0.85); // the fader moved before the word
   });
 });
 

@@ -76,9 +76,10 @@ similarity:
   maxShingleOverlap: 0.12  # share of 5-word sequences a new script may share with any past one
 
 visuals:
-  # Shot types the planner may use. Stock and AI-generated clips join when their adapters and keys exist.
-  enabledTypes: [chart, document, quote, number, timeline, scene3d, photo]
-  minEvidenceShare: 0.4    # charts, documents, timelines and 3D scenes built from the dossier
+  # Shot types the planner may use. statement = a line of the script in type; insight = the video's own
+  # calculation worked out on paper; share = a percentage as a hundred squares; flow = a diagram.
+  enabledTypes: [chart, document, quote, number, timeline, scene3d, photo, footage, map, flow, statement, insight, share]
+  minEvidenceShare: 0.4    # charts, documents, timelines, shares, the worked calculation and 3D scenes
   maxAiShare: 0.25
   maxSameTypeSeconds: 20
   shotSeconds: [3, 8]
@@ -89,6 +90,8 @@ assets:
   # nothing personal is sent by default.
   wikimediaUserAgent: "faceless-pipeline/0.1 (archival photo search)"
   musicDir: library/music  # optional; each track needs an entry in library/music/index.json
+  openverse: true          # also search Openverse (Flickr, museums); only CC0, CC BY and public domain
+  pickByEye: true          # the model looks at the candidates and picks the one that fits, or none
 
 voice:
   # elevenlabs (the channel's choice): Eleven v4 with a voice designed for this channel.
@@ -108,8 +111,21 @@ voice:
   # pcm_44100 (uncompressed, best) needs Pro.
   alignModel: base.en      # whisper.cpp model for word alignment (downloads once, about 150 MB)
   checkTranscript: true    # transcribe synthetic narration back and flag skipped or garbled lines
+  # Pauses are part of the edit: short inside a beat, a breath between beats, and room for a chapter card.
   paragraphGapMs: 450
+  beatGapMs: 750
+  chapterGapMs: 2700
+  autoRetakes: 1           # fresh readings of a paragraph that can't be heard back clearly (a few cents each)
   targetLufs: -14
+
+sound:
+  # auto: a track from library/music if there is one, else an original score composed in code for this
+  # video (no licence to clear, nothing to claim). Or: library, generated, none.
+  music: auto
+  musicUnderLu: -20        # music loudness relative to the narrator while they speak
+  musicOpenLu: -9          # and in the pauses
+  sfx: true                # paper, pencil, stamp and camera sounds, timed to the picture
+  sfxGainDb: 0             # turn all of them up or down
 
 blender:
   # Tier-2 3D: signature shots rendered in Blender (EEVEE) from templates in scenes3d/.
@@ -136,6 +152,7 @@ render:
 
 qa:
   visionCheck: true        # a vision model looks at a frame of every shot before checkpoint C
+  storyboard: true         # and at a quick still of every shot before the long render, repairing what it can
 
 publish:
   # Uploads always go up private with a scheduled publish time; `pipe publish` is never automatic.

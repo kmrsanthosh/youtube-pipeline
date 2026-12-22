@@ -11,6 +11,8 @@ export const TEMPLATE_SCRIPT = path.resolve(path.dirname(fileURLToPath(import.me
 export interface BlenderSettings {
   template: "desk_bars" | "paper_stacks";
   bars: { label: string; value: number; highlight: boolean }[];
+  /** The frame each bar starts to appear: when the narrator names it. */
+  starts?: number[];
   fps: number;
   frames: number;
   width: number;

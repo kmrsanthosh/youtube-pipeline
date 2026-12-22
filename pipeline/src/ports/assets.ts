@@ -1,10 +1,14 @@
-// Image, stock-footage and AI-generation ports. Only the archival-photo port has an adapter so far
-// (Wikimedia Commons, no key needed); stock and AI adapters join when their API keys exist.
+// Archival photo and footage ports. Adapters: Wikimedia Commons and Openverse, neither needing a key.
 
 export interface ImageCandidate {
   title: string;
   pageUrl: string;
   downloadUrl: string;
+  /** A small version, for looking at before choosing. */
+  previewUrl?: string;
+  /** Where it was found, for the credit line: "Wikimedia Commons", "Flickr". */
+  via?: string;
+  description?: string | null;
   width: number;
   height: number;
   mime: string;
@@ -22,4 +26,15 @@ export interface ImageSearch {
   readonly name: string;
   search(query: string): Promise<ImageCandidate[]>;
   download(candidate: ImageCandidate, file: string): Promise<void>;
+}
+
+export interface FootageCandidate extends ImageCandidate {
+  durationSec: number;
+}
+
+export interface FootageSearch {
+  readonly name: string;
+  search(query: string): Promise<FootageCandidate[]>;
+  /** Fetches the whole (web-sized) film once; it is cut locally. Archives throttle seeking over HTTP. */
+  download(candidate: FootageCandidate, file: string): Promise<void>;
 }

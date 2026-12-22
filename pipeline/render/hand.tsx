@@ -2,25 +2,18 @@
 // handwriting, paper grain, and small irregularities that stop frames looking machine-perfect.
 import React, { useMemo } from "react";
 import rough from "roughjs";
-import { interpolate, useCurrentFrame } from "remotion";
-import { noise2D } from "@remotion/noise";
+import { interpolate } from "remotion";
 import { loadFont as loadCaveat } from "@remotion/google-fonts/Caveat";
 import { C } from "./theme";
+import { rand, seedOf } from "./seed";
+import { TEX, useShot } from "./stage";
 
 export const hand = loadCaveat("normal", { weights: ["500", "700"], subsets: ["latin"] }).fontFamily;
 
 const gen = rough.generator();
 type Drawable = ReturnType<typeof gen.rectangle>;
 
-/** A stable number from a string, for seeding. */
-export function seedOf(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
-  return Math.abs(h) % 2147483647 || 1;
-}
-
-/** A deterministic value in [0, 1) for a key. */
-export const rand = (key: string) => (seedOf(key) % 10000) / 10000;
+export { rand, seedOf };
 
 /**
  * Renders a rough.js drawable as SVG paths. `progress` (0..1) draws the stroke on like a pen;
@@ -59,97 +52,64 @@ export const inkOpts = (seed: number, o: Record<string, unknown> = {}) => ({
   ...o,
 });
 
-/** Static paper grain over the whole frame (a fixed noise texture, so it doesn't shimmer). */
-export const PaperGrain: React.FC = () => (
-  <svg width="100%" height="100%" style={{ position: "absolute", inset: 0, pointerEvents: "none", mixBlendMode: "multiply", opacity: 0.18 }}>
-    <filter id="grain">
-      <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves={3} seed={4} stitchTiles="stitch" />
-      <feColorMatrix type="saturate" values="0" />
-      <feComponentTransfer>
-        <feFuncA type="linear" slope="0.55" />
-      </feComponentTransfer>
-    </filter>
-    <rect width="100%" height="100%" filter="url(#grain)" />
-  </svg>
-);
+/** Static grain for stills (thumbnails). Video frames get moving grain from Finish (stage.tsx). */
+export const PaperGrain: React.FC = () => <div style={{ position: "absolute", inset: 0, pointerEvents: "none", backgroundImage: TEX.grain, backgroundSize: "512px 512px", opacity: 0.16 }} />;
 
-/** Very slow, small camera drift, like a tabletop rig on a person's slider. */
-export function useHandheld(seed: string, amount = 1) {
-  const f = useCurrentFrame();
-  const t = f / 90;
-  return {
-    x: noise2D(`${seed}x`, t, 0) * 7 * amount,
-    y: noise2D(`${seed}y`, 0, t) * 5 * amount,
-    r: noise2D(`${seed}r`, t, t) * 0.25 * amount,
-  };
-}
-
-/** A handwritten margin note with a drawn arrow pointing toward (tx, ty). */
-export const MarginNote: React.FC<{ text: string; x: number; y: number; tx: number; ty: number; seed: number; delay?: number }> = ({ text, x, y, tx, ty, seed, delay = 26 }) => {
-  const f = useCurrentFrame();
-  const write = interpolate(f, [delay, delay + 16], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
-  const draw = interpolate(f, [delay + 8, delay + 22], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
-  const tilt = (rand(`${seed}t`) - 0.5) * 6;
-  // The arrow leaves from just under the handwriting, on the side facing the target, and bows gently.
-  const sx = x + Math.max(-200, Math.min(200, (tx - x) * 0.5));
-  // The handwriting sits between y - 80 and y - 25: leave from its top or bottom edge.
-  const sy = ty < y - 80 ? y - 92 : y + 14;
-  const bow = (rand(`${seed}b`) > 0.5 ? 1 : -1) * 50;
-  const mx = (sx + tx) / 2 + bow;
-  const my = (sy + ty) / 2 - Math.abs(bow) * 0.6;
+/** An arrow drawn by hand from (x1, y1) to (x2, y2), bowed a little. */
+export const Arrow: React.FC<{ x1: number; y1: number; x2: number; y2: number; seed: number; progress: number; bow?: number; color?: string; width?: number; head?: number }> = ({ x1, y1, x2, y2, seed, progress, bow = 40, color = C.signal, width = 4, head = 26 }) => {
+  const len = Math.hypot(x2 - x1, y2 - y1) || 1;
+  const nx = -(y2 - y1) / len;
+  const ny = (x2 - x1) / len;
+  const mx = (x1 + x2) / 2 + nx * bow;
+  const my = (y1 + y2) / 2 + ny * bow;
+  const a = Math.atan2(y2 - my, x2 - mx);
   return (
     <>
-      <svg width={1920} height={1080} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
-        <Ink make={(g) => g.curve([[sx, sy], [mx, my], [tx, ty]], inkOpts(seed, { stroke: C.signal, strokeWidth: 3 }))} progress={draw} />
+      <Ink make={(g) => g.curve([[x1, y1], [mx, my], [x2, y2]], inkOpts(seed, { stroke: color, strokeWidth: width }))} progress={Math.min(1, progress / 0.75)} />
+      {progress > 0.72 ? (
         <Ink
-          make={(g) => {
-            const a = Math.atan2(ty - my, tx - mx);
-            const l = 22;
-            return g.linearPath(
-              [
-                [tx - l * Math.cos(a - 0.45), ty - l * Math.sin(a - 0.45)],
-                [tx, ty],
-                [tx - l * Math.cos(a + 0.45), ty - l * Math.sin(a + 0.45)],
-              ],
-              inkOpts(seed + 1, { stroke: C.signal, strokeWidth: 3 }),
-            );
-          }}
-          progress={draw}
+          make={(g) => g.linearPath([[x2 - head * Math.cos(a - 0.45), y2 - head * Math.sin(a - 0.45)], [x2, y2], [x2 - head * Math.cos(a + 0.45), y2 - head * Math.sin(a + 0.45)]], inkOpts(seed + 1, { stroke: color, strokeWidth: width }))}
+          progress={(progress - 0.72) / 0.28}
         />
-      </svg>
-      <div
-        style={{
-          position: "absolute",
-          left: x - 260,
-          top: y - 80,
-          width: 520,
-          textAlign: "center",
-          fontFamily: hand,
-          fontWeight: 700,
-          fontSize: 50,
-          lineHeight: 1.05,
-          color: C.signal,
-          transform: `rotate(${tilt}deg)`,
-          clipPath: `inset(0 ${(1 - write) * 100}% 0 0)`,
-        }}
-      >
-        {text}
-      </div>
+      ) : null}
     </>
   );
 };
 
-/** A coffee ring, because real desks have them. Shown on some frames, never the same place twice. */
-export const CoffeeRing: React.FC<{ seed: string }> = ({ seed }) => {
-  if (rand(`${seed}cup`) > 0.22) return null;
-  // Half off the edge of the frame, where a real mug would have sat beside the work.
-  const x = 1790 + rand(`${seed}cx`) * 120;
-  const y = rand(`${seed}cy`) > 0.5 ? 40 + rand(`${seed}cy2`) * 60 : 1000 + rand(`${seed}cy2`) * 50;
-  const s = seedOf(seed);
+/** Handwriting that is written, not faded in. (x, y) is the centre of the words. */
+export const Hand: React.FC<{ text: string; x: number; y: number; at: number; size?: number; color?: string; tilt?: number; w?: number; align?: "left" | "center" }> = ({ text, x, y, at, size = 58, color = C.signal, tilt = -2, w = 560, align = "center" }) => {
+  const { f } = useShot();
+  const shown = interpolate(f, [at, at + Math.max(8, text.length * 0.9)], [0, text.length], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   return (
-    <svg width={1920} height={1080} style={{ position: "absolute", inset: 0, pointerEvents: "none", opacity: 0.12 }}>
-      <Ink make={(g) => g.circle(x, y, 190, inkOpts(s, { stroke: "#7A5230", strokeWidth: 7, roughness: 2.2 }))} />
-      <Ink make={(g) => g.arc(x + 4, y + 3, 176, 176, 0.3, 2.6, false, inkOpts(s + 3, { stroke: "#7A5230", strokeWidth: 3, roughness: 2 }))} />
-    </svg>
+    <div style={{ position: "absolute", left: align === "center" ? x - w / 2 : x, top: y - size * 0.6, width: w, textAlign: align, fontFamily: hand, fontWeight: 700, fontSize: size, lineHeight: 1.02, color, transform: `rotate(${tilt}deg)` }}>
+      {[...text].map((ch, i) => (
+        <span key={i} style={{ opacity: Math.max(0, Math.min(1, shown - i)) }}>
+          {ch}
+        </span>
+      ))}
+    </div>
+  );
+};
+
+/** A handwritten margin note at (x, y) with an arrow to (tx, ty). Written after the shot has made its point. */
+export const MarginNote: React.FC<{ text: string; x: number; y: number; tx: number; ty: number; seed: number; w?: number }> = ({ text, x, y, tx, ty, seed, w = 420 }) => {
+  const { f, noteAt } = useShot();
+  const draw = interpolate(f, [noteAt + 10, noteAt + 24], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  // Leave from the edge of the words that faces the target.
+  const lines = Math.ceil((text.length * 21) / w);
+  const half = 32 * lines;
+  const dx = tx - x;
+  const dy = ty - y;
+  const sideways = Math.abs(dx) > Math.abs(dy) * 1.4;
+  const wide = Math.min(w / 2, (text.length * 21) / lines / 2);
+  const sx = sideways ? x + Math.sign(dx) * (wide + 16) : x + Math.max(-wide * 0.5, Math.min(wide * 0.5, dx * 0.4));
+  const sy = sideways ? y : y + Math.sign(dy) * (half + 10);
+  return (
+    <>
+      <svg width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}>
+        {draw > 0 ? <Arrow x1={sx} y1={sy} x2={tx} y2={ty} seed={seed} progress={draw} bow={(rand(`${seed}b`) > 0.5 ? 1 : -1) * Math.min(46, Math.hypot(tx - sx, ty - sy) * 0.2)} /> : null}
+      </svg>
+      <Hand text={text} x={x} y={y} at={noteAt} w={lines === 1 ? text.length * 26 + 40 : w} tilt={-3 + rand(`${seed}t`) * 4} />
+    </>
   );
 };

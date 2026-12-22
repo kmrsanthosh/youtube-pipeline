@@ -10,11 +10,13 @@ import { z } from "zod";
 import path from "node:path";
 import { tokenize } from "../checks/visual";
 import { log } from "../core/log";
+import { SR, db, lufs, readWav, writeWav } from "../audio/dsp";
 import { durationMs, ffmpeg, normalizeLoudness } from "../core/media";
+import { chapterCards } from "../direct";
 import type { Stage, StageContext } from "../core/runner";
 import { sha256 } from "../core/store";
 import type { SpokenSpan, TtsClient } from "../ports/tts";
-import { ScriptSchema, type LedgerEntry, type Script, type Timings, type WordTiming } from "../schemas";
+import { OutlineSchema, ScriptSchema, type LedgerEntry, type Script, type Timings, type WordTiming } from "../schemas";
 
 /** Maps the provider's spoken spans onto whitespace tokens; gaps are interpolated. */
 export function spansToWordTimes(text: string, spans: SpokenSpan[], totalMs: number): { startMs: number; endMs: number }[] {
@@ -119,20 +121,36 @@ export function makeVoiceStage(tts: () => TtsClient): Stage {
       const directed = client.directions && wantDirections ? await directions(ctx, script, vc.provider) : new Map<string, string>();
 
       // 1–3. Synthesize each paragraph (cached), join with pauses, normalize, and time every word.
-      const parts = await voicePieces(ctx, client, script.paragraphs.map((p) => ({ id: p.id, text: p.text, spoken: directed.get(p.id) })), dir);
-      const { words, paragraphs } = await joinPieces(ctx, parts, vc.paragraphGapMs, ctx.store.path("voice/narration.wav"));
-      const total = await durationMs(ctx.store.path("voice/narration.wav"));
+      //      4. Transcribe-back check: did the voice say every line, and say it clearly? A paragraph that
+      //      can't be heard back gets a fresh reading (voice.autoRetakes), the way a session would re-do it.
+      const gaps = pauses(ctx, script);
+      let parts: VoicePart[];
+      let words: WordTiming[];
+      let paragraphs: Timings["paragraphs"];
+      let total: number;
+      let check: VoiceCheck | null;
+      for (;;) {
+        parts = await voicePieces(ctx, client, script.paragraphs.map((p) => ({ id: p.id, text: p.text, spoken: directed.get(p.id) })), dir);
+        ({ words, paragraphs } = await joinPieces(ctx, parts, gaps, ctx.store.path("voice/narration.wav")));
+        total = await durationMs(ctx.store.path("voice/narration.wav"));
+        check = null;
+        if (parts.every((p) => p.coverage !== null)) {
+          check = { coverage: avg(parts.map((p) => p.coverage!)), gaps: parts.flatMap((p) => p.gaps.map((g) => ({ paragraph: p.id, text: g }))), method: "aligned per paragraph" };
+        } else if (vc.checkTranscript && !SCRATCH.has(client.name)) {
+          check = await transcribeBack(ctx, script, "voice/narration.wav", total);
+        }
+        if (SCRATCH.has(client.name)) break;
+        const auto = readTakes(path.join(dir, AUTO_TAKES));
+        const unclear = [...new Set((check?.gaps ?? []).filter((g) => g.text.split(/\s+/).length >= 6).map((g) => g.paragraph))].filter((id) => (auto[id] ?? 0) < vc.autoRetakes);
+        if (!unclear.length) break;
+        log.warn(`voice: ${unclear.join(", ")} can't be heard back clearly; reading ${unclear.length === 1 ? "it" : "them"} again`);
+        for (const id of unclear) auto[id] = (auto[id] ?? 0) + 1;
+        fs.writeFileSync(path.join(dir, AUTO_TAKES), JSON.stringify(auto));
+      }
       const timings: Timings = { provider: client.name, voice: parts[0]?.voice ?? "", durationMs: total, audioFile: "voice/narration.wav", words, paragraphs };
       ctx.store.writeJson("voice/timings.json", timings);
       ctx.store.writeText("voice/captions.srt", toSrt(words));
 
-      // 4. Transcribe-back check: did the voice say every line, and say it clearly?
-      let check: VoiceCheck | null = null;
-      if (parts.every((p) => p.coverage !== null)) {
-        check = { coverage: avg(parts.map((p) => p.coverage!)), gaps: parts.flatMap((p) => p.gaps.map((g) => ({ paragraph: p.id, text: g }))), method: "aligned per paragraph" };
-      } else if (vc.checkTranscript && !SCRATCH.has(client.name)) {
-        check = await transcribeBack(ctx, script, "voice/narration.wav", total);
-      }
       if (check) ctx.store.writeJson("voice/check.json", check);
 
       writeLedger(ctx, timings.voice, client.license.text, client.license.allowsPublishing, true);
@@ -145,6 +163,19 @@ export function makeVoiceStage(tts: () => TtsClient): Stage {
       };
     },
   };
+}
+
+const AUTO_TAKES = "auto-retakes.json";
+const readTakes = (file: string): Record<string, number> => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {});
+
+/** The pause before each paragraph after the first: short inside a beat, longer between beats, and room for a chapter card. */
+export function pauses(ctx: Pick<StageContext, "config" | "store" | "bible">, script: Script): number[] {
+  const vc = ctx.config.voice;
+  const cards =
+    ctx.bible.kind === "documentary" && ctx.store.has("outline.json")
+      ? new Set(chapterCards(ctx.store.read("outline.json", OutlineSchema).chapters, script.paragraphs).map((c) => c.paragraph))
+      : new Set<string>();
+  return script.paragraphs.slice(1).map((p, i) => (cards.has(p.id) ? vc.chapterGapMs : p.beat !== script.paragraphs[i]!.beat ? vc.beatGapMs : vc.paragraphGapMs));
 }
 
 export interface VoicePart {
@@ -164,7 +195,8 @@ export async function voicePieces(ctx: StageContext, client: TtsClient, items: {
   fs.mkdirSync(path.join(dir, "paragraphs"), { recursive: true });
   // `retake <id> p3` bumps a paragraph's take number, which gives it a fresh reading.
   const retakesFile = path.join(dir, "retakes.json");
-  const takes: Record<string, number> = fs.existsSync(retakesFile) ? JSON.parse(fs.readFileSync(retakesFile, "utf8")) : {};
+  const takes = readTakes(retakesFile);
+  for (const [id, n] of Object.entries(readTakes(path.join(dir, AUTO_TAKES)))) takes[id] = (takes[id] ?? 0) + n;
   const parts: VoicePart[] = [];
   for (const [i, p] of items.entries()) {
     const spoken = p.spoken ?? p.text;
@@ -197,36 +229,64 @@ export async function voicePieces(ctx: StageContext, client: TtsClient, items: {
   return parts;
 }
 
-/** Joins pieces with pauses into one normalized file, and returns every word's time in it. */
-export async function joinPieces(ctx: StageContext, parts: VoicePart[], gapMs: number, out: string) {
-  const dir = path.dirname(out);
-  fs.mkdirSync(dir, { recursive: true });
-  const gap = path.join(dir, "gap.wav");
-  await ffmpeg(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-t", String(gapMs / 1000), "-c:a", "pcm_s16le", gap]);
-  const list = `${out}.concat.txt`;
-  const lines: string[] = [];
+/** Where the voice starts and stops in a piece, in samples: synthetic pieces carry uneven silence at both ends. */
+function speechBounds(x: Float32Array): [number, number] {
+  const win = Math.round(SR * 0.01);
+  const loud: number[] = [];
+  for (let i = 0; i + win <= x.length; i += win) {
+    let s = 0;
+    for (let k = i; k < i + win; k++) s += x[k]! * x[k]!;
+    if (Math.sqrt(s / win) > 0.004) loud.push(i);
+  }
+  if (!loud.length) return [0, x.length];
+  return [Math.max(0, loud[0]! - Math.round(SR * 0.05)), Math.min(x.length, loud.at(-1)! + win + Math.round(SR * 0.14))];
+}
+
+/** How long a piece lasts once joined: its speech, without the silence around it. */
+export function spokenMs(file48k: string): number {
+  const [from, to] = speechBounds(readWav(file48k).channels[0]!);
+  return ((to - from) / SR) * 1000;
+}
+
+/**
+ * Joins pieces into one normalized file and returns every word's time in it. The silence each piece
+ * came with is trimmed, so the pauses are the ones asked for, and pieces are matched in level, so
+ * the narrator doesn't jump forward and back between paragraphs.
+ */
+export async function joinPieces(ctx: StageContext, parts: VoicePart[], gapMs: number | number[], out: string) {
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  const audio = parts.map((p) => readWav(p.file48k).channels[0]!);
+  const levels = audio.map((x) => lufs([x, x]));
+  const spoken = levels.filter((l) => l > -60).sort((a, b) => a - b);
+  const middle = spoken[Math.floor(spoken.length / 2)] ?? 0;
+  const words: WordTiming[] = [];
+  const paragraphs: Timings["paragraphs"] = [];
+  const placed: { x: Float32Array; at: number; from: number; to: number; gain: number }[] = [];
+  let pos = 0;
   parts.forEach((p, i) => {
-    // Absolute paths: ffmpeg reads list entries relative to the list file, not the working folder.
-    if (i > 0) lines.push(`file '${path.resolve(gap).replace(/\\/g, "/")}'`);
-    lines.push(`file '${path.resolve(p.file48k).replace(/\\/g, "/")}'`);
+    if (i > 0) pos += Math.round(((typeof gapMs === "number" ? gapMs : (gapMs[i - 1] ?? 450)) / 1000) * SR);
+    const [from, to] = speechBounds(audio[i]!);
+    const gain = levels[i]! > -60 ? db(Math.max(-3, Math.min(3, middle - levels[i]!))) : 1;
+    placed.push({ x: audio[i]!, at: pos, from, to, gain });
+    const base = ((pos - from) / SR) * 1000;
+    const lo = (pos / SR) * 1000;
+    const hi = ((pos + to - from) / SR) * 1000;
+    const fit = (ms: number) => Math.max(lo, Math.min(hi, base + ms));
+    tokenize(p.text).forEach((t, k) => words.push({ text: t.text, startMs: fit(p.words[k]!.startMs), endMs: fit(p.words[k]!.endMs), paragraph: p.id }));
+    paragraphs.push({ id: p.id, startMs: lo, endMs: hi });
+    pos += to - from;
   });
-  fs.writeFileSync(list, lines.join("\n"));
+  const mix = new Float32Array(pos);
+  const fade = Math.round(SR * 0.006);
+  for (const c of placed) {
+    const n = c.to - c.from;
+    for (let i = 0; i < n; i++) mix[c.at + i] = c.x[c.from + i]! * c.gain * Math.min(1, i / fade, (n - i) / fade);
+  }
   const raw = `${out}.raw.wav`;
-  await ffmpeg(["-f", "concat", "-safe", "0", "-i", list, "-c:a", "pcm_s16le", raw]);
+  writeWav(raw, [mix]);
   const norm = await normalizeLoudness(raw, out, ctx.config.voice.targetLufs);
   log.info(`voice: loudness ${norm.lufs.toFixed(1)} LUFS (target ${ctx.config.voice.targetLufs})`);
   fs.rmSync(raw, { force: true });
-  fs.rmSync(list, { force: true });
-  const words: WordTiming[] = [];
-  const paragraphs: Timings["paragraphs"] = [];
-  let offset = 0;
-  parts.forEach((p, i) => {
-    if (i > 0) offset += gapMs;
-    const toks = tokenize(p.text);
-    toks.forEach((t, k) => words.push({ text: t.text, startMs: offset + p.words[k]!.startMs, endMs: offset + p.words[k]!.endMs, paragraph: p.id }));
-    paragraphs.push({ id: p.id, startMs: offset, endMs: offset + p.durationMs });
-    offset += p.durationMs;
-  });
   return { words, paragraphs, totalMs: await durationMs(out) };
 }
 

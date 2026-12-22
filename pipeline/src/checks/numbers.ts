@@ -3,6 +3,8 @@
 
 export interface FoundNumber {
   raw: string;
+  /** Character offset in the text. */
+  at: number;
   /** Every reading of the number that could match: 38% -> 38 and 0.38; $4.2 billion -> 4.2 and 4.2e9. */
   candidates: number[];
   isYear: boolean;
@@ -44,7 +46,7 @@ export function findNumbers(text: string): FoundNumber[] {
     } else if (suffix && SCALE[suffix]) {
       candidates.add(n * SCALE[suffix]);
     }
-    out.push({ raw: m[0].trim(), candidates: [...candidates], isYear });
+    out.push({ raw: m[0].trim(), at: m.index ?? 0, candidates: [...candidates], isYear });
   }
   return out;
 }

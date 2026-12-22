@@ -180,7 +180,7 @@
 <script>
 const TOKEN = "__TOKEN__";
 const S = { view: "videos", ch: "doc", demo: false, selected: null, videos: [], jobs: [], jobSig: "", logJob: null, logFrom: 0, pendingNew: null, detail: null };
-const STAGE_LABEL = { research: "Research", outline: "Outline", script: "Script", editor: "Editor pass", factcheck: "Fact check", review: "Your script review", export: "Export", visualplan: "Visual plan", assets: "Images", voice: "Voice", scenes3d: "3D scenes", render: "Render", qa: "QA", final: "Your final check", package: "Package", owned: "Newsletter & posts", shorts: "Shorts", docs: "Docs", spec: "Spec", specreview: "Your spec review", explore: "Explore the tool", codify: "Write the steps", record: "Screen recording", verify: "Verify" };
+const STAGE_LABEL = { research: "Research", outline: "Outline", script: "Script", editor: "Editor pass", factcheck: "Fact check", review: "Your script review", export: "Export", visualplan: "Visual plan", assets: "Images", voice: "Voice", scenes3d: "3D scenes", storyboard: "Storyboard check", sound: "Music & sound", render: "Render", qa: "QA", final: "Your final check", package: "Package", owned: "Newsletter & posts", shorts: "Shorts", docs: "Docs", spec: "Spec", specreview: "Your spec review", explore: "Explore the tool", codify: "Write the steps", record: "Screen recording", verify: "Verify" };
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fileUrl = (p) => "/files/" + p.split("/").map(encodeURIComponent).join("/");
@@ -378,7 +378,7 @@ function nextCard(d) {
     <button class="btn primary" data-act="run">Continue</button></div>`;
 }
 function fixBlock(d) {
-  const stages = S.ch === "tut" ? ["record", "voice", "render"] : ["visualplan", "assets", "voice", "scenes3d", "render"];
+  const stages = S.ch === "tut" ? ["record", "voice", "render"] : ["visualplan", "assets", "voice", "scenes3d", "storyboard", "sound", "render"];
   const paras = d.paragraphs.length ? `<details style="margin-top:10px"><summary>Re-voice some paragraphs</summary>
       <p class="small muted">Tick the paragraphs that sound wrong (odd emphasis, a misread name). Only those get a fresh reading; the video is re-rendered.</p>
       <div class="paras">${d.paragraphs.map((p) => `<label><input type="checkbox" value="${esc(p.id)}" class="retake"><b>${esc(p.id)}</b><span class="muted">${esc(p.preview)}…</span></label>`).join("")}</div>

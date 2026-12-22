@@ -10,7 +10,7 @@ The code for [the pipeline plan](../plans/Automated%20video%20pipeline%20plan.md
 
 ```
 research → outline → script → editor → factcheck → review (checkpoint B) → export
-  → visualplan → assets → voice → scenes3d (Blender) → render → qa → final (checkpoint C)
+  → visualplan → assets → voice → scenes3d (Blender) → storyboard → sound → render → qa → final (checkpoint C)
   → package → owned → shorts
 ```
 then `publish`, `analytics`, `memo`, `appeal-kit` and `dashboard` as commands. Publishing is never automatic.
@@ -49,8 +49,8 @@ npm run pipe -- new "How does Northgate Wholesale really make money?" --demo
 Then open `demo/videos/<id>/review.html`, edit `script.md` if you like, and run the `approve` command the pipeline prints. The demo plants a wrong quote, which the quote check drops, and an unsupported "80%", which the repair loop removes.
 
 After approval the demo builds a one-minute video:
-- It plans 9 shots and narrates with Windows' built-in voice.
-- It renders `final.mp4` with Remotion (about 40 seconds on this PC; the first run also downloads a 130 MB headless browser) and runs QA.
+- It plans 15 shots and narrates with Windows' built-in voice.
+- It looks at a still of every shot, composes a score, mixes the sound, renders `final.mp4` in 4K and runs QA. Allow about half an hour; the first run also downloads a 130 MB headless browser.
 - It stops at checkpoint C. QA blocks approval because of the scratch voice; to approve the demo anyway, add `--override "demo"`.
 
 ## A real documentary
@@ -79,8 +79,10 @@ After checkpoint B the run carries on by itself:
 1. **Visual plan:** the model picks a shot for each beat. Shots point at dossier claims and data series by id, so every number on screen comes from the research, never from the model.
 2. **Assets:** each shot gets a license record before anything renders.
 3. **Voice:** the narration is synthesized with word-level timings.
-4. **Render:** Remotion renders `final.mp4`.
-5. **QA:** automatic checks run on the finished file.
+4. **Storyboard:** one still of every shot is looked at before the long render. A colliding note, a heading that doesn't fit or a wrong picture is repaired.
+5. **Sound:** an original score, desk sounds and the narration are mixed and mastered.
+6. **Render:** Remotion renders `final.mp4`.
+7. **QA:** automatic checks run on the finished file.
 
 It stops at **checkpoint C**. Watch `videos/<id>/final.mp4` with `qa.md` beside it, then run `npm run pipe -- approve <id>` again. To change something, re-run from a stage with a note, for example `rerun <id> --from visualplan --note "at 1:42 show the 10-K page instead"`.
 
@@ -108,6 +110,8 @@ Other commands:
 | `visualplan.json`, `shots.json` | The planned shots, then the shots with their assets attached |
 | `assets/ledger.json`, `assets/credits.md` | A license record for every visual and music track, plus the credits for the description |
 | `voice/narration.wav`, `voice/timings.json`, `voice/captions.srt` | The narration, every word's timing, and a caption file for YouTube |
+| `storyboard/` | The still of every shot, and what was repaired |
+| `sound/mix.wav`, `sound/report.json` | The finished mix, its loudness and every sound in it |
 | `render/props.json`, `final.mp4` | Exactly what was rendered, and the video |
 | `qa.json`, `qa.md` | The QA report |
 | `costs.jsonl` | Every model call, with its tokens and cost |
@@ -135,6 +139,7 @@ Other commands:
 The **editor** stage rewrites the researcher's accurate but flat draft in that voice:
 - It varies the rhythm, adds contractions, reactions and a callback to the opening.
 - It adds a light moment roughly every 60–90 seconds.
+- Then comes a **table read**: the same model, as a viewer who hasn't seen the research, says which paragraphs would lose them, and only those are revised.
 - It can't change facts. A paragraph whose rewrite adds a number no cited claim supports goes back to the draft, and the fact check runs after the editor anyway.
 
 The code linter (`src/checks/style.ts`) flags machine writing as warnings at checkpoint B:
@@ -153,8 +158,9 @@ The policy check also flags risky jokes (`humor_risk`).
 
 - **Ink:** charts, timelines and underlines are drawn with rough.js ink. Each stroke uses a fixed seed, so it stays the same from frame to frame instead of shimmering. The key value gets circled by hand.
 - **Margin notes:** the visual planner adds a handwritten note in Caveat to about one shot in four. Notes are 7 words at most, carry no new facts, and any number in them is checked against the shot's claims.
-- **Desk:** paper grain covers every frame, the camera drifts slightly like a hand-held rig, a coffee ring turns up at the edge of a few frames, and the source stamps sit at slightly different angles.
-- **Transitions:** each shot enters with a fade, a slide, a lift or a hard cut, so no two cuts look identical.
+- **Direction** (`src/direct.ts`): one place decides when each thing appears (on the word that names it), how one shot becomes the next, and what is heard at that moment. Picture and sound read the same decisions.
+- **Desk:** every shot is paper on one desk, seen by a camera that moves to what is being said. Shadows, tape, clips, window light and a fine moving grain are shared by all shots.
+- **Transitions:** mostly plain cuts, with a pan, a slide or a push-in where the story turns. Chapters get a card in a longer pause.
 
 ### Blender (tier-2 3D)
 
@@ -229,7 +235,7 @@ The demo docs say "Save" but the app's button is "Save note". The explorer hits 
   - any number that isn't in the research.
 
   The best three clean titles are set aside for YouTube's built-in title test.
-- **Thumbnails:** three, rendered in the house style (big number with a hand-drawn circle, a torn paper scrap, or a still from the Blender scene).
+- **Thumbnails:** three, rendered in the house style (a big number on a card, a few words on strips of paper, or the Blender scene with words beside it).
 - **Description:** a hook, chapters timed from the narration (they follow YouTube's rules: first at 0:00, at least three, 10 seconds apart), sources, credits from the license ledger, links, the AI disclosure line, and "not financial advice" on finance topics.
 - **Also:** tags, the caption file, the upload flags, and `studio-checklist.md` for the settings that have no API.
 
@@ -261,17 +267,28 @@ Tokens stay in `data/secrets/`, which git ignores. Custom thumbnails need a phon
 
 ## Phase 2 in detail
 
-- **Shot types:** chart (bars or lines), document (the saved source with the quote highlighted), quote, big number, timeline, 3D bar scene (`@remotion/three`), and archival photo.
+- **Shot types:**
+  - proof: chart, document, insight (the film's own sum worked on paper), share (a hundred squares), timeline, 3D scene, number;
+  - place and people: photo, footage, map, quote (with a portrait of a well-known speaker when a verified one is found);
+  - explanation and emphasis: flow, statement (a line of the script set in type as it is spoken).
   - Stock and AI-generated clips aren't built yet; they need API keys.
   - The Paper desk style lives in `render/theme.ts` and `render/shots/`.
   - `npm run studio` previews the shots in Remotion Studio, and `npm run stills -- <folder>` renders sample frames.
 - **Mix rules, checked in code at plan time and again on the real timings:**
-  - at least 40% evidence visuals (charts, documents, timelines and 3D scenes);
+  - at least 40% evidence visuals (charts, documents, insights, shares, timelines and 3D scenes);
   - at most 25% AI-generated;
   - never the same shot type twice in a row;
   - nothing on screen for more than 20 seconds of the same type.
-- **Photos:** Wikimedia Commons, with no key needed. Only public-domain, CC0, CC BY and CC BY-SA files are accepted; NC, ND and fair-use files never are. A photo used in an earlier video isn't used again. If no usable photo turns up, the shot switches to the source document.
-- **Music:** optional. Put licensed tracks in `library/music/` with an `index.json` listing `file`, `title`, `mood`, `source`, `license`, `attribution` and `allowsTvAndLicensing` for each. The music ducks under the voice (`render/ducking.ts`): low while the narrator speaks, up in pauses longer than 0.7 seconds and before the first word, then a fade at the end.
+- **Pacing, checked in code:** no shot longer than about 10 seconds, and at least 6 shots in the first 30 seconds. A plan with problems goes back for up to two revisions, and the better plan is kept.
+- **Photos and film:** Wikimedia Commons and Openverse (Flickr and museums), with no key needed.
+  - Only public-domain, CC0, CC BY and CC BY-SA files are accepted; NC, ND and fair-use files never are. A picture used in an earlier video isn't used again.
+  - The model looks at the candidates and picks one, or none (`assets.pickByEye`). If nothing fits, the shot switches to the source document.
+  - A picture of at least 1800 pixels fills the frame; a smaller one is shown as a print on the desk.
+- **Maps:** coordinates come from Natural Earth tables (public domain), never from the model.
+- **Sound** (`src/audio/`, stage `sound`):
+  - **Score:** composed in code for each film from its own seed, changing with the chapters. It is your own work, so there is nothing to license or claim. `sound.music: library` uses tracks from `library/music/` instead; they need an `index.json` listing `file`, `title`, `mood`, `source`, `license`, `attribution` and `allowsTvAndLicensing` for each. `auto` prefers the library when it has tracks, and `none` turns music off.
+  - **Desk sounds:** pencil, paper, stamp and so on, made in code and timed to the picture. Turn them off with `sound.sfx: false`.
+  - **Mix:** the music sits about 20 LU under the voice and opens in the pauses. The master is −14 LUFS with true peak under −1.5 dBTP.
 - **Voice:** set `voice.provider` in `config.yaml` to one of:
   - `elevenlabs` (**the default**): ElevenLabs **Eleven v4** (`eleven_v4`) with a narrator **designed for this channel** from a written description, so no other channel has the same voice.
     - **Create the narrator:** set `ELEVENLABS_API_KEY`, then:
@@ -319,7 +336,7 @@ The pipeline is tuned for the best video, not the fastest.
   - colour is tagged BT.709, the HD standard YouTube expects;
   - x264 `slow` preset at CRF 16, with 320 kbps audio.
 - **3D shots:** Blender renders at full 4K, with a 60-minute limit per shot.
-- **Cost:** about 10 minutes of rendering per minute of video, plus about 18 minutes per 3D shot. For drafts, set `scale: 1` and `x264Preset: medium`.
+- **Cost:** about 14 minutes of rendering per minute of video and about 35 Mbps (some 4 GB for 15 minutes), plus about 18 minutes per 3D shot. For drafts, set `scale: 1` and `x264Preset: medium`.
 - **Picture check (QA):** a vision model looks at one frame of every shot, given the shot's data and the narration heard over it.
   - It blocks wrong numbers on screen, cut-off or overlapping text, broken charts and unrelated photos.
   - It warns about faint text, awkward line breaks and marks that collide with text.
@@ -327,6 +344,8 @@ The pipeline is tuned for the best video, not the fastest.
 - **Typography:** labels and headings break into balanced lines, so no word sits alone. Timeline dates read as "Sep 2024", not "2024-09".
 
 **Sound**
+- The narrator gets a channel strip (rumble out, presence up, harsh "s" tamed, levels evened) before the mix.
+- A new paragraph gets a short pause and a new chapter a longer one (`voice.beatGapMs`, `voice.chapterGapMs`). A paragraph that fails the transcribe-back check is re-voiced once by itself (`voice.autoRetakes`).
 - ElevenLabs narration is requested at 192 kbps (Creator plan), falling back to 128 kbps on Starter. `pcm_44100` (Pro) is uncompressed.
 
 **Writing and accuracy**
@@ -380,7 +399,7 @@ How it works:
 ## Tests
 
 ```
-npm test            # 80 tests: checks, timing, formatting, licenses, alignment, ducking, Shorts, the browser and an end-to-end run
+npm test            # 95 tests: checks, timing, direction, sound, formatting, licenses, alignment, ducking, Shorts, the browser and an end-to-end run
 npm run typecheck
 ```
 

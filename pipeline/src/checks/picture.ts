@@ -12,7 +12,14 @@ export const FrameReviewLlm = z.object({
   frames: z.array(
     z.object({
       frame: z.number().int().describe("The frame number given in the input"),
-      problems: z.array(z.object({ severity: z.enum(["block", "warn"]), problem: z.string() })),
+      problems: z.array(
+        z.object({
+          severity: z.enum(["block", "warn"]),
+          problem: z.string(),
+          fix: z.enum(["none", "drop_note", "drop_heading", "shorten_heading", "drop_caption", "drop_shot"]).describe("The smallest change that would solve it, or none if it needs a person"),
+          heading: z.string().nullable().describe("For shorten_heading: the shorter heading, with no new facts or numbers; otherwise null"),
+        }),
+      ),
     }),
   ),
 });
@@ -38,21 +45,33 @@ export interface PictureProblem {
   severity: "block" | "warn";
   problem: string;
   frame: string;
+  fix: "none" | "drop_note" | "drop_heading" | "shorten_heading" | "drop_caption" | "drop_shot";
+  heading: string | null;
 }
 
 const PER_CALL = 4;
 
 /** When to look: after the shot's entrance animation (count-ups, pen strokes) has settled. */
-export function frameTimeMs(s: PropsShot, fps: number): number {
+export function frameTimeMs(s: PropsShot & { cues?: number[] }, fps: number): number {
   const start = (s.startFrame / fps) * 1000;
   const dur = (s.durationInFrames / fps) * 1000;
-  return Math.round(start + Math.min(Math.max(1800, dur * 0.6), Math.max(0, dur - 300)));
+  // Everything on screen has arrived a second and a half after the last cue.
+  const settled = s.cues?.length ? (Math.max(...s.cues) / fps) * 1000 + 1500 : 1800;
+  return Math.round(start + Math.min(Math.max(settled, dur * 0.6), Math.max(0, dur - 450)));
 }
 
 export const mmss = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
 
-export async function reviewPicture(ctx: StageContext, video: string, shots: PropsShot[], fps: number, words: Word[]): Promise<{ problems: PictureProblem[]; looked: number }> {
-  const dir = ctx.store.path("qa/frames");
+/** `still` writes one shot's frame to a file: from the finished video, or straight from the composition. */
+export async function reviewPicture(
+  ctx: StageContext,
+  source: string | ((s: PropsShot, atMs: number, file: string) => Promise<void>),
+  shots: PropsShot[],
+  fps: number,
+  words: Word[],
+  where = "qa",
+): Promise<{ problems: PictureProblem[]; looked: number }> {
+  const dir = ctx.store.path(`${where}/frames`);
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   const items: { s: PropsShot; atMs: number; file: string; narration: string }[] = [];
@@ -60,7 +79,8 @@ export async function reviewPicture(ctx: StageContext, video: string, shots: Pro
     const atMs = frameTimeMs(s, fps);
     const file = path.join(dir, `${String(i + 1).padStart(3, "0")}-${s.id}.png`);
     // 1600 px wide: plenty for reading on-screen text, without sending 4K frames.
-    await ffmpeg(["-ss", (atMs / 1000).toFixed(3), "-i", video, "-frames:v", "1", "-vf", "scale=1600:-2", file]);
+    if (typeof source === "string") await ffmpeg(["-ss", (atMs / 1000).toFixed(3), "-i", source, "-frames:v", "1", "-vf", "scale=1600:-2", file]);
+    else await source(s, atMs, file);
     const from = (s.startFrame / fps) * 1000;
     const to = from + (s.durationInFrames / fps) * 1000;
     const narration = words.filter((w) => w.startMs >= from && w.startMs < to).map((w) => w.text).join(" ");
@@ -77,7 +97,7 @@ export async function reviewPicture(ctx: StageContext, video: string, shots: Pro
     ]);
     const out = await ctx.llm.json({
       role: "qa_vision",
-      label: `qa.picture ${k + 1}-${k + batch.length}`,
+      label: `${where}.picture ${k + 1}-${k + batch.length}`,
       system: prompt.text,
       input: [...input, { type: "text", text: `Review frames ${k + 1} to ${k + batch.length}. Return one entry per frame.` }],
       output: { name: "frame_review", schema: FrameReviewLlm },
@@ -85,10 +105,10 @@ export async function reviewPicture(ctx: StageContext, video: string, shots: Pro
     for (const f of out.frames) {
       const it = items[f.frame - 1];
       if (!it || !batch.includes(it)) continue;
-      for (const p of f.problems) problems.push({ shot: it.s.id, atMs: it.atMs, type: it.s.data.type, severity: p.severity, problem: p.problem, frame: path.relative(ctx.store.dir, it.file).replace(/\\/g, "/") });
+      for (const p of f.problems) problems.push({ shot: it.s.id, atMs: it.atMs, type: it.s.data.type, severity: p.severity, problem: p.problem, fix: p.fix ?? "none", heading: p.heading ?? null, frame: path.relative(ctx.store.dir, it.file).replace(/\\/g, "/") });
     }
   }
-  ctx.store.writeJson("qa/picture.json", { looked: items.length, problems });
+  ctx.store.writeJson(`${where}/picture.json`, { looked: items.length, problems });
   return { problems, looked: items.length };
 }
 

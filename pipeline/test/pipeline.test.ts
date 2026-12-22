@@ -92,7 +92,7 @@ describe("documentary pipeline (demo fixtures)", () => {
     const r = await runVideo(ctx, { until: "voice" });
     expect(r).toMatchObject({ stopped: "until", stage: "voice" });
     const plan = store.readJson<{ shots: { id: string; type: string; startWord: number }[]; estimated: { evidenceShare: number } }>("visualplan.json");
-    expect(plan.shots.length).toBe(9); // the anchor in the edited paragraph still matches
+    expect(plan.shots.length).toBe(15); // the anchor in the edited paragraph still matches
     expect(plan.shots[0]!.startWord).toBe(0);
     expect(plan.estimated.evidenceShare).toBeGreaterThan(0.4);
     const ledger = store.readJson<{ entries: { id: string }[] }>("assets/ledger.json");

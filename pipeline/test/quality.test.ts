@@ -1,7 +1,7 @@
 // Quality settings and checks: render encoding, narration format, timeline dates, the picture check.
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { displayDate } from "../render/shots/TimelineShot";
+import { displayDate } from "../render/shots/dates";
 import { ElevenLabsTts, wavFile } from "../src/adapters/elevenlabs";
 import { frameTimeMs, mmss } from "../src/checks/picture";
 import { loadConfig } from "../src/core/config";
@@ -41,7 +41,7 @@ describe("picture check timing", () => {
   it("looks after the entrance animation, inside the shot", () => {
     expect(frameTimeMs({ id: "a", startFrame: 300, durationInFrames: 300, data: { type: "number" } }, 30)).toBe(16000); // 60% into a 10 s shot
     expect(frameTimeMs({ id: "b", startFrame: 0, durationInFrames: 90, data: { type: "quote" } }, 30)).toBe(1800); // at least 1.8 s in
-    expect(frameTimeMs({ id: "c", startFrame: 0, durationInFrames: 45, data: { type: "quote" } }, 30)).toBe(1200); // a short shot: before it ends
+    expect(frameTimeMs({ id: "c", startFrame: 0, durationInFrames: 45, data: { type: "quote" } }, 30)).toBe(1050); // a short shot: before the next one starts to push in
     expect(mmss(75_400)).toBe("1:15");
   });
 });

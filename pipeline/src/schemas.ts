@@ -179,6 +179,10 @@ export const ScriptLlm = z.object({
 export const ScriptSchema = ScriptLlm.extend({ wordCount: z.number(), revision: z.number().int() });
 export type Script = z.infer<typeof ScriptSchema>;
 
+export const TableReadLlm = z.object({
+  notes: z.array(z.object({ paragraph: z.string(), problem: z.enum(["lost", "flat", "repeat", "tangle", "promise", "landing"]), note: z.string() })),
+});
+
 export const RevisedParagraphsLlm = z.object({ paragraphs: z.array(ParagraphSchema) });
 
 // ---------- Fact and policy check ----------
@@ -237,11 +241,11 @@ export type Factcheck = z.infer<typeof FactcheckSchema>;
 // ---------- Visual plan (stage 6) ----------
 // The model picks shot types and points at dossier data by id; numbers on screen always come from
 // the dossier, never from the model.
-export const SHOT_TYPES = ["chart", "document", "quote", "number", "timeline", "scene3d", "photo"] as const;
+export const SHOT_TYPES = ["chart", "document", "quote", "number", "timeline", "scene3d", "photo", "footage", "map", "flow", "statement", "insight", "share"] as const;
 export const ShotType = z.enum(SHOT_TYPES);
 export type ShotType = z.infer<typeof ShotType>;
 /** Evidence visuals: built from the dossier's own data and documents. */
-export const EVIDENCE_TYPES: ShotType[] = ["chart", "document", "timeline", "scene3d"];
+export const EVIDENCE_TYPES: ShotType[] = ["chart", "document", "timeline", "scene3d", "insight", "share"];
 export const AI_TYPES: ShotType[] = [];
 
 export const VisualPlanLlm = z.object({
@@ -256,7 +260,26 @@ export const VisualPlanLlm = z.object({
       series: z.array(z.string()).describe("Data series ids for chart or scene3d shots; otherwise empty"),
       timelineItems: z.array(z.number().int()).describe("Indexes into the dossier timeline for timeline shots; otherwise empty"),
       highlight: z.string().nullable().describe("Claim id or x label to draw in the accent colour, or null"),
-      photoQuery: z.string().nullable().describe("For photo shots: a Wikimedia Commons search for a real archival photo; otherwise null"),
+      photoQuery: z.string().nullable().describe("For photo and footage shots: an archive search for a real picture (2-5 words); for a quote, the speaker's name to look for a portrait; otherwise null"),
+      caption: z.string().nullable().describe("Photo and footage: what the picture shows, at most 9 words. Share and insight: the line that says what the number is. Otherwise null"),
+      text: z.string().nullable().describe("Statement shots: 3-14 consecutive words copied exactly from the paragraph; otherwise null"),
+      emphasis: z.string().nullable().describe("Statement shots: the 1-4 words of the text to draw in the accent colour, or null"),
+      places: z.array(z.object({
+        name: z.string().describe("City, US state or country"),
+        region: z.string().nullable().describe("US state or province for a city, or null"),
+        country: z.string().describe("Country in English"),
+        label: z.string().nullable().describe("At most 5 words under the name, or null"),
+      })).describe("Map shots: 1-6 places in the order they are spoken; otherwise empty"),
+      route: z.boolean().describe("Map shots: true to draw a line from each place to the next; otherwise false"),
+      nodes: z.array(z.object({
+        label: z.string().describe("At most 4 words"),
+        claim: z.string().nullable().describe("Number claim id whose value the card shows, or null"),
+      })).describe("Flow shots: 2-6 cards in the order they are spoken; otherwise empty"),
+      links: z.array(z.object({
+        from: z.number().int(),
+        to: z.number().int(),
+        label: z.string().nullable().describe("At most 3 words on the arrow, or null"),
+      })).describe("Flow shots: arrows between cards, by index; otherwise empty"),
       note: z.string().nullable().describe("Optional handwritten margin note: a wry aside or a pointer, at most 7 words; no new facts"),
     }),
   ),
@@ -266,8 +289,21 @@ export const ShotSchema = VisualPlanLlm.shape.shots.element.extend({
   id: z.string(),
   /** Index of the first narration word the shot covers, across the whole script. */
   startWord: z.number().int(),
-  /** Asset ids from the ledger the shot uses (photos). */
+  /** Asset ids from the ledger the shot uses (photos, footage). */
   assets: z.array(z.string()).default([]),
+  /** What matters in the picture (0..1), and its shape; set when the photo is chosen. */
+  focus: z.object({ x: z.number(), y: z.number() }).optional(),
+  aspect: z.number().optional(),
+  /** Large enough to fill a 4K frame; smaller pictures are shown as prints on the desk. */
+  fillsFrame: z.boolean().optional(),
+  // Added later than the rest, so plans saved before them still load.
+  caption: VisualPlanLlm.shape.shots.element.shape.caption.default(null),
+  text: VisualPlanLlm.shape.shots.element.shape.text.default(null),
+  emphasis: VisualPlanLlm.shape.shots.element.shape.emphasis.default(null),
+  places: VisualPlanLlm.shape.shots.element.shape.places.default([]),
+  route: VisualPlanLlm.shape.shots.element.shape.route.default(false),
+  nodes: VisualPlanLlm.shape.shots.element.shape.nodes.default([]),
+  links: VisualPlanLlm.shape.shots.element.shape.links.default([]),
 });
 export type Shot = z.infer<typeof ShotSchema>;
 

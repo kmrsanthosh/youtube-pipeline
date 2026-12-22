@@ -79,7 +79,14 @@ export const ConfigSchema = z.object({
     shotSeconds: z.tuple([z.number(), z.number()]),
     wordsPerMinute: z.number(),
   }),
-  assets: z.object({ wikimediaUserAgent: z.string(), musicDir: z.string() }),
+  assets: z.object({
+    wikimediaUserAgent: z.string(),
+    musicDir: z.string(),
+    /** Also search Openverse (Flickr, museums and more), keeping only CC0, CC BY and public domain. */
+    openverse: z.boolean().default(true),
+    /** The model looks at the candidates and picks the one that fits, or none. */
+    pickByEye: z.boolean().default(true),
+  }),
   voice: z.object({
     provider: z.enum(["sapi", "elevenlabs", "fish", "recorded"]),
     sapiVoice: z.string().default(""),
@@ -93,9 +100,25 @@ export const ConfigSchema = z.object({
     fish: z.object({ voiceId: z.string(), model: z.string(), directions: z.boolean() }).default({ voiceId: "", model: "drama-3", directions: true }),
     alignModel: z.string().default("base.en"),
     checkTranscript: z.boolean().default(true),
+    /** Pauses between paragraphs: inside a beat, between beats, and under a chapter card. */
     paragraphGapMs: z.number(),
+    beatGapMs: z.number().default(750),
+    chapterGapMs: z.number().default(2700),
+    /** Fresh readings of a paragraph whose words can't be heard back clearly. */
+    autoRetakes: z.number().int().min(0).max(3).default(1),
     targetLufs: z.number(),
   }),
+  sound: z
+    .object({
+      /** auto: a track from your library if there is one, else an original score written in code. */
+      music: z.enum(["auto", "library", "generated", "none"]).default("auto"),
+      /** Music loudness relative to the narrator, in LU: while they speak, and in the pauses. */
+      musicUnderLu: z.number().default(-20),
+      musicOpenLu: z.number().default(-9),
+      sfx: z.boolean().default(true),
+      sfxGainDb: z.number().default(0),
+    })
+    .default({ music: "auto", musicUnderLu: -20, musicOpenLu: -9, sfx: true, sfxGainDb: 0 }),
   blender: z
     .object({ enabled: z.boolean(), command: z.string(), maxShots: z.number().int(), samples: z.number().int(), timeoutMinutes: z.number() })
     .default({ enabled: false, command: "auto", maxShots: 4, samples: 48, timeoutMinutes: 20 }),
@@ -146,8 +169,10 @@ export const ConfigSchema = z.object({
     .object({
       /** Look at a frame of every shot with a vision model before checkpoint C. */
       visionCheck: z.boolean().default(true),
+      /** Look at a still of every shot before the long render, and repair what can be repaired. */
+      storyboard: z.boolean().default(true),
     })
-    .default({ visionCheck: true }),
+    .default({ visionCheck: true, storyboard: true }),
 });
 export type Config = z.infer<typeof ConfigSchema>;
 export type ModelPrice = z.infer<typeof Price>;

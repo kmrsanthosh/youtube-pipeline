@@ -10,8 +10,8 @@ const frames = process.argv.slice(3).map(Number);
 await ensureBrowser();
 const serveUrl = await bundle({ entryPoint: path.resolve("render/index.ts") });
 const composition = await selectComposition({ serveUrl, id: "Documentary", inputProps: sampleProps });
-for (const frame of frames.length ? frames : [100, 280, 470, 640, 830, 1010]) {
-  const file = path.join(out, `frame-${frame}.png`);
+for (const frame of frames.length ? frames : sampleProps.shots.map((s) => s.startFrame + 140)) {
+  const file = path.resolve(out, `frame-${String(frame).padStart(5, "0")}.png`);
   await renderStill({ serveUrl, composition, frame, output: file, inputProps: sampleProps, chromiumOptions: { gl: "angle" } });
   console.log(file);
 }

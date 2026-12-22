@@ -222,6 +222,7 @@ const KIT = [
   ["assets/ledger.json", "License record of every visual"],
   ["voice/ledger.json", "Narration record"],
   ["scenes3d/ledger.json", "Blender scenes (own work)"],
+  ["sound/ledger.json", "Original score and sound effects (own work)"],
   ["qa.md", "Automatic QA report"],
   ["package/description.txt", "Published description with sources and credits"],
   ["publish.json", "Upload record"],

@@ -202,19 +202,21 @@ npm run pipe -- rerun <id> --from script --note "Lead with the 2004 late-fee dec
 
 ---
 
-## Step 4. Voice and render (2–4 hours, unattended)
+## Step 4. Voice and render (4–6 hours, unattended)
 
 There's nothing to do here except wait. After approval, the pipeline:
 
-1. **Plans the visuals** and gathers images (public-domain or Creative Commons photos, with their licences recorded).
+1. **Plans the visuals** and gathers photos and film clips (public domain or Creative Commons, with their licences recorded). The model looks at the candidates and picks one, or none.
 2. **Voices the script** with your designed narrator, one paragraph at a time. Each paragraph is sent with its neighbours so the delivery flows. A 15-minute script uses about 12,000 credits.
-3. **Transcribes the narration back** and compares it with the script, to catch skipped or garbled lines.
-4. **Builds the 3D scenes** in Blender and **renders** the video in 4K. The pipeline is set for quality first, so this is the long part:
+3. **Transcribes the narration back** and compares it with the script, to catch skipped or garbled lines. A paragraph that can't be made out is re-voiced once by itself.
+4. **Checks the storyboard:** it looks at a still of every shot and repairs what it can before the long render. The stills are in `storyboard\frames\`, so you can look too.
+5. **Mixes the sound:** an original score composed for this video, quiet desk sounds (pencil, paper, stamp) timed to the picture, and your narrator on top.
+6. **Builds the 3D scenes** in Blender (before the storyboard) and **renders** the video in 4K. The pipeline is set for quality first, so this is the long part:
    - each 3D scene takes about 18 minutes;
-   - the render takes about 10 minutes per minute of video, so about 2½ hours for a 15-minute documentary.
+   - the render takes about 14 minutes per minute of video, so about 3½ hours for a 15-minute documentary. The file is about 4 GB, so allow for the upload.
 
    Start it in the evening and let it run overnight. For a quick draft, set `render.scale: 1` and `x264Preset: medium` in `config.yaml`: about 10 times faster, at lower quality.
-5. **Runs QA,** including a **picture check**: a vision model looks at one frame of every shot, with the narration heard over it, and lists what a picture editor would fix: wrong numbers on screen, cut-off or overlapping text, a chart that doesn't match what's being said. Then it stops at checkpoint C.
+7. **Runs QA,** including a **picture check**: a vision model looks at one frame of every shot, with the narration heard over it, and lists what a picture editor would fix: wrong numbers on screen, cut-off or overlapping text, a chart that doesn't match what's being said. Then it stops at checkpoint C.
 
 **If the voice stage fails:** this is the first live call to ElevenLabs from the pipeline. Check `npm run pipe -- doctor` first: you need `API key found` and a voice id. Then run `npm run pipe -- status <id>` and bring the error to Claude Code.
 
@@ -243,7 +245,7 @@ Then watch again at 1.25× speed and note the timestamps of anything wrong:
 - **Picture and words:** does each shot match what's being said?
 - **Numbers:** are they right and readable? Imagine watching on a TV across the room.
 - **Visuals:** do the charts make their point? Do the handwritten margin notes land?
-- **Sound:** is it even, and is the music not too loud?
+- **Sound:** is it even, and is the music not too loud? The levels were set by measurement, not by ear, so trust yours. In `config.yaml`, under `sound`: a lower `musicUnderLu` (say -23) makes the music quieter under the voice, `sfxGainDb: -4` softens the desk sounds, and `music: none` or `sfx: false` turns either off.
 
 Read `qa.md`. Items marked ✗ block approval. Lines starting "picture at 3:40" come from the picture check; the frame it looked at is in `qa\frames\`, so you can see exactly what it means.
 
@@ -253,7 +255,7 @@ Read `qa.md`. Items marked ✗ block approval. Lines starting "picture at 3:40" 
 npm run pipe -- rerun <id> --from visualplan --note "At 3:40 show the 10-K page instead of the number card"
 ```
 
-Use `--from visualplan` for visuals, `--from voice` for audio, `--from render` for layout problems.
+Use `--from visualplan` for visuals, `--from voice` for the narration, `--from sound` for music and effects, `--from render` for layout problems.
 
 **When it's right:**
 
@@ -406,7 +408,7 @@ npm run pipe -- new --tutorial --tool Notely --task "create a tagged note and ex
 
 ```
 research → outline → script → editor → factcheck → review (B) → export → visualplan → assets
-  → voice → scenes3d → render → qa → final (C) → package → owned → shorts
+  → voice → scenes3d → storyboard → sound → render → qa → final (C) → package → owned → shorts
 ```
 
 **Where things are:** every video lives in `videos\<id>\`. The README explains every file and setting.

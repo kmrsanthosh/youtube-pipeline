@@ -17,8 +17,12 @@ import { channelBrief, loadPrompt } from "../core/prompts";
 import type { Stage, StageContext } from "../core/runner";
 import type { TtsClient } from "../ports/tts";
 import { DossierSchema, OutlineSchema, PackageSchema, ShortLlm, type ShortLlmT, type WordTiming } from "../schemas";
+import { cuesOf, lead } from "../../render/timing";
+import { readWav, writeWav } from "../audio/dsp";
+import { master, voiceChain } from "../audio/mix";
+import { planCues } from "../direct";
 import { buildRenderProps } from "./render";
-import { joinPieces, voicePieces, type VoicePart } from "./voice";
+import { joinPieces, spokenMs, voicePieces, type VoicePart } from "./voice";
 
 const ENTRY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "render", "index.ts");
 const GAP_MS = 300;
@@ -69,7 +73,9 @@ export function makeShortsStage(tts: () => TtsClient): Stage {
       const outline = store.read("outline.json", OutlineSchema);
       const pkg = store.read("package/package.json", PackageSchema);
       const longProps = store.readJson<RenderProps>("render/props.json");
-      const shotIds = new Set(longProps.shots.map((s) => s.id));
+      // Chapter cards belong to the long film, and a line set in type would repeat the captions.
+      const usable = longProps.shots.filter((s) => s.data.type !== "chapter" && s.data.type !== "statement");
+      const shotIds = new Set(usable.map((s) => s.id));
       const claims = new Map(dossier.claims.map((c) => [c.id, c]));
       const extra = [outline.computedInsight.result, Math.round(outline.computedInsight.result)];
       const wps = 155 / 60;
@@ -77,7 +83,7 @@ export function makeShortsStage(tts: () => TtsClient): Stage {
         coreWords: Math.round(45 * wps),
         coreSeconds: 45,
         extraWords: Math.round(24 * wps),
-        shots: longProps.shots.map((s) => `${s.id} | ${s.data.type} | ${s.heading ?? shotSummary(s)}`).join("\n"),
+        shots: usable.map((s) => `${s.id} | ${s.data.type} | ${s.heading ?? shotSummary(s)}`).join("\n"),
         claims: dossier.claims.map((c) => `${c.id} | ${c.text}`).join("\n"),
         title: pkg.chosen[0] ?? outline.workingTitle,
       });
@@ -105,8 +111,9 @@ export function makeShortsStage(tts: () => TtsClient): Stage {
         }
         segments = draft.segments.map((s, i) => ({ ...s, id: `s${i + 1}` }));
         parts = await voicePieces(ctx, client, segments.map((s) => ({ id: s.id, text: s.text })), dir);
-        const yt = cutMs(parts.filter((_, i) => segments[i]!.cut === "both"));
-        const long = cutMs(parts);
+        const lengths = parts.map((p) => ({ durationMs: spokenMs(p.file48k) }));
+        const yt = cutMs(lengths.filter((_, i) => segments[i]!.cut === "both"));
+        const long = cutMs(lengths);
         const fits = yt >= YT.min && yt <= YT.max && long >= LONG.min && long <= LONG.max;
         log.info(`shorts: YouTube cut ${(yt / 1000).toFixed(1)}s, long cut ${(long / 1000).toFixed(1)}s${fits ? "" : " (outside the limits)"}`);
         if (fits) {
@@ -116,7 +123,7 @@ export function makeShortsStage(tts: () => TtsClient): Stage {
         feedback =
           `Measured after voicing: the YouTube cut (segments marked both) is ${(yt / 1000).toFixed(1)}s and must be ${YT.min / 1000}–${YT.max / 1000}s; ` +
           `the long cut (all segments) is ${(long / 1000).toFixed(1)}s and must be ${LONG.min / 1000}–${LONG.max / 1000}s. ` +
-          `Segment lengths: ${segments.map((s, i) => `${s.id} ${(parts[i]!.durationMs / 1000).toFixed(1)}s (${s.cut})`).join(", ")}. Add or cut words accordingly.`;
+          `Segment lengths: ${segments.map((s, i) => `${s.id} ${(lengths[i]!.durationMs / 1000).toFixed(1)}s (${s.cut})`).join(", ")}. Add or cut words accordingly.`;
       }
       if (feedback || !draft) return { status: "blocked", message: `couldn't get both Shorts cuts to fit after three drafts: ${feedback.slice(0, 300)}` };
 
@@ -134,6 +141,10 @@ export function makeShortsStage(tts: () => TtsClient): Stage {
       for (const c of cuts) {
         const audio = path.join(pub, `short-${c.name}.wav`);
         const { words, paragraphs, totalMs } = await joinPieces(ctx, c.parts, GAP_MS, audio);
+        const wav = readWav(audio);
+        const voice = voiceChain(wav.channels[0]!);
+        master([voice], config.voice.targetLufs, -1.5);
+        writeWav(audio, [voice], wav.rate);
         built.push({ name: c.name, props: shortProps(ctx, c.segs, words, paragraphs, totalMs, longProps, draft.onScreenHook, pkg.chosen[0] ?? outline.workingTitle, `short-${c.name}.wav`) });
       }
       const { bundle } = await import("@remotion/bundler");
@@ -193,6 +204,13 @@ export function shortProps(
     if (last) last.durationInFrames = from - last.startFrame;
     shots.push({ ...src, id: `${src.id}-${i}`, startFrame: from, durationInFrames: end - from, heading: null, note: null });
   });
+  // Things appear on the Short's own words. A Blender clip keeps its timing: that is in the picture.
+  for (const s of shots) {
+    const src = byId.get(s.id.replace(/-\d+$/, ""))!;
+    if (s.data.type === "scene3d" && s.data.clip) s.cues = cuesOf(src).map((c) => c + (src.enter ? lead(src.enter) : 0));
+    else s.cues = planCues(s.data, words.map((w) => ({ text: w.text, frame: f(w.startMs) - s.startFrame })).filter((w) => w.frame >= 0 && w.frame < s.durationInFrames), s.durationInFrames);
+    delete s.enter;
+  }
   const pages: ShortProps["pages"] = [];
   let page: WordTiming[] = [];
   const flush = () => {

@@ -15,8 +15,9 @@ import type { LlmClient } from "./ports/llm";
 import { ElevenLabsTts } from "./adapters/elevenlabs";
 import { FishTts } from "./adapters/fish";
 import { SapiTts } from "./adapters/sapi-tts";
-import { WikimediaSearch } from "./adapters/wikimedia";
-import type { ImageSearch } from "./ports/assets";
+import { CombinedSearch, OpenverseSearch } from "./adapters/openverse";
+import { WikimediaFootage, WikimediaSearch } from "./adapters/wikimedia";
+import type { FootageSearch, ImageSearch } from "./ports/assets";
 import type { TtsClient } from "./ports/tts";
 import { makeAssetsStage } from "./stages/assets";
 import { editorStage } from "./stages/editor";
@@ -28,6 +29,8 @@ import { ownedStage } from "./stages/owned";
 import { makePackageStage } from "./stages/package";
 import { YouTubeSuggest, type SearchSuggest } from "./adapters/search-demand";
 import { renderStage } from "./stages/render";
+import { soundStage } from "./stages/sound";
+import { storyboardStage } from "./stages/storyboard";
 import { scenes3dStage } from "./stages/scenes3d";
 import { makeShortsStage } from "./stages/shorts";
 import { visualPlanStage } from "./stages/visualplan";
@@ -42,7 +45,7 @@ import { scriptStage } from "./stages/script";
  * Phase 1, the script factory: research → checkpoint B → hand-off files.
  * Phase 2, the video factory: visual plan → assets → voice → render → QA → checkpoint C.
  */
-export const STAGE_NAMES = ["research", "outline", "script", "editor", "factcheck", "review", "export", "visualplan", "assets", "voice", "scenes3d", "render", "qa", "final", "package", "owned", "shorts"] as const;
+export const STAGE_NAMES = ["research", "outline", "script", "editor", "factcheck", "review", "export", "visualplan", "assets", "voice", "scenes3d", "storyboard", "sound", "render", "qa", "final", "package", "owned", "shorts"] as const;
 
 export function documentaryStages(adapters: Adapters): Stage[] {
   const stages = [
@@ -54,9 +57,11 @@ export function documentaryStages(adapters: Adapters): Stage[] {
     reviewStage,
     exportStage,
     visualPlanStage,
-    makeAssetsStage(adapters.images),
+    makeAssetsStage(adapters.images, adapters.footage ?? (() => null)),
     makeVoiceStage(adapters.tts),
     scenes3dStage,
+    storyboardStage,
+    soundStage,
     renderStage,
     qaStage,
     finalStage,
@@ -102,6 +107,8 @@ export interface Adapters {
   data: DataConnector | null;
   /** Created on first use, so a missing key only matters once a stage needs it. */
   images: () => ImageSearch | null;
+  /** Archival footage; missing in the demo and tests. */
+  footage?: () => FootageSearch | null;
   tts: () => TtsClient;
   /** YouTube search suggestions for packaging; null in the demo and tests. */
   suggest?: SearchSuggest | null;
@@ -160,7 +167,11 @@ export function realAdapters(config: Config): Adapters {
     llm: new RoutingLlm(config),
     fetcher: new HttpFetcher(),
     data: config.research.secUserAgent.trim() ? new EdgarConnector(config.research.secUserAgent) : null,
-    images: () => new WikimediaSearch(config.assets.wikimediaUserAgent),
+    images: () => {
+      const ua = config.assets.wikimediaUserAgent;
+      return new CombinedSearch([new WikimediaSearch(ua), ...(config.assets.openverse ? [new OpenverseSearch(ua)] : [])]);
+    },
+    footage: () => new WikimediaFootage(config.assets.wikimediaUserAgent),
     tts: () => ttsFor(config),
     suggest: new YouTubeSuggest({ language: config.publish.defaultLanguage }),
   };

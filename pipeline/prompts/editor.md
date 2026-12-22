@@ -8,6 +8,8 @@ What to change:
 - Voice. Contractions. The narrator reacts sometimes ("Which is a lot of warehouses."), admits surprise, labels opinions as opinions. First person where it's honest.
 - Humor. Add a few light moments in the channel's style, roughly one per 60–90 seconds of narration ({{jokeCount}} or so in this script), spread out, never two in a row, none in the first line. Understatement and absurd-but-true contrasts drawn from the cited facts. Nothing on serious beats (job losses, fraud victims, injuries).
 - Specifics. Where the draft generalizes, use the concrete detail from the paragraph's claims instead.
+- Breath. Before a reveal, a short plain sentence; after it, nothing for a moment: don't explain the number you just landed.
+- Handovers. The first line of a paragraph should make sense of the last line of the one before it.
 - A callback. Somewhere past the middle, refer back to the hook or an earlier detail.
 - Remove every machine-writing tell, including the ones the linter found below.
 
