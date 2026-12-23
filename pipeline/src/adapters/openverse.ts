@@ -1,5 +1,7 @@
 // Openverse: one search over Flickr, museums and other open collections (no key needed). Only CC0,
 // public-domain and CC BY pictures are requested, so nothing carries share-alike or NC terms.
+// Without registering it answers about 10 searches a day; a free registration (`openverse-register`)
+// raises that to thousands.
 import type { ImageCandidate, ImageSearch } from "../ports/assets";
 import { log } from "../core/log";
 import { downloadTo } from "./wikimedia";
@@ -24,11 +26,35 @@ interface Result {
 
 export class OpenverseSearch implements ImageSearch {
   readonly name = "openverse";
-  constructor(private readonly userAgent: string) {}
+  readonly prefix = "openverse:";
+  private restUntil = 0;
+  private token: { value: string; until: number } | null = null;
+  constructor(
+    private readonly userAgent: string,
+    private readonly app?: { id: string; secret: string },
+  ) {}
+
+  private async auth(): Promise<Record<string, string>> {
+    if (!this.app) return {};
+    if (!this.token || Date.now() > this.token.until) {
+      const res = await fetch("https://api.openverse.org/v1/auth_tokens/token/", {
+        method: "POST",
+        headers: { "User-Agent": this.userAgent },
+        body: new URLSearchParams({ grant_type: "client_credentials", client_id: this.app.id, client_secret: this.app.secret }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (!res.ok) throw new Error(`Openverse sign-in HTTP ${res.status}`);
+      const t = (await res.json()) as { access_token: string; expires_in: number };
+      this.token = { value: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000 };
+    }
+    return { Authorization: `Bearer ${this.token.value}` };
+  }
 
   async search(query: string): Promise<ImageCandidate[]> {
+    if (Date.now() < this.restUntil) return [];
     const params = new URLSearchParams({ q: query, license: "cc0,by,pdm", page_size: "12", mature: "false" });
-    const res = await fetch(`${API}?${params}`, { headers: { "User-Agent": this.userAgent }, signal: AbortSignal.timeout(30_000) });
+    const res = await fetch(`${API}?${params}`, { headers: { "User-Agent": this.userAgent, ...(await this.auth()) }, signal: AbortSignal.timeout(30_000) });
+    if (res.status === 429) this.restUntil = Date.now() + Math.max(600, Number(res.headers.get("retry-after")) || 0) * 1000; // asked to slow down
     if (!res.ok) throw new Error(`Openverse HTTP ${res.status}`);
     const data = (await res.json()) as { results?: Result[] };
     return (data.results ?? []).flatMap((r) => {
@@ -59,6 +85,19 @@ export class OpenverseSearch implements ImageSearch {
   }
 }
 
+/** Registers this tool with Openverse. They email a link that must be clicked before the keys count. */
+export async function registerOpenverse(name: string, email: string): Promise<{ id: string; secret: string }> {
+  const res = await fetch("https://api.openverse.org/v1/auth_tokens/register/", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, email, description: "Finds openly licensed photographs for documentary videos, a few dozen searches per video, crediting each one." }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) throw new Error(`Openverse HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  const j = (await res.json()) as { client_id: string; client_secret: string };
+  return { id: j.client_id, secret: j.client_secret };
+}
+
 /** Asks several archives at once and interleaves their answers. One archive failing doesn't lose the others. */
 export class CombinedSearch implements ImageSearch {
   readonly name = "archives";
@@ -83,8 +122,22 @@ export class CombinedSearch implements ImageSearch {
     return out;
   }
 
+  async collections(subject: string) {
+    return (await Promise.all(this.parts.map((p) => p.collections?.(subject) ?? []))).flat();
+  }
+
+  async collection(name: string): Promise<ImageCandidate[]> {
+    for (const p of this.parts) {
+      const found = (await p.collection?.(name)) ?? [];
+      for (const c of found) this.from.set(c.fingerprint, p);
+      if (found.length) return found;
+    }
+    return [];
+  }
+
   download(c: ImageCandidate, file: string): Promise<void> {
-    const owner = this.from.get(c.fingerprint) ?? this.parts[0]!;
+    // Pictures remembered from the scouting trip weren't found by this object: their fingerprint says whose they are.
+    const owner = this.from.get(c.fingerprint) ?? this.parts.find((p) => p.prefix && c.fingerprint.startsWith(p.prefix)) ?? this.parts[0]!;
     return owner.download(c, file);
   }
 }

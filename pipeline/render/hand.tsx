@@ -93,7 +93,7 @@ export const Hand: React.FC<{ text: string; x: number; y: number; at: number; si
 
 /** A handwritten margin note at (x, y) with an arrow to (tx, ty). Written after the shot has made its point. */
 export const MarginNote: React.FC<{ text: string; x: number; y: number; tx: number; ty: number; seed: number; w?: number }> = ({ text, x, y, tx, ty, seed, w = 420 }) => {
-  const { f, noteAt } = useShot();
+  const { f, noteAt, evening } = useShot();
   const draw = interpolate(f, [noteAt + 10, noteAt + 24], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   // Leave from the edge of the words that faces the target.
   const lines = Math.ceil((text.length * 21) / w);
@@ -109,6 +109,8 @@ export const MarginNote: React.FC<{ text: string; x: number; y: number; tx: numb
       <svg width={1920} height={1080} style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}>
         {draw > 0 ? <Arrow x1={sx} y1={sy} x2={tx} y2={ty} seed={seed} progress={draw} bow={(rand(`${seed}b`) > 0.5 ? 1 : -1) * Math.min(46, Math.hypot(tx - sx, ty - sy) * 0.2)} /> : null}
       </svg>
+      {/* On the dark desk, a scrap of paper to write on. */}
+      {evening ? <div style={{ position: "absolute", left: x - wide - 34, top: y - half - 16, width: wide * 2 + 68, height: half * 2 + 30, background: "#FFFDF8", boxShadow: "0 8px 20px rgba(20,12,4,0.45)", transform: "rotate(-1.6deg)", opacity: interpolate(f, [noteAt - 4, noteAt], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) }} /> : null}
       <Hand text={text} x={x} y={y} at={noteAt} w={lines === 1 ? text.length * 26 + 40 : w} tilt={-3 + rand(`${seed}t`) * 4} />
     </>
   );

@@ -17,12 +17,16 @@ export function normalizeForMatch(s: string): string {
 
 const MIN_SEGMENT_CHARS = 12;
 const MIN_TOTAL_CHARS = 20;
+/** How much a "..." may skip in all: a table's dots or a few sentences, never the way to another page. */
+const MAX_SKIPPED_CHARS = 1500;
 
 export interface QuoteCheck {
   ok: boolean;
   reason?: string;
   /** Offset of the first segment in the normalized source. */
   at?: number;
+  /** Offset just after its last segment. */
+  end?: number;
 }
 
 /**
@@ -43,7 +47,6 @@ export function checkQuote(quote: string, source: string, normalizedSource?: str
   if (total < MIN_TOTAL_CHARS) return { ok: false, reason: `quote too short (${total} chars)` };
 
   let from = 0;
-  let first: number | undefined;
   for (const seg of segments) {
     if (seg.length < MIN_SEGMENT_CHARS && segments.length > 1) {
       return { ok: false, reason: `segment "${seg}" is too short to verify` };
@@ -56,10 +59,24 @@ export function checkQuote(quote: string, source: string, normalizedSource?: str
         reason: anywhere >= 0 ? `segment "${clip(seg)}" is out of order` : `segment "${clip(seg)}" not found in source`,
       };
     }
-    first ??= idx;
     from = idx + seg.length;
   }
-  return { ok: true, at: first };
+  // "Operating income ... 11,685": the first "operating income" in a report is rarely the one in the
+  // table. The passage meant is the one where the parts stand closest together.
+  let best: { at: number; end: number } | null = null;
+  for (let at = src.indexOf(segments[0]!); at >= 0; at = src.indexOf(segments[0]!, at + 1)) {
+    let end = at + segments[0]!.length;
+    for (const seg of segments.slice(1)) {
+      const i = src.indexOf(seg, end);
+      end = i < 0 ? Infinity : i + seg.length;
+      if (end === Infinity) break;
+    }
+    if (end === Infinity) break;
+    if (!best || end - at < best.end - best.at) best = { at, end };
+    if (segments.length === 1) break;
+  }
+  if (best!.end - best!.at > total + MAX_SKIPPED_CHARS) return { ok: false, reason: "its parts come from different places in the source" };
+  return { ok: true, at: best!.at, end: best!.end };
 }
 
 /** A window of the source around a verified quote, for the fact checker to read in context. */

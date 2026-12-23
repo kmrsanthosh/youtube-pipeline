@@ -53,5 +53,8 @@
     "vitest": "^5.1.2"
   },
   "private": true,
-  "type": "module"
+  "type": "module",
+  "optionalDependencies": {
+    "kokoro-js": "^1.2.1"
+  }
 }

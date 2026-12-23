@@ -3,7 +3,22 @@ import { Ink, MarginNote, inkOpts, seedOf } from "../hand";
 import { Cam, Heading, Sheet, ease, useShot, type CamKey } from "../stage";
 import { C, sans, serif } from "../theme";
 import type { ShotData } from "../types";
-import { displayDate } from "./dates";
+import { dateKey, displayDate } from "./dates";
+
+/**
+ * Places dates along the line so that the distance between them is the time between them, with
+ * enough room kept for every label. Labels alternate sides, so only every other one can collide.
+ */
+export function timelineX(dates: string[], x0: number, total: number, room: number): number[] {
+  const n = dates.length;
+  const keys = dates.map(dateKey);
+  const gaps = keys.slice(1).map((k, i) => (k !== null && keys[i] !== null ? Math.max(0, k - keys[i]!) : NaN));
+  const sum = gaps.reduce((a, b) => a + b, 0);
+  const even = gaps.map(() => total / Math.max(1, n - 1));
+  const free = total - room * (n - 1);
+  const real = Number.isFinite(sum) && sum > 0 && free > 0 ? gaps.map((g) => room + (free * g) / sum) : even;
+  return real.reduce((xs, g) => [...xs, xs.at(-1)! + g], [x0]);
+}
 
 /** A strip of paper longer than the desk; the camera walks along it as each date is mentioned. */
 export const TimelineShot: React.FC<{ data: Extract<ShotData, { type: "timeline" }>; heading: string | null; note: string | null }> = ({ data, heading, note }) => {
@@ -11,9 +26,10 @@ export const TimelineShot: React.FC<{ data: Extract<ShotData, { type: "timeline"
   const seed = seedOf(id);
   const n = data.items.length;
   const step = n <= 3 ? 540 : 470;
-  const x0 = n <= 3 ? 960 - ((n - 1) * step) / 2 : 420;
-  const xs = data.items.map((_, i) => x0 + i * step);
-  const w = (n - 1) * step + 700;
+  const total = (n - 1) * step;
+  const x0 = n <= 3 ? 960 - total / 2 : 420;
+  const xs = timelineX(data.items.map((it) => it.date), x0, total, 270);
+  const w = total + 700;
   const left = x0 - 350;
   const y = 560;
   const walk = n > 3;
@@ -58,8 +74,8 @@ export const TimelineShot: React.FC<{ data: Extract<ShotData, { type: "timeline"
           const o = ease(f, cue(i) + 2, cue(i) + 14);
           return (
             <div key={i} style={{ position: "absolute", left: xs[i]! - step * 0.47, width: step * 0.94, textAlign: "center", opacity: o, transform: `translateY(${(1 - o) * (above(i) ? 18 : -18)}px)`, ...(above(i) ? { bottom: 1080 - y + 68 } : { top: y + 68 }) }}>
-              <div style={{ fontFamily: serif, fontWeight: 600, fontSize: on ? 72 : 56, lineHeight: 1.05, color: on ? C.signal : C.ink }}>{displayDate(it.date)}</div>
-              <div style={{ fontFamily: sans, fontWeight: 500, fontSize: it.label.length > 70 ? 28 : 33, lineHeight: 1.2, color: on ? C.ink : C.graphite, marginTop: 8 }}>{it.label}</div>
+              <div style={{ fontFamily: serif, fontWeight: 600, fontSize: 66, lineHeight: 1.05, color: on ? C.signal : C.ink }}>{displayDate(it.date)}</div>
+              <div style={{ fontFamily: sans, fontWeight: 500, fontSize: it.label.length > 70 ? 32 : 38, lineHeight: 1.2, color: C.ink, marginTop: 8 }}>{it.label}</div>
             </div>
           );
         })}

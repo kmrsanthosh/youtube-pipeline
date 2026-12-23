@@ -5,7 +5,6 @@ import { Cam, Heading, Sheet, ease, easeInOut, useShot, type CamKey } from "../s
 import { C, sans, serif } from "../theme";
 import { GROW } from "../timing";
 import type { Bar, ShotData } from "../types";
-import { countUp } from "./NumberShot";
 
 type ChartData = Extract<ShotData, { type: "chart" }>;
 
@@ -18,9 +17,9 @@ const SH = 846;
 export const ChartShot: React.FC<{ data: ChartData; heading: string | null; note: string | null }> = (p) =>
   p.data.kind === "bar" ? <Bars {...p} data={p.data} /> : <Lines {...p} data={p.data} />;
 
-/** Ink bars that rise as they are named; the one that proves the point is filled in the accent and circled. */
+/** Ink bars that rise as they are named; the one that proves the point is filled in the accent. Figures appear whole, all the same size. */
 const Bars: React.FC<{ data: Extract<ChartData, { kind: "bar" }>; heading: string | null; note: string | null }> = ({ data, heading, note }) => {
-  const { f, id, cue, cues } = useShot();
+  const { f, id, cue } = useShot();
   const seed = seedOf(id);
   const n = data.bars.length;
   const top = heading ? 262 : 176;
@@ -36,7 +35,6 @@ const Bars: React.FC<{ data: Extract<ChartData, { kind: "bar" }>; heading: strin
   const k = data.bars.findIndex((b) => b.highlight);
   const cx = (i: number) => x0 + i * slot + slot / 2;
   const small = n > 5;
-  const circleAt = Math.max(...cues) + GROW - 4;
   const keys: CamKey[] = [{ at: 0, x: 960, y: 540, z: 1 }];
   if (k >= 0) keys.push({ at: cue(k) + 4, x: 960 + (SX + cx(k) - 960) * 0.16, y: 555, z: 1.07, over: 60 });
   const neighbour = (i: number) => (i < 0 || i >= n ? Infinity : Math.abs(data.bars[i]!.value));
@@ -55,7 +53,7 @@ const Bars: React.FC<{ data: Extract<ChartData, { kind: "bar" }>; heading: strin
             return (
               <g key={i}>
                 {/* The space each bar will fill, pencilled in, so the chart reads before the numbers land. */}
-                <rect x={cx(i) - bw / 2} y={Math.min(zero, y1)} width={bw} height={Math.max(2, h)} fill="none" stroke={C.graphite} strokeWidth={2} strokeDasharray="3 10" opacity={0.42 * (1 - g)} />
+                <rect x={cx(i) - bw / 2} y={Math.min(zero, y1)} width={bw} height={Math.max(2, h)} fill="none" stroke={C.graphite} strokeWidth={3} strokeDasharray="4 11" strokeLinecap="round" opacity={0.8 * (1 - g)} />
                 {g > 0 ? (
                   <Ink
                     make={(r) =>
@@ -74,22 +72,16 @@ const Bars: React.FC<{ data: Extract<ChartData, { kind: "bar" }>; heading: strin
             );
           })}
           <Ink make={(g) => g.line(x0 - 26, zero, x0 + W + 26, zero, inkOpts(seed, { strokeWidth: 3.6 }))} progress={ease(f, -6, 8)} />
-          {k >= 0 && n > 1 ? (
-            <Ink
-              make={(g) => g.ellipse(cx(k), py(data.bars[k]!.value) - (data.bars[k]!.value >= 0 ? 76 : -76), Math.max(230, data.bars[k]!.display.length * 50), 112, inkOpts(seed + 99, { stroke: C.signal, strokeWidth: 4.5, roughness: 1.7 }))}
-              progress={ease(f, circleAt, circleAt + 14)}
-            />
-          ) : null}
         </svg>
         {data.bars.map((b, i) => {
           const g = ease(f, cue(i), cue(i) + GROW);
           const y1 = b.value >= 0 ? zero - (zero - py(b.value)) * g : zero + (py(b.value) - zero) * g;
           return (
             <React.Fragment key={i}>
-              <div style={{ position: "absolute", left: cx(i) - slot / 2, width: slot, top: b.value >= 0 ? y1 - (b.highlight ? 112 : 84) : y1 + (b.highlight ? 40 : 14), textAlign: "center", fontFamily: serif, fontWeight: 600, fontSize: b.highlight ? 66 : small ? 42 : 54, lineHeight: "72px", color: b.highlight ? C.signal : C.ink, opacity: Math.min(1, g * 3), fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
-                {countUp(b.display, g)}
+              <div style={{ position: "absolute", left: cx(i) - slot / 2, width: slot, top: b.value >= 0 ? y1 - 92 : y1 + 18, textAlign: "center", fontFamily: serif, fontWeight: 600, fontSize: Math.min(small ? 50 : 76, (slot * 1.75) / Math.max(3, b.display.length)), lineHeight: "80px", color: b.highlight ? C.signal : C.ink, opacity: ease(f, cue(i), cue(i) + 5), fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+                {b.display}
               </div>
-              <div style={{ position: "absolute", left: cx(i) - slot / 2 + 6, width: slot - 12, top: (lo < 0 ? py(lo) + 74 : zero + 18), textAlign: "center", fontFamily: sans, fontWeight: 500, fontSize: small ? 29 : 34, lineHeight: 1.15, color: C.ink, opacity: 0.45 + 0.55 * g }}>{b.label}</div>
+              <div style={{ position: "absolute", left: cx(i) - slot / 2 + 6, width: slot - 12, top: (lo < 0 ? py(lo) + 74 : zero + 18), textAlign: "center", fontFamily: sans, fontWeight: 500, fontSize: small ? 32 : 40, lineHeight: 1.15, color: C.ink, opacity: 0.45 + 0.55 * g }}>{b.label}</div>
             </React.Fragment>
           );
         })}
@@ -124,7 +116,9 @@ const Lines: React.FC<{ data: Extract<ChartData, { kind: "line" }>; heading: str
   const W = SW - 380;
   const H = SH - 130 - top;
   const first = data.series[0]!;
-  const xs = first.points.map((p) => p.x);
+  const xs = data.xs ?? first.points.map((p) => p.x);
+  /** A point's place on the shared time axis, and a series' first and last. */
+  const ix = (s: (typeof data.series)[number], k: number) => s.points[k]!.i ?? k;
   const all = data.series.flatMap((s) => s.points.map((p) => p.y));
   const ticks = data.ticks ?? [];
   const lo = Math.min(0, ...all, ...ticks.map((t) => t.y));
@@ -137,21 +131,25 @@ const Lines: React.FC<{ data: Extract<ChartData, { kind: "line" }>; heading: str
   const draw = easeInOut(f, from, from + over);
   const colors = [C.signal, C.slate, C.graphite];
   const every = Math.max(1, Math.ceil(xs.length / 9));
-  const last = first.points.length - 1;
   const mark = first.points.findIndex((p) => p.x === data.highlightX);
   const at = (s: (typeof data.series)[number], t: number) => {
-    const u = t * (s.points.length - 1);
-    const i = Math.min(s.points.length - 1, Math.floor(u));
-    const a = s.points[i]!;
-    const b = s.points[Math.min(s.points.length - 1, i + 1)]!;
-    return { x: px(u), y: py(a.y + (b.y - a.y) * (u - i)), near: s.points[Math.round(u)]! };
+    // Where the pen is on the time axis; a series that starts later or ends sooner waits its turn.
+    const n = s.points.length - 1;
+    const u = Math.max(ix(s, 0), Math.min(ix(s, n), t * (xs.length - 1)));
+    let k = 0;
+    while (k < n && ix(s, k + 1) <= u) k++;
+    const a = s.points[k]!;
+    const b = s.points[Math.min(n, k + 1)]!;
+    const span = ix(s, Math.min(n, k + 1)) - ix(s, k) || 1;
+    const q = (u - ix(s, k)) / span;
+    return { x: px(u), y: py(a.y + (b.y - a.y) * q), near: a, done: u >= ix(s, n), on: t * (xs.length - 1) >= ix(s, 0) };
   };
-  const focus = mark >= 0 ? mark : last;
+  const focus = mark >= 0 ? mark : first.points.length - 1;
   return (
     <Cam
       keys={[
         { at: 0, x: 960, y: 540, z: 1 },
-        { at: from + over * 0.55, x: 960 + (SX + px(focus) - 960) * 0.17, y: 540 + (SY + py(first.points[focus]!.y) - 540) * 0.1, z: 1.075, over: 60 },
+        { at: from + over * 0.55, x: 960 + (SX + px(ix(first, focus)) - 960) * 0.17, y: 540 + (SY + py(first.points[focus]!.y) - 540) * 0.1, z: 1.075, over: 60 },
       ]}
     >
       <Sheet x={SX} y={SY} w={SW} h={SH} stock="ledger" seed={id} under={2} fix="tape">
@@ -160,13 +158,13 @@ const Lines: React.FC<{ data: Extract<ChartData, { kind: "line" }>; heading: str
           {ticks.map((t, i) => (
             <g key={i} opacity={ease(f, -4 + i * 3, 10 + i * 3)}>
               <line x1={x0} x2={x0 + W} y1={py(t.y)} y2={py(t.y)} stroke={C.graphite} strokeWidth={t.y === 0 ? 0 : 1.6} strokeDasharray="4 9" opacity={0.55} />
-              <text x={x0 - 22} y={py(t.y) + 10} textAnchor="end" fontFamily={sans} fontSize={28} fill={C.graphite}>{t.display}</text>
+              <text x={x0 - 22} y={py(t.y) + 10} textAnchor="end" fontFamily={sans} fontSize={32} fill={C.graphite}>{t.display}</text>
             </g>
           ))}
           <Ink make={(g) => g.line(x0 - 8, py(0), x0 + W + 20, py(0), inkOpts(seed, { strokeWidth: 3.4 }))} progress={ease(f, -6, 8)} />
           {xs.map((x, i) =>
             (i % every === 0 && xs.length - 1 - i >= every * 0.6) || i === xs.length - 1 ? (
-              <text key={i} x={px(i)} y={py(lo) + 52} textAnchor="middle" fontFamily={sans} fontWeight={500} fontSize={30} fill={C.ink}>{x}</text>
+              <text key={i} x={px(i)} y={py(lo) + 54} textAnchor="middle" fontFamily={sans} fontWeight={500} fontSize={34} fill={C.ink}>{x}</text>
             ) : null,
           )}
           <defs>
@@ -176,7 +174,7 @@ const Lines: React.FC<{ data: Extract<ChartData, { kind: "line" }>; heading: str
           </defs>
           {data.series.length === 1 ? (
             <g clipPath={`url(#area-${id})`} opacity={0.34}>
-              <Ink make={(g) => g.polygon([[px(0), py(0)], ...first.points.map((p, i) => [px(i), py(p.y)] as [number, number]), [px(last), py(0)]], inkOpts(seed + 3, { stroke: "none", fill: C.signal, fillStyle: "hachure", hachureGap: 13, fillWeight: 2 }))} />
+              <Ink make={(g) => g.polygon([[px(ix(first, 0)), py(0)], ...first.points.map((p, i) => [px(ix(first, i)), py(p.y)] as [number, number]), [px(ix(first, first.points.length - 1)), py(0)]], inkOpts(seed + 3, { stroke: "none", fill: C.signal, fillStyle: "hachure", hachureGap: 13, fillWeight: 2 }))} />
             </g>
           ) : null}
           {data.series.map((s, si) => {
@@ -185,13 +183,18 @@ const Lines: React.FC<{ data: Extract<ChartData, { kind: "line" }>; heading: str
             const m = s.points.findIndex((p) => p.x === data.highlightX);
             return (
               <g key={si}>
-                {draw > 0 ? <Ink make={(g) => g.linearPath(s.points.map((p, i) => [px(i), py(p.y)] as [number, number]), inkOpts(seed + si * 13, { stroke: color, strokeWidth: 6.5, roughness: 0.7, disableMultiStroke: true }))} progress={draw} /> : null}
-                {draw > 0 ? <circle cx={tip.x} cy={tip.y} r={12} fill={color} stroke="#FCFAF3" strokeWidth={4} /> : null}
-                {draw > 0 ? <text x={Math.min(tip.x + 24, SW - 190)} y={tip.y + (si === 0 ? -20 : 46)} fontFamily={serif} fontWeight={600} fontSize={56} fill={color} stroke="#FCFAF3" strokeWidth={9} paintOrder="stroke">{tip.near.display}</text> : null}
-                {m >= 0 && m !== s.points.length - 1 && draw * (s.points.length - 1) >= m ? (
+                {draw > 0 ? (
+                  <g clipPath={`url(#area-${id})`}>
+                    <Ink make={(g) => g.linearPath(s.points.map((p, i) => [px(ix(s, i)), py(p.y)] as [number, number]), inkOpts(seed + si * 13, { stroke: color, strokeWidth: 6.5, roughness: 0.7, disableMultiStroke: true }))} />
+                  </g>
+                ) : null}
+                {draw > 0 && tip.on ? <circle cx={tip.x} cy={tip.y} r={12} fill={color} stroke="#FCFAF3" strokeWidth={4} /> : null}
+                {/* The value is written once the pen rests on it, never in between. */}
+                {draw > 0 && tip.done ? <text x={Math.min(tip.x + 24, SW - 190)} y={tip.y + (si === 0 ? -20 : 46)} fontFamily={serif} fontWeight={600} fontSize={56} fill={color} stroke="#FCFAF3" strokeWidth={9} paintOrder="stroke">{tip.near.display}</text> : null}
+                {m >= 0 && m !== s.points.length - 1 && draw * (xs.length - 1) >= ix(s, m) ? (
                   <g>
-                    <circle cx={px(m)} cy={py(s.points[m]!.y)} r={11} fill="#FCFAF3" stroke={color} strokeWidth={5} />
-                    <text x={px(m)} y={py(s.points[m]!.y) - 32} textAnchor="middle" fontFamily={serif} fontWeight={600} fontSize={48} fill={color} stroke="#FCFAF3" strokeWidth={9} paintOrder="stroke">{s.points[m]!.display}</text>
+                    <circle cx={px(ix(s, m))} cy={py(s.points[m]!.y)} r={11} fill="#FCFAF3" stroke={color} strokeWidth={5} />
+                    <text x={px(ix(s, m))} y={py(s.points[m]!.y) - 32} textAnchor="middle" fontFamily={serif} fontWeight={600} fontSize={56} fill={color} stroke="#FCFAF3" strokeWidth={9} paintOrder="stroke">{s.points[m]!.display}</text>
                   </g>
                 ) : null}
               </g>
@@ -201,12 +204,12 @@ const Lines: React.FC<{ data: Extract<ChartData, { kind: "line" }>; heading: str
             ? data.series.map((s, si) => (
                 <g key={si} transform={`translate(${x0 + si * (W / data.series.length)}, ${top - 52})`}>
                   <line x1={0} x2={44} y1={-9} y2={-9} stroke={colors[si % colors.length]} strokeWidth={7} strokeLinecap="round" />
-                  <text x={58} y={0} fontFamily={sans} fontWeight={500} fontSize={28} fill={C.ink}>{s.name.length > 34 ? `${s.name.slice(0, 33)}…` : s.name}</text>
+                  <text x={58} y={0} fontFamily={sans} fontWeight={500} fontSize={34} fill={C.ink}>{s.name.length > 34 ? `${s.name.slice(0, 33)}…` : s.name}</text>
                 </g>
               ))
             : null}
         </svg>
-        {note && !legend ? <LineNote note={note} seed={seed} tx={px(focus)} ty={py(first.points[focus]!.y)} below={py(first.points[focus]!.y) < top + H * 0.5} x0={x0} /> : null}
+        {note && !legend ? <LineNote note={note} seed={seed} tx={px(ix(first, focus))} ty={py(first.points[focus]!.y)} below={py(first.points[focus]!.y) < top + H * 0.5} x0={x0} /> : null}
       </Sheet>
     </Cam>
   );

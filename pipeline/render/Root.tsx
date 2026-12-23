@@ -1,6 +1,7 @@
 import React from "react";
 import { Composition, Still } from "remotion";
 import { Documentary } from "./Documentary";
+import { Ident, IDENT_FRAMES } from "./Ident";
 import { sampleProps } from "./sample";
 import { Thumbnail, thumbnailSample } from "./Thumbnail";
 import { Tutorial, tutorialSample, type TutorialProps } from "./Tutorial";
@@ -19,6 +20,7 @@ export const Root: React.FC = () => (
     height={1920}
     calculateMetadata={({ props }: { props: ShortProps }) => ({ durationInFrames: props.durationInFrames, fps: props.fps, width: props.width, height: props.height })}
   />
+  <Composition id="Ident" component={Ident} durationInFrames={IDENT_FRAMES} fps={30} width={1920} height={1080} />
   <Still id="Thumbnail" component={Thumbnail} defaultProps={thumbnailSample} width={1280} height={720} />
   <Composition
     id="Tutorial"

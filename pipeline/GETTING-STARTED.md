@@ -63,11 +63,7 @@ The channel's narrator is an **AI voice you design from a description**, using E
 
 Start on Starter while you test. Move to Creator when you publish weekly.
 
-**2. Create an API key:** in ElevenLabs, open Developers → API keys. Save it for your Windows user, then close and reopen your terminal:
-
-```
-setx ELEVENLABS_API_KEY "your key here"
-```
+**2. Create an API key:** in ElevenLabs, open Developers → API keys. Paste it into the control panel under **Setup → Keys**. It is saved in `.env`, a private file that git ignores. The pipeline can't use the free plan.
 
 Check it took: `npm run pipe -- doctor` should show `API key found`.
 
@@ -155,6 +151,7 @@ It prints the video's id, something like `2026-12-21-why-did-blockbuster-lose-to
 | Message | What to do |
 |---|---|
 | `research standard not met` | It found fewer than 8 usable sources or 3 primary ones. Add sources you know: `npm run pipe -- rerun <id> --from research --note "use https://..."`. Or pick a better-documented topic. |
+| `Budget reached` | The film has used its spending limit. Nothing is lost: raise the limit in the control panel (**Setup**) and run it again, and it carries on from the same step. |
 | A usage-limit message | Wait for your Claude limit to reset, then `npm run pipe -- run <id>`. It picks up where it stopped; finished steps aren't redone. |
 | `failed at <stage>` | Run `npm run pipe -- status <id>` and bring the message to Claude Code. |
 
@@ -314,16 +311,16 @@ Do this when your first videos are ready.
 Always check first with a dry run, which sends nothing:
 
 ```
-npm run pipe -- publish <id> --at 2027-01-08T15:00:00Z --dry-run
+npm run pipe -- publish <id> --at next --dry-run
 ```
 
 Then for real:
 
 ```
-npm run pipe -- publish <id> --at 2027-01-08T15:00:00Z
+npm run pipe -- publish <id> --at next
 ```
 
-- The time is UTC. 15:00 UTC is 10 a.m. in New York, a good slot for US viewers.
+- `next` is your next free weekly slot: Sunday at 10 a.m. in New York, which is 8:30 p.m. in India (7:30 p.m. during US summer time). Change the slot under `publish.schedule` in `config.yaml`, or give an exact UTC time instead: `--at 2027-01-10T15:00:00Z`.
 - The video uploads **private** and goes public at that time.
 - The thumbnail, captions and playlist are set automatically.
 - To use a different thumbnail, add `--thumbnail 2` (or 3).
@@ -340,10 +337,10 @@ Then open `package\studio-checklist.md` and do the 5–7 minutes of settings You
 If you have a Short:
 
 ```
-npm run pipe -- publish <id> --short --at 2027-01-09T15:00:00Z
+npm run pipe -- publish <id> --short --at next
 ```
 
-Then set the Short's **Related video** to the long video in Studio.
+It goes public the Friday after the long video. Then set the Short's **Related video** to the long video in Studio.
 
 Send the newsletter from `owned\newsletter.md` and post the Facebook cut with `owned\facebook.txt`.
 

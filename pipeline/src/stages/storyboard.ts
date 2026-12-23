@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { untracedNumbers } from "../checks/numbers";
 import { mmss, reviewPicture, type PictureProblem } from "../checks/picture";
+import { stopsTheRun } from "../core/llm-call";
 import { log } from "../core/log";
 import type { Stage, StageContext } from "../core/runner";
 import { TimingsSchema } from "../schemas";
@@ -35,7 +36,7 @@ export function planFixes(problems: PictureProblem[], headings: Map<string, stri
 
 export const storyboardStage: Stage = {
   name: "storyboard",
-  inputs: () => ["shots.json", "voice/timings.json", "dossier.json", "outline.json", "scenes3d/index.json"],
+  inputs: () => ["shots.json", "voice/timings.json", "dossier.json", "outline.json", "earth/index.json", "scenes3d/index.json"],
   outputs: ["storyboard/fixes.json"],
   prompts: ["qa-vision"],
   configKeys: ["qa"],
@@ -62,8 +63,9 @@ export const storyboardStage: Stage = {
       const open = pic.problems.filter((p) => p.severity === "block" && !fixes[p.shot]);
       for (const p of open) log.warn(`storyboard ${mmss(p.atMs)} ${p.shot}: ${p.problem}`);
       const n = Object.keys(fixes).length;
-      return { status: "done", message: `${pic.looked} shots looked at, ${n} repaired${open.length ? `, ${open.length} for you to decide` : ""}; stills in ${path.join("storyboard", "frames")}` };
+      return { status: "done", message: `${pic.looked} shots looked at, ${n} repaired${open.length ? `, ${open.length} for you to decide` : ""}${pic.missed.length ? `, ${pic.missed.length} not looked at` : ""}; stills in ${path.join("storyboard", "frames")}` };
     } catch (e) {
+      if (stopsTheRun(e)) throw e; // carries on from the boards already looked at
       // A second pair of eyes is worth having, but its absence must not stop the film.
       log.warn(`storyboard: couldn't run: ${(e as Error).message.slice(0, 300)}`);
       return { status: "done", message: "skipped after an error; the finished film is still checked in QA" };

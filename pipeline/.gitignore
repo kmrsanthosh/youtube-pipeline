@@ -4,6 +4,7 @@ scout/
 data/history.jsonl
 *.log
 .env
+!.env.example
 demo/
 render-public/
 scenes3d/__pycache__/
@@ -26,3 +27,5 @@ data/golden.json
 data/series.json
 data/costs*.jsonl
 *.partial.mp4
+data/voice-design/
+data/archive-searches/

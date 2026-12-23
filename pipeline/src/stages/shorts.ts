@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import type { ShortProps } from "../../render/Short";
 import type { RenderProps, RenderShot } from "../../render/types";
 import { findPhrases } from "../checks/lint";
+import { insightClaims } from "../checks/insight";
 import { untracedNumbers } from "../checks/numbers";
 import { log } from "../core/log";
 import { durationMs } from "../core/media";
@@ -31,7 +32,7 @@ const LONG = { min: 61_000, max: 90_000 };
 
 type Segment = ShortLlmT["segments"][number] & { id: string };
 
-export function shortProblems(draft: ShortLlmT, claims: Map<string, { text: string; quote: string; value: number | null }>, shotIds: Set<string>, banned: string[], extra: number[]): string[] {
+export function shortProblems(draft: ShortLlmT, claims: Map<string, { text: string; quote: string; value: number | null; unit?: string | null }>, shotIds: Set<string>, banned: string[], own: ReturnType<typeof insightClaims>): string[] {
   const p: string[] = [];
   const segs = draft.segments;
   if (segs.length < 4) p.push("too few segments: hook, body, extra and pointer are all needed");
@@ -43,11 +44,13 @@ export function shortProblems(draft: ShortLlmT, claims: Map<string, { text: stri
     const unknown = s.claims.filter((c) => !claims.has(c));
     if (unknown.length) p.push(`segment ${i + 1} cites unknown claims ${unknown.join(", ")}`);
     const cited = s.claims.map((c) => claims.get(c)).filter((c) => c !== undefined);
-    const missing = untracedNumbers(s.text, cited, extra);
+    const missing = untracedNumbers(s.text, [...cited, ...own]);
     if (missing.length) p.push(`segment ${i + 1}: ${missing.join(", ")} not in its cited claims`);
     for (const h of findPhrases(s.text, banned)) p.push(`segment ${i + 1}: banned phrase "${h.phrase}"`);
     if (s.shot && !shotIds.has(s.shot)) p.push(`segment ${i + 1}: unknown shot ${s.shot}`);
   });
+  const loose = untracedNumbers(`${draft.onScreenHook} \n ${draft.title} \n ${draft.caption}`, [...claims.values(), ...own]);
+  if (loose.length) p.push(`the hook, title or caption has numbers from no claim: ${loose.join(", ")}`);
   if (draft.title.length > 60) p.push(`title is ${draft.title.length} characters (max 60)`);
   if (draft.onScreenHook.split(/\s+/).length > 6) p.push("on-screen hook is longer than 6 words");
   if ((draft.caption.match(/#\w+/g) ?? []).length > 5) p.push("caption has more than five hashtags");
@@ -77,7 +80,7 @@ export function makeShortsStage(tts: () => TtsClient): Stage {
       const usable = longProps.shots.filter((s) => s.data.type !== "chapter" && s.data.type !== "statement");
       const shotIds = new Set(usable.map((s) => s.id));
       const claims = new Map(dossier.claims.map((c) => [c.id, c]));
-      const extra = [outline.computedInsight.result, Math.round(outline.computedInsight.result)];
+      const own = insightClaims(outline.computedInsight);
       const wps = 155 / 60;
       const prompt = loadPrompt(ctx.root, "shorts", {
         coreWords: Math.round(45 * wps),
@@ -103,7 +106,7 @@ export function makeShortsStage(tts: () => TtsClient): Stage {
           input: [{ type: "text", text: feedback ? `Your previous draft:\n${JSON.stringify(draft)}\n\nFix this:\n${feedback}` : "Write the Short." }],
           output: { name: "short", schema: ShortLlm },
         });
-        const problems = shortProblems(draft, claims, shotIds, ctx.bible.banned_phrases, extra);
+        const problems = shortProblems(draft, claims, shotIds, ctx.bible.banned_phrases, own);
         if (problems.length) {
           feedback = problems.map((x) => `- ${x}`).join("\n");
           log.warn(`shorts: draft ${attempt} has ${problems.length} problem(s)`);
@@ -176,6 +179,35 @@ function shotSummary(s: RenderShot): string {
   return d.type;
 }
 
+/**
+ * Phrases of three to six words that end where the voice breathes, without stranding the last word.
+ * A figure stays with its scale: "$3.3" alone, then "billion", is briefly a different number.
+ */
+export function captionPhrases<T extends { text: string }>(words: T[]): T[][] {
+  const out: T[][] = [];
+  let page: T[] = [];
+  const flush = () => {
+    if (page.length) out.push(page);
+    page = [];
+  };
+  const len = () => page.reduce((n, w) => n + w.text.length + 1, 0);
+  words.forEach((w, i) => {
+    page.push(w);
+    const next = words[i + 1];
+    const stop = /[.!?]["”']?$/.test(w.text);
+    if (stop || (page.length >= 3 && /[,;:]$/.test(w.text))) return flush();
+    if (!next || (/[.!?]["”']?$/.test(next.text) && page.length < 7)) return;
+    if (page.length < 6 && len() + next.text.length <= 34) return;
+    if (/\d$/.test(w.text) && /^(thousand|million|billion|trillion|percent|per|points?|years?)\b/i.test(next.text) && page.length > 1) {
+      page.pop();
+      flush();
+      page.push(w);
+    } else flush();
+  });
+  flush();
+  return out;
+}
+
 /** Re-times the long video's shots onto the Short's segments, and builds the word-by-word caption pages. */
 export function shortProps(
   ctx: Pick<StageContext, "config">,
@@ -211,18 +243,7 @@ export function shortProps(
     else s.cues = planCues(s.data, words.map((w) => ({ text: w.text, frame: f(w.startMs) - s.startFrame })).filter((w) => w.frame >= 0 && w.frame < s.durationInFrames), s.durationInFrames);
     delete s.enter;
   }
-  const pages: ShortProps["pages"] = [];
-  let page: WordTiming[] = [];
-  const flush = () => {
-    if (!page.length) return;
-    pages.push({ from: f(page[0]!.startMs), to: f(page.at(-1)!.endMs) + 4, words: page.map((w) => ({ text: w.text, from: f(w.startMs), to: f(w.endMs) + 2 })) });
-    page = [];
-  };
-  for (const w of words) {
-    page.push(w);
-    if (page.length >= 3 || /[.,!?;:]$/.test(w.text)) flush();
-  }
-  flush();
+  const pages: ShortProps["pages"] = captionPhrases(words).map((page) => ({ from: f(page[0]!.startMs), to: f(page.at(-1)!.endMs) + 4, words: page.map((w) => ({ text: w.text, from: f(w.startMs), to: f(w.endMs) + 2 })) }));
   for (let i = 0; i < pages.length - 1; i++) pages[i]!.to = Math.min(pages[i]!.to, pages[i + 1]!.from);
   return { fps, width: 1080, height: 1920, durationInFrames: end, narration, hook, longTitle, shots, pages, pointerFrom: f(paragraphs.at(-1)!.startMs) };
 }

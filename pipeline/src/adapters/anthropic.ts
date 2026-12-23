@@ -1,12 +1,15 @@
 // Claude adapter: translates the provider-neutral LlmRequest into Claude API calls.
-// API facts (December 2026, @anthropic-ai/sdk 1.23): Opus 5.5 always thinks, effort defaults to
+// API facts (December 2026, @anthropic-ai/sdk 1.23): Opus 5.6 always thinks, effort defaults to
 // "medium" so we set it per role, sampling params and forced tool_choice are rejected, refusals
-// arrive as stop_reason "refusal", and long server-tool turns can stop with "pause_turn".
+// arrive as stop_reason "refusal", long server-tool turns can stop with "pause_turn", and output that
+// never matches its schema stops with "schema_enforcement_failed" (not in this SDK's types yet).
+// Opus 5.6 needs 30-day data retention: an organization with zero data retention gets a 400.
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { Effort } from "../core/config";
 import {
   LlmRefusalError,
+  LlmSchemaStopError,
   LlmTruncatedError,
   type ContentPart,
   type LlmCapabilities,
@@ -23,6 +26,7 @@ type BetaToolUnion = Anthropic.Beta.Messages.BetaToolUnion;
 type BetaMessage = Anthropic.Beta.Messages.BetaMessage;
 
 const MAX_PAUSE_RESUMES = 5;
+const SCHEMA_FAILED = "schema_enforcement_failed";
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 
 export interface AnthropicAdapterOptions {
@@ -55,12 +59,18 @@ export class AnthropicLlm implements LlmClient {
     const messages: BetaMessageParam[] = [{ role: "user", content: req.input.map(toBlock) }];
     const tools = req.tools?.map(toTool);
     const outputConfig: Record<string, unknown> = { effort: route.effort };
-    if (req.output) outputConfig.format = betaZodOutputFormat(req.output.schema);
+    if (req.output) {
+      // Send the schema without the SDK's parser: it would throw a JSON error on a refused or cut-off
+      // answer before the stop reason can be read. Llm.json() validates the text itself.
+      const { type, schema } = betaZodOutputFormat(req.output.schema);
+      outputConfig.format = { type, schema };
+    }
 
     const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, webSearches: 0 };
     const searchHits: SearchHit[] = [];
     let servedByFallback = false;
     let final: BetaMessage | undefined;
+    let askedAgain = false;
 
     for (let attempt = 0; attempt <= MAX_PAUSE_RESUMES; attempt++) {
       const stream = this.client.beta.messages.stream({
@@ -83,6 +93,13 @@ export class AnthropicLlm implements LlmClient {
       usage.webSearches += msg.usage.server_tool_use?.web_search_requests ?? 0;
       if ((msg.usage.iterations ?? []).some((it) => it.type === "fallback_message")) servedByFallback = true;
 
+      // An answer that broke its schema is discarded whole; asking again can succeed.
+      if ((msg.stop_reason as string) === SCHEMA_FAILED) {
+        if (askedAgain) throw new LlmSchemaStopError(req.label);
+        askedAgain = true;
+        continue;
+      }
+
       for (const block of msg.content) {
         if (block.type === "web_search_tool_result" && Array.isArray(block.content)) {
           for (const r of block.content) searchHits.push({ url: r.url, title: r.title, pageAge: r.page_age });
@@ -97,6 +114,7 @@ export class AnthropicLlm implements LlmClient {
       break;
     }
     if (!final) throw new Error(`No response for "${req.label}"`);
+    if ((final.stop_reason as string) === SCHEMA_FAILED) throw new LlmSchemaStopError(req.label);
     if (final.stop_reason === "pause_turn") {
       throw new Error(`"${req.label}" was still paused after ${MAX_PAUSE_RESUMES} resumes`);
     }

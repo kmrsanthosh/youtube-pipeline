@@ -1,6 +1,12 @@
 // Stage 6: visual plan. The model proposes shots that point at dossier data by id; code anchors
 // them to the narration, checks every reference, and measures the mix rules.
-import { untracedNumbers } from "../checks/numbers";
+import { dateKey } from "../../render/shots/dates";
+import { chartProblem } from "../checks/chart-data";
+import { insightClaims } from "../checks/insight";
+import { findNumbers, untracedNumbers } from "../checks/numbers";
+import { formatValue } from "../checks/format";
+import { doodleProblem, siteProblem, tableProblem, tagsProblem } from "../checks/shots";
+import { comparable, parseUnit, toBase } from "../checks/units";
 import { locate } from "../data/gazetteer";
 import { checkMix, estimateWordStarts, findAnchor, scriptWords, timeShots, tokenize } from "../checks/visual";
 import { chapterCards } from "../direct";
@@ -17,10 +23,14 @@ import {
   type Script,
   type Shot,
   type VisualPlan,
+  THINGS,
 } from "../schemas";
+import type { FootageSearch, ImageSearch } from "../ports/assets";
+import { describeHoldings, scoutArchives } from "./archive";
 import { APPROVAL_FILES } from "./review";
 
 const MAX_3D = 3;
+const MAX_ZOOMS = 2;
 const ROUNDS = 2;
 const STYLE: Record<string, string> = {
   paper_desk:
@@ -31,11 +41,11 @@ const STYLE: Record<string, string> = {
 
 type DraftShot = (typeof VisualPlanLlm)["_output"]["shots"][number];
 
-export const visualPlanStage: Stage = {
+export const makeVisualPlanStage = (images: () => ImageSearch | null = () => null, footage: () => FootageSearch | null = () => null): Stage => ({
   name: "visualplan",
   inputs: () => ["dossier.json", "outline.json", ...APPROVAL_FILES],
   outputs: ["visualplan.json"],
-  prompts: ["visualplan"],
+  prompts: ["visualplan", "archive-scout"],
   configKeys: ["visuals"],
   extraHash: (ctx) => JSON.stringify(ctx.store.state().approvals.B ?? null),
   run: async (ctx) => {
@@ -45,20 +55,30 @@ export const visualPlanStage: Stage = {
     const outline = ctx.store.read("outline.json", OutlineSchema);
     const v = ctx.config.visuals;
     const notes = ctx.notesFor("visualplan");
+    const found = describeHoldings(await scoutArchives(ctx, script, images(), footage()));
+    const pages = new Set(dossier.sources.filter((s) => s.kind === "primary" && ctx.store.has(s.file.replace(/\.txt$/, ".pdf"))).map((s) => s.id));
 
     const prompt = loadPrompt(ctx.root, "visualplan", {
       style: STYLE[ctx.bible.visual_style] ?? ctx.bible.visual_style,
       minShot: v.shotSeconds[0],
+      openSeconds: v.opening.seconds,
+      openShots: Math.round(v.opening.seconds / v.opening.average),
       maxShot: v.shotSeconds[1],
       types: v.enabledTypes.join(", "),
       max3d: MAX_3D,
+      things: THINGS.join(", "),
+      minReal: Math.round(v.minRealShare * 100),
+      minAnimated: Math.round(v.minAnimatedShare * 100),
+      maxStill: Math.round(v.maxStillShare * 100),
+      maxCutouts: v.maxCutouts,
+      maxZooms: MAX_ZOOMS,
       minEvidence: Math.round(v.minEvidenceShare * 100),
       maxSame: v.maxSameTypeSeconds,
       series: dossier.dataSeries.length
         ? dossier.dataSeries.map((s) => `${s.id} | ${s.title} (${s.unit}) | ${s.points.map((p) => `${p.x}: ${p.y}`).join(", ")}`).join("\n")
         : "(none)",
-      timeline: dossier.timeline.map((t, i) => `${i}: ${t.date} ${t.event}`).join("\n") || "(none)",
-      claims: dossier.claims.map((c) => `${c.id} | ${c.kind} | ${c.value ?? ""}${c.unit ? " " + c.unit : ""} | ${c.text}`).join("\n"),
+      timeline: dossier.timeline.map((t, i) => (dateKey(t.date) === null ? "" : `${i}: ${t.date} ${t.event}`)).filter(Boolean).join("\n") || "(none)",
+      claims: dossier.claims.map((c) => `${c.id} | ${c.kind} | ${c.value ?? ""}${c.unit ? " " + c.unit : ""} | ${c.text}${pages.has(c.source) ? " [original page available]" : ""}`).join("\n"),
       notes: notes.length ? `Editor's notes:\n${notes.map((n) => `- ${n}`).join("\n")}` : "",
     });
     const cards = chapterCards(outline.chapters, script.paragraphs);
@@ -67,10 +87,11 @@ export const visualPlanStage: Stage = {
         type: "text" as const,
         text:
           `Computed insight: ${outline.computedInsight.question} = ${outline.computedInsight.result} ${outline.computedInsight.resultUnit} ` +
-          `(inputs: ${outline.computedInsight.inputs.map((i) => `${i.name} from ${i.claim ?? i.series}`).join(", ")}). Chart idea: ${outline.computedInsight.chartIdea}`,
+          `(inputs: ${outline.computedInsight.inputs.map((i) => `${i.name} from ${i.claim ?? i.series}`).join(", ")}). Chart idea: ${outline.computedInsight.chartIdea}. What it does not show: ${outline.computedInsight.limits || "(not stated)"}`,
       },
       { type: "text" as const, text: `Script:\n${script.paragraphs.map((p) => `[${p.id}] (claims ${p.claims.join(", ") || "none"}) ${p.text}`).join("\n\n")}` },
       ...(cards.length ? [{ type: "text" as const, text: `A chapter card is added automatically just before: ${cards.map((c) => `[${c.paragraph}] "${c.title}"`).join(", ")}. Start a new shot at the first words of each of those paragraphs.` }] : []),
+      ...(found ? [{ type: "text" as const, text: `What the archives hold (search: titles found). Build the film around these: copy the search exactly into photoQuery, and use each search at most twice. A search that isn't listed may find nothing.\n${found}` }] : []),
       { type: "text" as const, text: "Write the shot list." },
     ];
 
@@ -110,11 +131,13 @@ export const visualPlanStage: Stage = {
     return {
       status: "done",
       message:
-        `${plan.shots.length} shots, about ${(result.mix.evidenceShare * 100).toFixed(0)}% evidence visuals` +
+        `${plan.shots.length} shots, about ${(result.mix.evidenceShare * 100).toFixed(0)}% evidence visuals, ${(result.mix.realShare * 100).toFixed(0)}% real pictures` +
         (result.mix.problems.length ? `; ${result.mix.problems.length} mix rule(s) still broken (shown at checkpoint C)` : ""),
     };
   },
-};
+});
+
+export const visualPlanStage = makeVisualPlanStage();
 
 /** Validates draft shots; invalid ones are dropped and reported. */
 export function buildPlan(
@@ -140,6 +163,9 @@ export function buildPlan(
     const start = findAnchor(words, d.paragraph, d.anchor);
     if (start < 0) return bad(`anchor "${d.anchor}" is not in paragraph ${d.paragraph}`);
     if (usedStarts.has(start)) return bad(`another shot already starts at "${d.anchor}"`);
+    if (d.type === "scene" && d.scene) d = { ...d, claims: d.scene.parts.map((p) => p.claim) };
+    if (d.type === "table" && d.table) d = { ...d, claims: d.table.rows.flatMap((r) => r.claims) };
+    if (d.type === "pricetag") d = { ...d, claims: d.tags.map((t) => t.claim) };
     const unknownClaims = d.claims.filter((c) => !claims.has(c));
     if (unknownClaims.length) return bad(`unknown claims ${unknownClaims.join(", ")}`);
     const unknownSeries = d.series.filter((s) => !series.has(s));
@@ -150,6 +176,15 @@ export function buildPlan(
       case "chart":
       case "scene3d":
         if (d.series.length === 0 && valued.length < 2) return bad("needs a data series or at least two number claims");
+        {
+          const cs = d.claims.map((c) => claims.get(c)!);
+          const ss = dossier.dataSeries.filter((s) => d.series.includes(s.id));
+          const why = chartProblem(cs, ss);
+          if (why) return bad(why);
+          // Stacks can't show a loss, several lines or a long history. The flat chart can.
+          const values = ss.length ? ss.flatMap((s) => s.points.map((p) => p.y)) : cs.map((c) => c.value ?? 0);
+          if (d.type === "scene3d" && (ss.length > 1 || values.length > 6 || values.some((v) => v < 0))) d = { ...d, type: "chart" };
+        }
         if (d.type === "scene3d" && ++n3d > MAX_3D) return bad(`more than ${MAX_3D} 3D scenes`);
         if (d.series.length === 0 && d.labels.length !== d.claims.length) return bad("needs one label per claim");
         break;
@@ -165,6 +200,8 @@ export function buildPlan(
       case "timeline": {
         const okItems = d.timelineItems.filter((x) => x >= 0 && x < dossier.timeline.length);
         if (okItems.length < 2) return bad("needs at least two valid timeline items");
+        const undated = okItems.filter((x) => dateKey(dossier.timeline[x]!.date) === null);
+        if (undated.length) return bad(`timeline items without a year can't be placed on a line: ${undated.join(", ")}`);
         break;
       }
       case "photo":
@@ -184,16 +221,20 @@ export function buildPlan(
         const wrong = d.nodes.filter((x) => x.claim && (claims.get(x.claim)?.value ?? null) === null);
         if (wrong.length) return bad(`node claims without a number: ${wrong.map((x) => x.claim).join(", ")}`);
         if (d.nodes.some((x) => x.label.split(/\s+/).length > 5)) return bad("node labels must be at most 4 words");
+        const sum = flowProblem(d, dossier);
+        if (sum) return bad(sum);
         break;
       }
       case "statement": {
         const said = (d.text ?? "").split(/\s+/).filter(Boolean);
         if (said.length < 3 || said.length > 15) return bad("text must be 3 to 14 words");
-        const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}%$ ]/gu, "").replace(/\s+/g, " ").trim();
+        // Whole words, one by one: "$1.50" is not "$150", and "$1" is not the start of it.
+        const plain = (s: string) => s.toLowerCase().split(/\s+/).map((w) => w.replace(/[−–]/g, "-").replace(/(?<!\d)[.,]|[.,](?!\d)/g, "").replace(/[^\p{L}\p{N}%$€£.,-]/gu, "").replace(/^-+(?!\d|\$)|-+$/g, "")).filter(Boolean);
         const para = script.paragraphs.find((p) => p.id === d.paragraph)!.text;
         const from = words.find((w) => w.paragraph === d.paragraph)!.index;
-        const rest = tokenize(para).slice(Math.max(0, start - from), start - from + said.length + 3).map((t) => t.text).join(" ");
-        if (!plain(rest).includes(plain(d.text!))) return bad(`text "${d.text}" is not what is said, word for word, starting at the anchor`);
+        const rest = tokenize(para).slice(Math.max(0, start - from), start - from + said.length + 6).map((t) => t.text).join(" ");
+        const [heard, shownWords] = [plain(rest), plain(d.text!)];
+        if (![0, 1, 2, 3].some((k) => shownWords.every((w, i) => heard[k + i] === w))) return bad(`text "${d.text}" is not what is said, word for word, starting at the anchor`);
         break;
       }
       case "insight":
@@ -203,21 +244,65 @@ export function buildPlan(
       case "share": {
         const c = d.claims.length ? claims.get(d.claims[0]!)! : null;
         if (d.claims.length > 1) return bad("needs one claim, or none for the computed insight");
-        const pct = c ? shareOf(c.value, c.unit) : shareOf(outline.computedInsight.result, outline.computedInsight.resultUnit);
+        const pct = c ? shareOf(c.value, c.unit) : shareOf(outline.computedInsight.result / 100, outline.computedInsight.resultUnit);
         if (pct === null) return bad("needs a value between 0 and 100 percent");
         if (!d.caption?.trim()) return bad("needs a caption saying what the share is of");
         break;
       }
+      case "change": {
+        const c = d.change;
+        if (!c || d.claims.length !== 1) return bad("needs change (from, to, when) and exactly one claim");
+        if (!findNumbers(c.from).length || !findNumbers(c.to).length) return bad("change.from and change.to must be numbers");
+        if (!/\d{4}/.test(c.when)) return bad("change.when needs its year");
+        if (c.since && Number(/\d{4}/.exec(c.since)?.[0]) >= Number(/\d{4}/.exec(c.when)![0])) return bad("change.since must be a year before change.when");
+        break;
+      }
+      case "scene": {
+        const sc = d.scene;
+        if (!sc) return bad("needs scene (kind, parts, rest)");
+        const why = sceneProblem(sc, dossier);
+        if (why) return bad(why);
+        if (shots.filter((s) => s.type === "scene" && s.scene?.kind === sc.kind).length >= (sc.kind === "stacks" ? 2 : 1)) return bad(`the ${sc.kind} scene is already used: show this another way`);
+        break;
+      }
+      case "table": {
+        const why = d.table ? tableProblem(d.table, dossier) : "needs table (kind, columns, rows)";
+        if (why) return bad(why);
+        break;
+      }
+      case "pricetag": {
+        const why = !d.photoQuery?.trim() ? "needs a photoQuery naming the product" : tagsProblem(d.tags, dossier);
+        if (why) return bad(why);
+        break;
+      }
+      case "zoom": {
+        const why = d.site ? siteProblem(d.site) : "needs site (name, town, region, country, label)";
+        if (why) return bad(why);
+        if (shots.filter((s) => s.type === "zoom").length >= MAX_ZOOMS) return bad(`more than ${MAX_ZOOMS} zooms: use a map`);
+        break;
+      }
+      case "doodle": {
+        const why = d.doodle ? doodleProblem(d.doodle) : "needs doodle (figures, caption)";
+        if (why) return bad(why);
+        if (shots.some((s) => s.type === "doodle")) return bad("the film already has its one drawn joke");
+        break;
+      }
+      case "cutout": {
+        if (!d.things.length || d.things.length > 3) return bad("needs 1 to 3 things");
+        const none = d.things.filter((x) => x.claim && (claims.get(x.claim)?.value ?? null) === null);
+        if (none.length) return bad(`claims without a number: ${none.map((x) => x.claim).join(", ")}`);
+        if (d.things.some((x) => (x.label ?? "").split(/\s+/).length > 5)) return bad("thing labels must be at most 4 words");
+        break;
+      }
     }
-    const cited = [...d.claims, ...d.nodes.map((x) => x.claim).filter((c): c is string => c !== null)].map((c) => claims.get(c)!).filter(Boolean);
-    const r = outline.computedInsight.result;
-    const extra = [r, Math.round(r), ...(d.type === "share" ? [100] : [])];
+    const cited = [...d.claims, ...[...d.nodes, ...d.things].map((x) => x.claim).filter((c): c is string => c !== null)].map((c) => claims.get(c)!).filter(Boolean);
+    const own = insightClaims(outline.computedInsight);
     if (d.note && d.note.trim().split(/\s+/).length > 9) return bad(`note "${d.note}" is longer than 9 words`);
     if (d.caption && d.caption.trim().split(/\s+/).length > 14) return bad(`caption "${d.caption}" is longer than 14 words`);
     // A photo's caption may carry the picture's own date; it is checked against the photo later.
-    const shown = [d.heading, d.note, d.type === "photo" || d.type === "footage" ? null : d.caption, ...d.labels, ...d.places.map((p) => p.label), ...d.nodes.map((x) => x.label), ...d.links.map((l) => l.label)];
+    const shown = [d.heading, d.note, d.type === "photo" || d.type === "footage" ? null : d.caption, ...d.labels, ...d.places.map((p) => p.label), ...d.nodes.map((x) => x.label), ...d.links.map((l) => l.label), ...d.things.map((x) => x.label), ...(d.scene ? [...d.scene.parts.map((p) => p.label), d.scene.rest, d.scene.of] : []), ...(d.change ? [d.change.from, d.change.to, d.change.when, d.change.since] : []), ...(d.table ? [...d.table.columns, ...d.table.rows.map((r) => r.name)] : []), ...d.tags.map((t) => t.label), d.site?.label, ...(d.doodle ? [d.doodle.caption, ...d.doodle.figures.flatMap((x) => [x.label, x.says])] : [])];
     for (const text of shown.map((t) => t ?? "")) {
-      const missing = untracedNumbers(text, cited, extra);
+      const missing = untracedNumbers(text, [...cited, ...own], d.type === "share" ? [100] : []);
       if (missing.length) return bad(`on-screen text "${text}" has numbers not in its claims: ${missing.join(", ")}`);
     }
     usedStarts.add(start);
@@ -235,14 +320,83 @@ export function buildPlan(
   const pacing = timed
     .filter((t) => (t.endMs - t.startMs) / 1000 > maxShot)
     .map((t) => `the ${t.shot.type} shot at "${t.shot.anchor}" (${t.shot.paragraph}) runs about ${((t.endMs - t.startMs) / 1000).toFixed(0)}s: add another shot at a later anchor so no shot lasts more than ${maxShot}s`);
-  const opening = timed.filter((t) => t.startMs < 30_000).length;
-  if (est.totalMs > 60_000 && opening < 6) pacing.push(`only ${opening} shots in the first 30 seconds: use at least 6, because that is where viewers decide to stay`);
+  const { seconds, average } = ctx.config.visuals.opening;
+  const opening = timed.filter((t) => t.startMs < seconds * 1000).length;
+  const wanted = Math.round(seconds / average);
+  if (est.totalMs > 60_000 && opening < wanted) pacing.push(`only ${opening} shots in the first ${seconds} seconds, where viewers decide to stay: plan at least ${wanted}, by cutting photographs and film on the phrases that name something`);
+  // A joke needs a story around it: the opening makes a promise, and the last picture is the one people keep.
+  const joke = timed.find((t) => t.shot.type === "doodle");
+  if (joke && joke.startMs < seconds * 1000) pacing.push(`the drawn joke comes in the first ${seconds} seconds: move it later, or leave it out`);
+  if (joke && joke === timed.at(-1)) pacing.push("the film ends on the drawn joke: end on the opening place or thing instead");
+  // Setting the narration in type is the easy way out: past a point the film is a slideshow of its own script.
+  const typed = timed.filter((t) => t.shot.type === "statement");
+  const allowed = Math.max(2, Math.round(est.totalMs / 45_000));
+  if (typed.length > allowed) pacing.push(`${typed.length} statement shots: keep at most ${allowed}, for the lines that turn the story, and show the others with an object, a picture or evidence`);
   return { shots, errors, mix, pacing };
 }
 
-/** A percentage as 0..1, or null when the value isn't a share of something. */
+/** Amounts whose arrows meet at another amount are read as a sum. Why these don't make one, or null. */
+export function flowProblem(d: Pick<Shot, "nodes" | "links">, dossier: Dossier): string | null {
+  const amount = (i: number) => {
+    const c = dossier.claims.find((x) => x.id === d.nodes[i]?.claim);
+    return c && c.value !== null && ["money", "count"].includes(parseUnit(c.unit).kind) ? { value: toBase(c.value, c.unit), unit: c.unit, shown: formatValue(c.value, c.unit) } : null;
+  };
+  for (const [i, node] of d.nodes.entries()) {
+    const total = amount(i);
+    const into = d.links.filter((l) => l.to === i).map((l) => ({ less: /^(less|minus)\b/i.test(l.label?.trim() ?? ""), a: amount(l.from) }));
+    const known = into.filter((x) => x.a && total && comparable(x.a.unit, total.unit));
+    if (!total || into.length < 2 || known.length < 2) continue;
+    const sum = known.reduce((n, x) => n + (x.less ? -1 : 1) * x.a!.value, 0);
+    if (known.length === into.length ? Math.abs(sum - total.value) <= Math.abs(total.value) * 0.02 : sum <= total.value * 1.02) continue;
+    return `the amounts flowing into "${node.label}" (${known.map((x) => `${x.less ? "less " : ""}${x.a!.shown}`).join(", ")}) don't make its ${total.shown}: add a card for what is missing, with "less" as the arrow's label if it is taken away, or show the amounts without numbers`;
+  }
+  return null;
+}
+
+/** Why a 3D scene can't be drawn honestly from its claims, or null. */
+export function sceneProblem(sc: NonNullable<Shot["scene"]>, dossier: Dossier): string | null {
+  const cs = sc.parts.map((p) => dossier.claims.find((c) => c.id === p.claim));
+  if (cs.some((c) => !c || c.value === null)) return "every part needs a number claim";
+  const claims = cs as Dossier["claims"];
+  if (sc.parts.some((p) => !p.label.trim() || p.label.split(/\s+/).length > 7) || (sc.rest ?? "").split(/\s+/).length > 7) return "labels must be 1 to 6 words";
+  const count = (lo: number, hi: number) => (sc.parts.length < lo || sc.parts.length > hi ? `${sc.kind} needs ${lo === hi ? lo : `${lo} to ${hi}`} part(s)` : null);
+  switch (sc.kind) {
+    case "split": {
+      if (count(1, 3)) return count(1, 3);
+      if (!sc.rest?.trim()) return "split needs rest: what is left of the dollar";
+      if (!sc.of?.trim() || sc.of.trim().split(/\s+/).length > 5) return "split needs of: what the percentages are a share of, in 1 to 5 words";
+      if (sc.parts.some((p) => !p.reads)) return 'every part of a split needs reads: "takes" or "leaves"';
+      const s = splitParts(sc.parts.map((p, i) => ({ reads: p.reads!, share: shareOf(claims[i]!.value, claims[i]!.unit) })));
+      return s ? null : "these percentages can't be taken out of one dollar, one after another";
+    }
+    case "subtract":
+      if (count(2, 2)) return count(2, 2);
+      if (!sc.rest?.trim()) return "subtract needs rest: what is left";
+      return chartProblem(claims, []) ?? (toBase(claims[0]!.value!, claims[0]!.unit) > toBase(claims[1]!.value!, claims[1]!.unit) && claims[1]!.value! > 0 ? null : "the first amount must be the larger one");
+    case "stacks":
+      return count(2, 4) ?? chartProblem(claims, []) ?? (claims.every((c) => c.value! > 0) ? null : "stacks can't show a loss");
+    case "crowd":
+      return count(1, 1) ?? (shareOf(claims[0]!.value, claims[0]!.unit) === null ? "crowd needs a percentage of people" : null);
+    default:
+      return count(0, 1);
+  }
+}
+
+/** What each step takes out of a dollar, in percent, and what is left: null if it doesn't work out. */
+export function splitParts(parts: { reads: "takes" | "leaves"; share: number | null }[]): { taken: number[]; rest: number } | null {
+  let left = 100;
+  const taken: number[] = [];
+  for (const p of parts) {
+    if (p.share === null) return null;
+    const t = p.reads === "takes" ? p.share * 100 : left - p.share * 100;
+    if (t <= 0 || t >= left) return null;
+    taken.push(t);
+    left -= t;
+  }
+  return { taken, rest: left };
+}
+
+/** A percentage (stored as a fraction) as 0..1, or null when the value isn't a share of something. */
 export function shareOf(value: number | null, unit: string | null): number | null {
-  if (value === null || !/percent|share|fraction|ratio|%|rate/i.test(unit ?? "")) return null;
-  const v = Math.abs(value) <= 1.5 ? value : value / 100;
-  return v >= 0 && v <= 1 ? v : null;
+  return value !== null && parseUnit(unit).kind === "percent" && value >= 0 && value <= 1 ? value : null;
 }

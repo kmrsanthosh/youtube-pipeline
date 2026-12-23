@@ -3,7 +3,7 @@
 // so a pencil is heard exactly while its line is drawn.
 import { seedOf } from "../render/seed";
 import { displayDate } from "../render/shots/dates";
-import { COUNT, CUT, GROW, SWEEP, cuesOf, elementCount, lead, noteFrame, statementLines } from "../render/timing";
+import { CUT, GROW, LAND, SWEEP, cuesOf, elementCount, lead, noteFrame } from "../render/timing";
 import type { Enter, RenderShot, ShotData } from "../render/types";
 import type { SfxEvent } from "./audio/mix";
 import { findNumbers } from "./checks/numbers";
@@ -105,6 +105,10 @@ export function planCues(d: ShotData, words: SpokenWord[], duration: number): nu
     case "scene3d":
       at = d.bars.map((b) => first(() => numberAt(b.display, words, used), () => labelAt(b.label, words, used)));
       break;
+    case "scene":
+      at = [...d.items, ...(d.rest ? [d.rest] : [])].map((x) => first(() => numberAt(x.display, words, used), () => labelAt(x.label, words, used)));
+      if (!at.length) return [8];
+      break;
     case "number":
     case "share":
       at = [numberAt(d.display, words, used)];
@@ -121,6 +125,39 @@ export function planCues(d: ShotData, words: SpokenWord[], duration: number): nu
     case "flow":
       at = d.nodes.map((x) => first(() => (x.display ? numberAt(x.display, words, used) : -1), () => labelAt(x.label, words, used)));
       break;
+    case "table":
+      at = d.rows.map((r) => first(() => labelAt(r.name, words, used), ...r.cells.slice().reverse().map((c) => () => numberAt(c.display, words, used))));
+      break;
+    case "pricetag":
+      at = d.tags.map((t) => first(() => numberAt(t.display, words, used), () => labelAt(t.label, words, used)));
+      break;
+    case "zoom": {
+      // Arrive at the town, then at the site, as each is named, but never in a rush: a fall from space in under
+      // four seconds is a jolt. Leave time to look at both.
+      const [town, site] = [labelAt(d.places[1]!, words, used), labelAt(d.places[2]!, words, used)];
+      const there = clamp(site > town && site >= 0 ? words[site]!.frame : duration * 0.62, Math.min(120, duration * 0.52), duration - Math.min(66, duration * 0.35));
+      return [4, clamp(town >= 0 ? words[town]!.frame : there * 0.5, Math.min(54, there * 0.42), there - Math.min(40, there * 0.4)), there];
+    }
+    case "doodle": {
+      const drawn = d.figures.map((_, i) => 4 + i * 14);
+      return [...drawn, clamp(duration * 0.45, drawn.at(-1)! + 20, Math.max(drawn.at(-1)! + 20, duration - 50))];
+    }
+    case "cutout":
+      at = d.items.map((x) => first(() => (x.display ? numberAt(x.display, words, used) : -1), () => (x.label ? labelAt(x.label, words, used) : -1)));
+      break;
+    case "change": {
+      const [a, b] = [first(() => numberAt(d.from, words, used)), first(() => numberAt(d.to, words, used))];
+      const was = a >= 0 ? words[a]!.frame - 4 : 6;
+      const now = clamp(Math.max(b >= 0 ? words[b]!.frame - 2 : was + 24, was + 14), 18, duration - 40);
+      const out = [clamp(was, 2, now - 12), now];
+      if (d.since !== null) {
+        const s = numberAt(String(d.since), words, used);
+        const back = clamp(Math.max(s >= 0 ? words[s]!.frame - 10 : 0, now + 22), now + 12, Math.max(now + 12, duration - 60));
+        const count = words.findIndex((w) => w.frame >= back && /^(years?|decades?)\b/i.test(w.text));
+        out.push(back, clamp(count >= 0 ? words[count]!.frame - 14 : back + 26, back + 26, Math.max(back + 26, duration - 40)));
+      }
+      return out;
+    }
     case "document": {
       const num = findNumbers(d.quote)[0];
       at = [first(() => (num ? numberAt(num.raw, words, used) : -1), () => labelAt(d.quote, words, used))];
@@ -131,10 +168,12 @@ export function planCues(d: ShotData, words: SpokenWord[], duration: number): nu
     case "statement": {
       const f = follow(d.text, words).map((i) => (i >= 0 ? words[i]!.frame : -1));
       const known = f.filter((x) => x >= 0).length;
+      // Once the quote has been read, the pen goes under the words that matter.
+      const underlined = (c: number[]) => (d.type === "quote" && d.emphasis ? [...c, clamp(c.at(-1)! + 24, 0, duration - 14)] : c);
       // A quote the narrator only refers to is read by the viewer, at reading speed.
-      if (known < n * 0.5) return Array.from({ length: n }, (_, i) => Math.round(6 + Math.min(4.5, (duration * 0.45) / n) * i));
-      for (let i = 0; i < n; i++) if (f[i]! < 0) f[i] = i ? f[i - 1]! + 5 : Math.max(0, (f.find((x) => x >= 0) ?? 8) - 5);
-      return f.map((x, i) => Math.max(0, Math.min(duration - 12, Math.max(x, i ? f[i - 1]! : 0))));
+      if (known < f.length * 0.5) return underlined(Array.from({ length: f.length }, (_, i) => Math.round(6 + Math.min(4.5, (duration * 0.45) / f.length) * i)));
+      for (let i = 0; i < f.length; i++) if (f[i]! < 0) f[i] = i ? f[i - 1]! + 5 : Math.max(0, (f.find((x) => x >= 0) ?? 8) - 5);
+      return underlined(f.map((x, i) => Math.max(0, Math.min(duration - 12, Math.max(x, i ? f[i - 1]! : 0)))));
     }
     default:
       return [8];
@@ -144,43 +183,42 @@ export function planCues(d: ShotData, words: SpokenWord[], duration: number): nu
   const latest = Math.max(12, duration - 42);
   const out = at.map((i, k) => (i >= 0 ? words[i]!.frame - lift : d.type === "insight" && k === n - 1 ? Infinity : 6 + k * 8));
   if (d.type === "insight") {
-    const inputs = Math.max(...out.slice(0, -1).map((x) => Math.min(x, latest - 50)));
-    out[n - 1] = Math.max(inputs + 34, Math.min(out[n - 1]!, inputs + 140));
+    // The answer comes last, whatever order it is spoken in and however short the shot is.
+    const inputs = Math.max(...out.slice(0, -1));
+    const answer = clamp(Math.min(Math.max(out[n - 1]!, inputs + 34), inputs + 140), 4, latest);
+    return [...out.slice(0, -1).map((x) => clamp(x, 4, Math.max(4, answer - 30))), answer];
+  }
+  // Coins need time to travel before the next pile moves.
+  if (d.type === "scene" && ["split", "subtract"].includes(d.kind)) {
+    const gap = Math.min(d.kind === "split" ? 24 : 34, Math.floor((latest - 6) / n));
+    for (let i = 0; i < n; i++) out[i] = clamp(Math.max(out[i]!, i ? out[i - 1]! + gap : 6), 4, latest - (n - 1 - i) * gap);
+    return out;
   }
   // A walk along a line goes in order.
   if (d.type === "timeline" || (d.type === "map" && d.route)) for (let i = 1; i < n; i++) out[i] = Math.max(out[i]!, out[i - 1]! + 10);
-  if (d.type === "number" || d.type === "share") return [clamp(out[0]!, Math.min(COUNT, duration * 0.4), latest)];
+  if (d.type === "number" || d.type === "share") return [clamp(out[0]!, Math.min(d.type === "share" ? 26 : LAND, duration * 0.4), latest)];
+  // Never an empty sheet of paper: if nothing is named for a while, the first thing is already there.
+  const soonest = out.indexOf(Math.min(...out));
+  if (out[soonest]! > 45) out[soonest] = 12;
   const over = Math.max(...out) - latest;
   return out.map((x) => Math.round(clamp(over > 0 && x > latest - 20 ? x - over : x, 4, latest)));
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.round(Math.max(lo, Math.min(Math.max(lo, hi), v)));
 
-/** How each shot arrives: mostly plain cuts, with moves where the story turns. */
-export function planEnter(shots: Pick<RenderShot, "id" | "data" | "durationInFrames">[], seed: string): Enter[] {
-  let dir = 1;
-  let sinceMove = 0;
+/**
+ * How each shot arrives: one picture melts into the next while both keep moving. Quick in the fast
+ * opening, slower at a chapter. No whips, zooms or sliding paper: a move the viewer notices is a move
+ * away from the story.
+ */
+export function planEnter(shots: Pick<RenderShot, "id" | "data" | "durationInFrames">[], _seed = ""): Enter[] {
   return shots.map((s, i) => {
     const prev = shots[i - 1];
     if (!prev) return CUT;
-    const type = s.data.type;
-    const r = (seedOf(`${seed}${s.id}enter`) % 1000) / 1000;
-    const short = s.durationInFrames < 60 || prev.durationInFrames < 50;
-    const pan = (d: [number, number]): Enter => ({ kind: "pan", dir: d, frames: 18 });
-    let e: Enter = CUT;
-    if (type === "chapter" || prev.data.type === "chapter") e = pan([1, 0]);
-    else if (short || type === "statement") e = CUT; // its strips slide in by themselves
-    else if (type === "document" && r < 0.5) e = { kind: "push", dir: [0, 0], frames: 14 };
-    else if (type === "scene3d" && r < 0.6) e = { kind: "push", dir: [0, 0], frames: 14 };
-    else if (sinceMove >= 2 || r < 0.42) {
-      if (r < 0.22) e = { kind: "slide", dir: r < 0.11 ? [0, 1] : [dir, 0], frames: 16 };
-      else {
-        e = pan(r > 0.7 ? [0, 1] : [dir, 0]);
-        if (r > 0.55) dir = -dir;
-      }
-    }
-    sinceMove = e.kind === "cut" ? sinceMove + 1 : 0;
-    return e;
+    const want = s.data.type === "chapter" || prev.data.type === "chapter" ? 22 : ["photo", "footage"].includes(s.data.type) && ["photo", "footage"].includes(prev.data.type) ? 10 : 15;
+    // Never more than a quarter of the shorter shot, or it would be all transition.
+    const frames = Math.min(want, Math.floor(Math.min(s.durationInFrames, prev.durationInFrames) / 4));
+    return frames < 4 ? CUT : { kind: "fade", dir: [0, 0], frames };
   });
 }
 
@@ -204,76 +242,35 @@ export function chapterCards(chapters: { title: string; beatIndex: number }[], p
   return out;
 }
 
-/** Everything heard besides the voice and the music. */
+/** Stretches told by lamplight, in frames: the later middle chapters, never the first or the last. */
+export function eveningSpans(chapterStarts: number[], end: number): [number, number][] {
+  const n = chapterStarts.length;
+  return chapterStarts.flatMap((from, i): [number, number][] => (n >= 3 && i > 0 && i < n - 1 && i / (n - 1) >= 0.45 ? [[from, chapterStarts[i + 1] ?? end]] : []));
+}
+
+/** Shots where nothing new has happened for a while, counted from their last change. */
+export function heldTooLong(shots: RenderShot[], fps: number, limit = 4): { id: string; atMs: number; seconds: number }[] {
+  return shots.flatMap((s) => {
+    const d = s.data;
+    if (["photo", "footage", "chapter", "map", "scene", "zoom", "doodle"].includes(d.type)) return []; // pictures are looked at, not read
+    const cues = cuesOf(s);
+    const busy = d.type === "chart" && d.kind === "line" ? 110 : d.type === "insight" || d.type === "change" ? 50 : d.type === "cutout" ? 34 : GROW;
+    // Nothing on it yet: an empty chart waiting for its first bar is dead air too.
+    if (["chart", "scene3d", "insight", "flow", "timeline"].includes(d.type) && Math.min(...cues) / fps > limit) return [{ id: s.id, atMs: (s.startFrame / fps) * 1000, seconds: Math.min(...cues) / fps }];
+    const done = Math.max(Math.max(...cues) + busy, s.note ? noteFrame(cues, s.durationInFrames) + 26 : 0);
+    const reading = d.type === "document" ? d.quote.split(/\s+/).length / 3 : 0;
+    const seconds = (s.durationInFrames - done) / fps;
+    return seconds > Math.max(limit, reading) ? [{ id: s.id, atMs: ((s.startFrame + done) / fps) * 1000, seconds }] : [];
+  });
+}
+
+/** Everything heard besides the voice and the music: a page for a new chapter, a pen on a real document. */
 export function planSfx(shots: RenderShot[], fps: number): SfxEvent[] {
   const out: SfxEvent[] = [];
   for (const s of shots) {
-    const enter = s.enter ?? CUT;
-    const cues = cuesOf(s);
-    const d = s.data;
-    const add = (frame: number, kind: SfxEvent["kind"], o: Partial<SfxEvent> = {}) => out.push({ atMs: Math.max(0, ((s.startFrame + frame) / fps) * 1000), kind, ...o });
-    const pre = lead(enter);
-    if (d.type === "chapter") {
-      add(-pre - 14, "riser", { seconds: 0.8 });
-      add(-pre, "whoosh", { pan: 0.2 });
-      add(1, "page");
-      add(12, "marker", { seconds: 0.5 });
-      continue;
-    }
-    if (enter.kind === "pan") add(-pre - 1, "whoosh", { pan: enter.dir[0] * 0.35 });
-    else if (enter.kind === "slide") add(-pre, "page", { pan: enter.dir[0] * 0.3, gainDb: -4 });
-    else if (enter.kind === "push") add(-pre, "whoosh", { gainDb: -5 });
-    else if (s.startFrame > 0 && !["photo", "footage", "statement", "scene3d", "map"].includes(d.type)) add(0, "paper", { gainDb: -2 });
-    if (s.sourceTag && s.sourceNew !== false) add(14, "stamp", { pan: -0.4 });
-    if (s.note && !["photo", "statement", "insight", "footage"].includes(d.type)) add(noteFrame(cues, s.durationInFrames), "pencil", { seconds: Math.min(1.1, s.note.length * 0.035), pan: 0.25 });
-    switch (d.type) {
-      case "number":
-        add(Math.max(0, cues[0]! - COUNT), "ticks", { seconds: COUNT / fps });
-        add(cues[0]!, "thump");
-        break;
-      case "share":
-        add(Math.max(0, cues[0]! - 22), "ticks", { seconds: 1.2 });
-        add(cues[0]! + 14, "thump", { gainDb: -4 });
-        break;
-      case "chart":
-        if (d.kind === "line") add(cues[0]!, "pencil", { seconds: Math.max(40, Math.min(110, (s.durationInFrames - cues[0]!) * 0.6)) / fps });
-        else {
-          cues.forEach((c, i) => add(c, "pencil", { seconds: GROW / fps, pan: -0.3 + (0.6 * i) / Math.max(1, cues.length - 1) }));
-          if (d.bars.some((b) => b.highlight)) add(Math.max(...cues) + GROW - 4, "marker", { seconds: 0.45 });
-        }
-        break;
-      case "scene3d":
-        d.bars.forEach((b, i) => add(cues[i]! + (b.highlight ? 6 : 2), b.highlight ? "thump" : "tap", { gainDb: b.highlight ? -5 : 0 }));
-        break;
-      case "document":
-        add(cues[0]!, "marker", { seconds: SWEEP / fps + 0.2, gainDb: 2 });
-        break;
-      case "timeline":
-      case "map":
-        cues.forEach((c, i) => add(c + 5, "tap", { pan: -0.3 + (0.6 * i) / Math.max(1, cues.length - 1) }));
-        break;
-      case "flow":
-        cues.forEach((c, i) => add(c - 5, "paper", { pan: -0.3 + (0.6 * i) / Math.max(1, cues.length - 1), gainDb: -1 }));
-        for (const l of d.links) add(Math.max(cues[l.from] ?? 8, cues[l.to] ?? 8) + 7, "pencil", { seconds: 0.5 });
-        break;
-      case "insight":
-        cues.slice(0, -1).forEach((c) => add(c - 2, "pencil", { seconds: 0.4 }));
-        add(cues.at(-1)!, "thump", { gainDb: 2 });
-        add(cues.at(-1)! + 8, "marker", { seconds: 0.6 });
-        break;
-      case "statement": {
-        let k = 0;
-        statementLines(d.text).forEach((row, r) => {
-          add(cues[k]! - 7, "paper", { pan: r % 2 ? 0.3 : -0.3 });
-          k += row.length;
-        });
-        break;
-      }
-      default:
-        break;
-    }
+    const at = (frame: number) => Math.max(0, ((s.startFrame + frame) / fps) * 1000);
+    if (s.data.type === "chapter") out.push({ atMs: at(-lead(s.enter)), kind: "page", gainDb: -6 });
+    if (s.data.type === "document") out.push({ atMs: at(cuesOf(s)[0]!), kind: "marker", seconds: SWEEP / fps + 0.2, gainDb: -2 });
   }
-  // Two sounds of one kind in the same instant are one sound.
-  out.sort((a, b) => a.atMs - b.atMs);
-  return out.filter((e, i) => !out.slice(Math.max(0, i - 4), i).some((p) => p.kind === e.kind && e.atMs - p.atMs < 90));
+  return out;
 }

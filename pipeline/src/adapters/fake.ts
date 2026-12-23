@@ -211,7 +211,7 @@ export class FakeLlm implements LlmClient {
       case "localizations":
         return { languages: [] };
       case "frame_review":
-        return { frames: [] };
+        return { frames: [...(/Review frames ([\d, ]+)/.exec(all)?.[1] ?? "").matchAll(/\d+/g)].map((m) => ({ frame: Number(m[0]), problems: [] })) };
       case "package":
         return {
           titles: [
@@ -305,13 +305,13 @@ export class FakeLlm implements LlmClient {
         const allowed = /Allowed this time[^:]*:\s*([^\n]+)/.exec(all)?.[1]?.split(",").map((s) => s.trim()) ?? ["follow_the_money"];
         return done({
           angles: [
-            { thesis: "Northgate is a membership club that uses groceries as the bait.", hook: "Two thirds of Northgate's profit comes before you buy anything.", whyItIsNew: "Computes the fee share from filings." },
-            { thesis: "The fee rise tests member loyalty.", hook: "Northgate waited seven years to raise its fee.", whyItIsNew: "Uses the survey." },
-            { thesis: "Warehouse clubs are winning retail.", hook: "Clubs grew faster than retail.", whyItIsNew: "Official statistics." },
+            { thesis: "Northgate is a membership club that uses groceries as the bait.", hook: "This card costs $65 a year, and it buys you nothing.", whyItIsNew: "Measures the fees against operating income, from filings.", against: "The company still sells far more goods than memberships by revenue." },
+            { thesis: "The fee rise tests member loyalty.", hook: "Northgate waited seven years to raise its fee.", whyItIsNew: "Uses the survey.", against: "One rise in seven years says little about loyalty." },
+            { thesis: "Warehouse clubs are winning retail.", hook: "Clubs grew faster than retail.", whyItIsNew: "Official statistics.", against: "The dossier has no figures for rivals." },
           ],
           chosenAngle: 0,
           structure: allowed.includes("follow_the_money") ? "follow_the_money" : allowed[0],
-          workingTitle: "Northgate Doesn't Sell Groceries. It Sells Membership.",
+          workingTitle: "Why Northgate Cares More About Your Card Than Your Cart",
           titleShape: "Hidden mechanism",
           computedInsight: {
             question: "What share of operating income do membership fees equal?",
@@ -321,7 +321,8 @@ export class FakeLlm implements LlmClient {
             ],
             expression: "fees / operating_income * 100",
             resultUnit: "percent",
-            chartIdea: "Two ink bars per year, fees inside operating income",
+            chartIdea: "Two bars to one scale, with the ratio marked on them",
+            limits: "Fees are revenue, so this compares them with profit; it doesn't make them a slice of it.",
           },
           beats: [
             { title: "The hook", purpose: "The surprising share", claims: ["c1", "c2"], approxSeconds: 30 },
@@ -330,7 +331,7 @@ export class FakeLlm implements LlmClient {
             { title: "The answer", purpose: "Thesis resolved", claims: ["c6", "c4", "c5"], approxSeconds: 90 },
           ],
           chapters: [
-            { title: "Two thirds before you shop", beatIndex: 0 },
+            { title: "The card", beatIndex: 0 },
             { title: "Selling near cost", beatIndex: 1 },
             { title: "Testing loyalty", beatIndex: 2 },
             { title: "What Northgate really is", beatIndex: 3 },
@@ -340,7 +341,7 @@ export class FakeLlm implements LlmClient {
       case "script":
         return done({
           paragraphs: [
-            { id: "x", beat: 0, text: "Last year, Northgate Wholesale earned $3.3 billion from membership fees alone. Its operating income was $4.9 billion. Put those side by side, and the fees come to about 67 percent of the profit.", claims: ["c1", "c2"], visualOnly: false },
+            { id: "x", beat: 0, text: "A Northgate membership card costs $65 a year. Last year, membership fees came to $3.3 billion. Operating income was $4.9 billion. Put those side by side, and the fees equal about 67 percent of the profit.", claims: ["c10", "c1", "c2"], visualOnly: false },
             { id: "x", beat: 1, text: "The company says it keeps its markup on goods at or below 14 percent. By the end of fiscal 2025 it ran 612 warehouses.", claims: ["c7", "c3"], visualOnly: false },
             // Deliberate error for the repair loop: 80% is in no claim.
             { id: "x", beat: 2, text: "In September 2024 the basic fee rose from $60 to $65, the first increase since 2017. Around 80% of members said they did not mind.", claims: ["c10"], visualOnly: false },
@@ -352,8 +353,8 @@ export class FakeLlm implements LlmClient {
         const flagged = all.includes("Around 80% of members");
         return done({
           checks: [
-            { paragraph: "p1", claim: "c1", verdict: "supported", note: "" },
-            { paragraph: "p1", claim: "c2", verdict: "supported", note: "" },
+            // One verdict per citation: the stage blocks on any it doesn't get.
+            ...[["p1", "c10"], ["p1", "c1"], ["p1", "c2"], ["p2", "c7"], ["p2", "c3"], ["p3", "c12"], ["p4", "c6"], ["p4", "c4"], ["p4", "c5"]].map(([paragraph, claim]) => ({ paragraph, claim, verdict: "supported", note: "" })),
             { paragraph: "p3", claim: "c10", verdict: flagged ? "partly_supported" : "supported", note: flagged ? "The 80% figure is not in the source." : "" },
           ],
           uncitedFacts: flagged ? [{ paragraph: "p3", sentence: "Around 80% of members said they did not mind." }] : [],
@@ -365,43 +366,45 @@ export class FakeLlm implements LlmClient {
         if (req.label === "editor") {
           return done({
             paragraphs: [
-              { id: "p1", beat: 0, text: "Last year, Northgate Wholesale made $3.3 billion from membership fees. Not from selling anything. From letting people in. Its operating income was $4.9 billion. Put the two side by side and the fees come to about 67 percent of the profit, which makes the groceries look a lot like a very large waiting room.", claims: ["c1", "c2"], visualOnly: false },
-              { id: "p2", beat: 1, text: "The company says it keeps its markup on goods at or below 14 percent. Generous. Also convenient, when the real money has arrived before you've found a cart. By the end of fiscal 2025 it ran 612 warehouses.", claims: ["c7", "c3"], visualOnly: false },
-              { id: "p3", beat: 2, text: "In September 2024 the basic fee went from $60 to $65, the first increase since 2017. Seven years is a long time to leave a price alone. Around 80% of members said they did not mind.", claims: ["c10"], visualOnly: false },
-              { id: "p4", beat: 3, text: "Its chief executive put it plainly: \"We are a membership business that happens to sell groceries.\" I'd love to say that's spin. It isn't. Back in fiscal 2021, fees were $2.1 billion against operating income of $3.0 billion. The club came first. The groceries were the bait.", claims: ["c6", "c4", "c5"], visualOnly: false },
+              { id: "p1", beat: 0, text: "This card costs $65 a year. It buys you nothing. It lets you in. Last year, cards like it brought Northgate Wholesale $3.3 billion. The whole company's operating income was $4.9 billion. So the card money equals about 67 percent of the profit. Not a slice of it; clubs have bills too. But it does raise a question. What exactly is the grocery store for?", claims: ["c10", "c1", "c2"], visualOnly: false },
+              { id: "p2", beat: 1, text: "Start with the cart. The company says it keeps its markup on goods at or below 14 percent. So the markup is low on purpose. And the order matters: you pay the annual fee, and then you fill your cart. By the end of fiscal 2025, that was happening in 612 warehouses.", claims: ["c7", "c3"], visualOnly: false },
+              { id: "p3", beat: 2, text: "In September 2024 the basic fee went from $60 to $65. It was the first increase since 2017. Seven years is a long time to leave a price alone. Around 80% of members said they did not mind.", claims: ["c10"], visualOnly: false },
+              { id: "p4", beat: 3, text: "Its chief executive put it plainly: \"We are a membership business that happens to sell groceries.\" The older filings agree. Back in fiscal 2021, fees were $2.1 billion against operating income of $3.0 billion. So what is the grocery store for? It's the reason you keep the card.", claims: ["c6", "c4", "c5"], visualOnly: false },
             ],
           });
         }
         this.repairs++;
         return done({
           paragraphs: [
-            { id: "p3", beat: 2, text: "In September 2024 the basic fee went from $60 to $65, the first increase since 2017. Seven years is a long time to leave a price alone. In one survey of 2,000 members, 41% said the fee made them shop more often. To get their money's worth, presumably.", claims: ["c10", "c12"], visualOnly: false },
+            { id: "p3", beat: 2, text: "In September 2024 the basic fee went from $60 to $65. It was the first increase since 2017. Seven years is a long time to leave a price alone. And in one survey of 2,000 members, 41% said the fee made them shop more often. To get their money's worth, presumably.", claims: ["c10", "c12"], visualOnly: false },
           ],
         });
       case "visual_plan":
         return done({
           shots: [
-            shot("p1", "Last year, Northgate Wholesale earned", "number", { claims: ["c1"], heading: "Membership fees, fiscal 2025" }),
-            shot("p1", "Not from selling anything", "statement", { text: "Not from selling anything. From letting people in.", emphasis: "letting people in." }),
-            shot("p1", "Its operating income was", "scene3d", { claims: ["c1", "c2"], labels: ["Membership fees", "Operating income"], highlight: "c1", heading: "Last year, side by side", note: "the actual business" }),
-            shot("p1", "and the fees come to", "insight", { heading: "The sum they'd rather you didn't do", labels: ["Membership fees", "Operating income"], caption: "of operating income is the card" }),
-            shot("p1", "a very large waiting room", "statement", { text: "a very large waiting room.", emphasis: "waiting room." }),
-            shot("p2", "The company says it keeps", "document", { claims: ["c7"], note: "on purpose" }),
-            shot("p2", "Also convenient, when the real", "flow", { heading: "The order of events", nodes: [["You", null], ["Annual fee", "c10"], ["Your cart", null]], links: [[0, 1, "pay first"], [1, 2, "then shop"]], highlight: "1" }),
-            shot("p2", "By the end of fiscal", "number", { claims: ["c3"], heading: "Warehouses at the end of fiscal 2025" }),
-            shot("p3", "In September 2024 the", "timeline", { timelineItems: [0, 1, 2], highlight: "1", heading: "The fee, step by step", note: "seven years. seven." }),
-            shot("p3", "Seven years is a long", "statement", { text: "Seven years is a long time to leave a price alone.", emphasis: "leave a price alone." }),
-            shot("p3", "In one survey of", "share", { claims: ["c12"], heading: "In a survey of 2,000 members", caption: "said the fee made them shop more often" }),
-            shot("p4", "Its chief executive put it", "quote", { claims: ["c6"] }),
-            shot("p4", "I'd love to say", "statement", { text: "I'd love to say that's spin. It isn't.", emphasis: "It isn't." }),
-            shot("p4", "fees were $2.1 billion against", "chart", { claims: ["c4", "c5"], labels: ["Membership fees", "Operating income"], highlight: "c4", heading: "Fiscal 2021: the same story", note: "already the business" }),
-            shot("p4", "The club came first", "statement", { text: "The club came first. The groceries were the bait.", emphasis: "the bait." }),
+            shot("p1", "This card costs $65", "cutout", { things: [["member_card", "a year, basic", "c10"]] }),
+            shot("p1", "It buys you nothing", "cutout", { things: [["cart", "buys you nothing", null, "cross"], ["door", "lets you in", null, "circle"]] }),
+            shot("p1", "Last year, cards like it", "cutout", { things: [["member_card", "in membership fees", "c1", "none", true]] }),
+            shot("p1", "The whole company's operating income", "insight", { heading: "The card money, measured against profit", labels: ["Membership fees", "Operating income"], caption: "Membership fees equal 67% of operating income" }),
+            shot("p1", "Not a slice of it", "cutout", { things: [["receipt", "clubs have bills too", null]] }),
+            shot("p1", "But it does raise", "statement", { text: "But it does raise a question. What exactly is the grocery store for?", emphasis: "grocery store" }),
+            shot("p2", "Start with the cart", "document", { claims: ["c7"] }),
+            shot("p2", "So the markup is low", "cutout", { things: [["price_tag", "low on purpose", null]] }),
+            shot("p2", "And the order matters", "flow", { heading: "The order of events", nodes: [["You", null], ["Annual fee", "c10"], ["Your cart", null]], links: [[0, 1, "pay first"], [1, 2, "then shop"]], highlight: "1" }),
+            shot("p2", "By the end of fiscal", "cutout", { things: [["warehouse", "warehouses, fiscal 2025", "c3", "none", true]] }),
+            shot("p3", "In September 2024 the basic", "change", { claims: ["c10"], heading: "The basic fee", change: { from: "$60", to: "$65", when: "September 2024", since: "2017" } }),
+            shot("p3", "And in one survey of", "share", { claims: ["c12"], heading: "In a survey of 2,000 members", caption: "said the fee made them shop more often" }),
+            shot("p3", "To get their money's worth", "cutout", { things: [["bag", "their money's worth", null]] }),
+            shot("p4", "Its chief executive put it", "quote", { claims: ["c6"], highlight: "membership business" }),
+            shot("p4", "The older filings agree", "cutout", { things: [["document", "the older filings agree", null, "none", true]] }),
+            shot("p4", "fees were $2.1 billion against", "scene", { heading: "Fiscal 2021: the same pattern", highlight: "c4", scene: { kind: "stacks", parts: [{ claim: "c4", label: "Membership fees", reads: null }, { claim: "c5", label: "Operating income", reads: null }], rest: null } }),
+            shot("p4", "So what is the grocery", "cutout", { things: [["store", "the grocery store", null], ["member_card", "keep the card", null, "circle"]] }),
           ],
         });
       case "package":
         return done({
           titles: [
-            { title: "Northgate Doesn't Sell Groceries. It Sells Membership.", shape: "Hidden mechanism", why: "states the mechanism" },
+            { title: "Why Northgate Cares More About Your Card Than Your Cart", shape: "Hidden mechanism", why: "states the mechanism" },
             { title: "The SHOCKING Truth About Northgate's Fees!", shape: "Hidden mechanism", why: "bait (should fail)" },
             { title: "Why Northgate Makes 80% of Its Profit Before You Shop", shape: "Hidden mechanism", why: "number not in research (should fail)" },
             { title: "The $65 Card That Runs a Grocery Empire", shape: "Hidden mechanism", why: "concrete object" },
@@ -409,13 +412,13 @@ export class FakeLlm implements LlmClient {
           ],
           hook: "Northgate Wholesale made $3.3 billion last year before anyone put a single thing in a cart. This is how a grocery store quietly became a membership club, and why the groceries are mostly there to keep you company.",
           thumbnails: [
-            { words: "Before you shop", claim: "c1", style: "number" },
-            { words: "The real business", claim: null, style: "quote_scrap" },
+            { words: "Buys you nothing", claim: "c10", style: "object", thing: "member_card", mark: "none" },
+            { words: "Not the business", claim: null, style: "object", thing: "cart", mark: "cross" },
             { words: "Fees vs profit", claim: "c1", style: "object" },
           ],
           tags: ["Northgate Wholesale", "warehouse club", "membership fees", "how warehouse clubs make money", "business documentary"],
           searchPhrase: "how warehouse clubs make money",
-          summaryLine: "How Northgate Wholesale makes most of its profit from membership fees, not groceries.",
+          summaryLine: "How Northgate Wholesale built its business around the membership fee.",
           hashtags: ["#Northgate", "#WarehouseClub", "#BusinessExplained"],
           pinnedComment: "Do you have a warehouse club membership? Has it paid for itself?",
           financeTopic: false,
@@ -437,14 +440,14 @@ export class FakeLlm implements LlmClient {
       case "short":
         return done({
           segments: [
-            { text: "Northgate Wholesale made $3.3 billion last year before anyone put a single thing in a cart. How?", claims: ["c1"], shot: "v1", cut: "both" },
-            { text: "That money is membership fees. Its operating income was $4.9 billion, so the fees are about 67 percent of the profit.", claims: ["c1", "c2"], shot: "v3", cut: "both" },
-            { text: "The company says it keeps its markup on goods at or below 14 percent. On purpose, apparently.", claims: ["c7"], shot: "v6", cut: "both" },
-            { text: "Cheap groceries get you through the door. The card is the thing you are really buying, and you buy it again every year.", claims: [], shot: null, cut: "both" },
-            { text: "The basic fee went from $60 to $65 in September 2024, the first rise since 2017.", claims: ["c10"], shot: "v9", cut: "long" },
-            { text: "And in one survey of 2,000 members, 41% said the fee made them shop more often. To get their money's worth.", claims: ["c12"], shot: "v11", cut: "long" },
-            { text: "Its chief executive put it plainly: we are a membership business that happens to sell groceries. That was no slip of the tongue. It is the whole model, said out loud to investors.", claims: ["c6"], shot: "v12", cut: "long" },
-            { text: "So is it a grocery store at all? The full story is in the video linked below.", claims: [], shot: "v14", cut: "both" },
+            { text: "Northgate Wholesale made $3.3 billion last year before anyone put a single thing in a cart. How?", claims: ["c1"], shot: "v3", cut: "both" },
+            { text: "That money is membership fees. Its operating income was $4.9 billion, so the fees equal about 67 percent of the profit.", claims: ["c1", "c2"], shot: "v4", cut: "both" },
+            { text: "The company says it keeps its markup on goods at or below 14 percent. On purpose, apparently.", claims: ["c7"], shot: "v7", cut: "both" },
+            { text: "The groceries get you through the door. The card is the thing you are really buying, and you buy it again every year.", claims: [], shot: "v2", cut: "both" },
+            { text: "The basic fee went from $60 to $65 in September 2024, the first rise since 2017.", claims: ["c10"], shot: "v11", cut: "long" },
+            { text: "And in one survey of 2,000 members, 41% said the fee made them shop more often. To get their money's worth.", claims: ["c12"], shot: "v12", cut: "long" },
+            { text: "Its chief executive put it plainly: we are a membership business that happens to sell groceries. That was no slip of the tongue. It is the whole model, said out loud to investors.", claims: ["c6"], shot: "v14", cut: "long" },
+            { text: "So is it a grocery store at all? The full story is in the video linked below.", claims: [], shot: "v17", cut: "both" },
           ],
           title: "The $3.3 billion you pay before shopping",
           onScreenHook: "Paid before you shop",
@@ -459,7 +462,7 @@ export class FakeLlm implements LlmClient {
       case "table_read":
         return done({ notes: [] });
       case "frame_review":
-        return done({ frames: [] });
+        return done({ frames: [...(/Review frames ([\d, ]+)/.exec(all)?.[1] ?? "").matchAll(/\d+/g)].map((m) => ({ frame: Number(m[0]), problems: [] })) });
       case "vision_check":
         return done({ resultShown: true, personalDataVisible: false, notes: "demo" });
       case "slate":
@@ -470,7 +473,7 @@ export class FakeLlm implements LlmClient {
               pitch: "An invented demo topic.",
               lane: "hidden_mechanism",
               evergreen: true,
-              scores: { demand: 7, competition: 6, tier1Appeal: 8, sponsorFit: 6, durability: 8, primarySources: 9, legalSafety: 9, productionEase: 7 },
+              scores: { demand: 7, storyPull: 6, everyday: 8, trouble: 3, competition: 6, tier1Appeal: 8, advertiserValue: 8, adSafety: 9, sponsorFit: 6, durability: 8, primarySources: 9, legalSafety: 9, productionEase: 7 },
               evidence: "Demo only.",
               originality: { existingVideos: [], unusedSources: ["Form 10-K fee line"], newAngle: "Fee share of operating income" },
               exploration: false,
@@ -483,7 +486,7 @@ export class FakeLlm implements LlmClient {
   }
 }
 
-function shot(paragraph: string, anchor: string, type: string, o: { claims?: string[]; labels?: string[]; heading?: string; highlight?: string; timelineItems?: number[]; note?: string; text?: string; emphasis?: string; caption?: string; nodes?: [string, string | null][]; links?: [number, number, string | null][] }) {
+function shot(paragraph: string, anchor: string, type: string, o: { scene?: { kind: string; parts: { claim: string; label: string; reads: string | null }[]; rest: string | null }; claims?: string[]; labels?: string[]; heading?: string; highlight?: string; timelineItems?: number[]; note?: string; text?: string; emphasis?: string; caption?: string; nodes?: [string, string | null][]; links?: [number, number, string | null][]; things?: [thing: string, label: string | null, claim?: string | null, mark?: string, many?: boolean][]; change?: { from: string; to: string; when: string; since: string | null } }) {
   return {
     paragraph,
     anchor,
@@ -494,6 +497,10 @@ function shot(paragraph: string, anchor: string, type: string, o: { claims?: str
     series: [],
     timelineItems: o.timelineItems ?? [],
     highlight: o.highlight ?? null,
+    table: null,
+    tags: [],
+    site: null,
+    doodle: null,
     photoQuery: null,
     note: o.note ?? null,
     caption: o.caption ?? null,
@@ -503,6 +510,9 @@ function shot(paragraph: string, anchor: string, type: string, o: { claims?: str
     route: false,
     nodes: (o.nodes ?? []).map(([label, claim]) => ({ label, claim })),
     links: (o.links ?? []).map(([from, to, label]) => ({ from, to, label })),
+    change: o.change ?? null,
+    scene: o.scene ? { of: null, ...o.scene } : null,
+    things: (o.things ?? []).map(([thing, label, claim, mark, many]) => ({ thing, label, claim: claim ?? null, mark: mark ?? "none", many: many ?? false })),
   };
 }
 

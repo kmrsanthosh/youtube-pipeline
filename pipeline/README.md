@@ -2,7 +2,7 @@
 
 > **New here? Start with [GETTING-STARTED.md](GETTING-STARTED.md)**: the steps from an empty channel to your first finished video.
 >
-> **Prefer buttons to commands?** Double-click `Start control panel.cmd` (or `npm run ui`). The control panel (`src/ui/`) runs the same commands as background jobs, shows each video's next step, and streams progress. It listens on 127.0.0.1 only, refuses other host names, needs a per-session token for every action, and never serves `data/secrets/` or browser profiles.
+> **Prefer buttons to commands?** Double-click `Start control panel.cmd` (or `npm run ui`). The Halfpenny control panel (`src/ui/`) runs the same commands as background jobs, shows each video's next step, and streams progress. It listens on 127.0.0.1 only, refuses other host names, needs a per-session token for every action, and never serves `data/secrets/` or browser profiles.
 
 The code for [the pipeline plan](../plans/Automated%20video%20pipeline%20plan.md). **Built so far:**
 - **Phase 1, the script factory:** a topic becomes a fact-checked script that you approve.
@@ -10,7 +10,7 @@ The code for [the pipeline plan](../plans/Automated%20video%20pipeline%20plan.md
 
 ```
 research → outline → script → editor → factcheck → review (checkpoint B) → export
-  → visualplan → assets → voice → scenes3d (Blender) → storyboard → sound → render → qa → final (checkpoint C)
+  → visualplan → assets → voice → earth (Google Earth zooms, if any) → scenes3d (Blender) → storyboard → sound → render → qa → final (checkpoint C)
   → package → owned → shorts
 ```
 then `publish`, `analytics`, `memo`, `appeal-kit` and `dashboard` as commands. Publishing is never automatic.
@@ -32,7 +32,7 @@ npm run pipe -- doctor        # checks config, bible, prompts and credentials
 - **`claude-code` (the default): your Claude subscription.**
   - Each model call runs through Claude Code's headless mode (`claude -p`), so you need Claude Code installed and signed in. No API account is needed.
   - Calls count against your plan's usage limits, and a full research run makes 15–25 of them at Opus effort `high`. On a smaller plan you may hit the limit partway through. Every finished step is saved, so `npm run pipe -- run <id>` picks up where it stopped once the limit resets.
-  - The costs shown are what the same tokens would cost on the API. They are an estimate, not a bill, and the per-video budget in `config.yaml` uses them as a usage guard.
+  - The costs shown are what the same tokens would cost on the API. They are an estimate, not a bill, and the per-video budget in `config.yaml` uses them as a usage guard. It is set to $90: a 10 to 14 minute film is expected to use $45 to $75, an estimate scaled up from two short test films. A run that reaches the limit stops, and carries on from there once you raise it (control panel → **Setup**).
   - Limits of this mode: no PDF or image input yet, and web search returns no hit list, so sources come from the model's answer.
 - **`anthropic`: the Claude API, billed per token** to a Claude Console account, separate from claude.ai. Sign in with `ant auth login` (or set `ANTHROPIC_API_KEY`). Max, Ultra and Team plans include monthly API credits, which you claim on claude.ai under Settings → Billing. If Claude Code warns that its own `/login` is expiring or has ended, run `/login` before you go on. Otherwise Claude Code can switch to the Console sign-in without asking and bill the conversation so far to that account.
 
@@ -74,6 +74,14 @@ npm run pipe -- approve <id>      # 2nd time, with no further edits: approves an
 ```
 
 Approval is refused while blocking issues remain. Fix them, or approve anyway with `--override "reason"`; the reason is recorded.
+
+**If a brand is paying for the video,** save `videos/<id>/sponsor.json` before packaging:
+
+```
+{ "name": "Brand", "line": "Try Brand free for 30 days", "url": "https://brand.example/you" }
+```
+
+The description then shows the line near the top, marked "(ad)", and the upload carries YouTube's "Includes paid promotion" label. The spoken read isn't written for you: add it to the script at checkpoint B, about a third of the way in, and say plainly that it's a sponsor.
 
 After checkpoint B the run carries on by itself:
 1. **Visual plan:** the model picks a shot for each beat. Shots point at dossier claims and data series by id, so every number on screen comes from the research, never from the model.
@@ -119,7 +127,7 @@ Other commands:
 
 ## How the checks work
 
-- **Quote check** (`src/checks/quotes.ts`): each claim's quote must appear in the saved source, ignoring typography; `...` skips words, but the pieces must appear in order. Claims that fail are dropped before writing starts.
+- **Quote check** (`src/checks/quotes.ts`): each claim's quote must appear in the saved source, ignoring typography; `...` skips words, but the pieces must appear in order and close together. On screen a quote is credited to the person who spoke only when the source itself names them. Claims that fail are dropped before writing starts.
 - **Number checks** (`src/checks/numbers.ts`): a number claim's value must appear in its quote, and every number in the script must trace to a claim the paragraph cites.
 - **Independent checker:** a separate call that gets no context from the writer judges each paragraph against the source passage around each quote.
 - **Policy check:** flags investment advice, credential claims, unattributed allegations, invented quotes and alarm words.
@@ -140,6 +148,7 @@ The **editor** stage rewrites the researcher's accurate but flat draft in that v
 - It varies the rhythm, adds contractions, reactions and a callback to the opening.
 - It adds a light moment roughly every 60–90 seconds.
 - Then comes a **table read**: the same model, as a viewer who hasn't seen the research, says which paragraphs would lose them, and only those are revised.
+- If the script is over `script.maxWords` after that, it is trimmed (`prompts/script-trim.md`, at most two rounds). The fact check's corrections are told how many words they have left.
 - It can't change facts. A paragraph whose rewrite adds a number no cited claim supports goes back to the draft, and the fact check runs after the editor anyway.
 
 The code linter (`src/checks/style.ts`) flags machine writing as warnings at checkpoint B:
@@ -160,7 +169,7 @@ The policy check also flags risky jokes (`humor_risk`).
 - **Margin notes:** the visual planner adds a handwritten note in Caveat to about one shot in four. Notes are 7 words at most, carry no new facts, and any number in them is checked against the shot's claims.
 - **Direction** (`src/direct.ts`): one place decides when each thing appears (on the word that names it), how one shot becomes the next, and what is heard at that moment. Picture and sound read the same decisions.
 - **Desk:** every shot is paper on one desk, seen by a camera that moves to what is being said. Shadows, tape, clips, window light and a fine moving grain are shared by all shots.
-- **Transitions:** mostly plain cuts, with a pan, a slide or a push-in where the story turns. Chapters get a card in a longer pause.
+- **Transitions:** soft dissolves, about a third of a second between pictures, half a second elsewhere and longer at a chapter; never more than a quarter of the shorter shot. Chapters get a card in a longer pause.
 
 ### Blender (tier-2 3D)
 
@@ -250,11 +259,23 @@ The demo docs say "Save" but the app's button is "Save note". The explorer hits 
 | Command | What it does |
 |---|---|
 | `youtube-auth` | Signs you in to YouTube once (details below) |
-| `publish <id> --at 2027-01-08T15:00:00Z [--thumbnail 2] [--dry-run]` | Uploads the video **private**, scheduled for `--at`, then sets the thumbnail, captions and playlist. `--dry-run` prints the exact request and sends nothing. It refuses to upload a video twice. |
+| `publish <id> --at next [--thumbnail 2] [--dry-run]` | Uploads the video **private**, scheduled for the next free weekly slot (see "When to publish"; `--at 2027-01-10T15:00:00Z` picks an exact time), then sets the thumbnail, captions and playlist. `--dry-run` prints the exact request and sends nothing. It refuses to upload a video twice. |
 | `analytics [id]` | Pulls views, watch time, average percentage viewed, revenue (if monetized) and the retention curve. Every drop is traced to the sentence playing at that moment and written to `analytics/latest.md` |
 | `memo` | The weekly analyst memo (`data/memos/<date>.md`): what held viewers, where they left, and three testable changes |
 | `appeal-kit <id>` | Zips the evidence of human authorship (your approvals and edits, the drafts, sources, licenses, QA, costs) with a cover note. Use it if a monetization review starts; appeals are due within 21 days |
 | `dashboard` | Writes `data/dashboard.html`: every video's stage, QA, publish date, views, cost and revenue |
+
+### When to publish
+
+The default slots are `publish.schedule` in `config.yaml`: long videos on **Sunday at 10 a.m. New York time**, Shorts on the following **Friday at 4 p.m.** `--at next` and the control panel use the next slot no other video holds, at least six hours away.
+
+Timing is a small lever. What was checked on 2026-12-23:
+
+- **Our own measurement:** 2,657 long videos from 23 comparable channels over three years, each compared with its neighbours on the same channel. Weekend videos had about 6% more views than the channel's norm (95% range -1% to +11%), Tuesday about 6% fewer (-10% to -2%). No hour stood out clearly; 10 a.m. to noon New York was about +3% (0% to +5%).
+- **vidIQ (40.2 million US uploads):** Sunday about 3.5% above a channel's average day, Wednesday about 2.2% below; the hour hardly matters after 30 days.
+- **Buffer (1.8 million videos, measured by engagement):** long videos do best on Sunday at 10 a.m., Shorts on Friday at 4 p.m. The Shorts slot rests on this one study.
+
+These are correlations: channels may save stronger videos for weekends. After about ten videos, compare with Studio's Audience tab, "When your viewers are on YouTube", and change the slot if Halfpenny's viewers differ.
 
 ### YouTube setup (once)
 
@@ -268,27 +289,54 @@ Tokens stay in `data/secrets/`, which git ignores. Custom thumbnails need a phon
 ## Phase 2 in detail
 
 - **Shot types:**
-  - proof: chart, document, insight (the film's own sum worked on paper), share (a hundred squares), timeline, 3D scene, number;
-  - place and people: photo, footage, map, quote (with a portrait of a well-known speaker when a verified one is found);
+  - scene: animated 3D on a black stage, drawn from claims (`render/shots/SceneShots.tsx`): a dollar split into a hundred pennies, stacks of coins to scale, one amount lifted out of another, a crowd of a hundred, people paying at a gate, a warehouse aisle;
+  - proof: chart, document, insight (the film's own sum; one amount over another is drawn to scale with the answer marked on it), share (a hundred squares), change (a price or rate that stood still, then moved), timeline (spaced by real dates), 3D scene, number;
+  - things: cutout, one to three paper objects laid on the desk as they are named, crossed out or circled when the story calls for it (38 objects in `render/shots/things.tsx`);
+  - side by side: table, two to six companies with up to three figures each, or a ranking then and now with a line from each old place to the new one. A claim that names another row's company is refused in that row;
+  - price tag: one to three figures hung by cords from a photograph of the product (on the desk when no photograph fits);
+  - place and people: photo, footage, map, zoom (from the country to the town to one site, from the air; two per film at most), quote (with a portrait of a well-known speaker when a verified one is found);
+  - doodle: one pen drawing with a dry line under it, once per film at most and often not at all. Never in the opening or as the last image, and never naming a real person;
   - explanation and emphasis: flow, statement (a line of the script set in type as it is spoken).
-  - Stock and AI-generated clips aren't built yet; they need API keys.
+  - AI-generated clips aren't built.
   - The Paper desk style lives in `render/theme.ts` and `render/shots/`.
   - `npm run studio` previews the shots in Remotion Studio, and `npm run stills -- <folder>` renders sample frames.
 - **Mix rules, checked in code at plan time and again on the real timings:**
+  - at least 40% animated visuals (scenes, charts, maps, diagrams), and at most 25% still photographs filling the frame;
   - at least 40% evidence visuals (charts, documents, insights, shares, timelines and 3D scenes);
   - at most 25% AI-generated;
-  - never the same shot type twice in a row;
+  - never the same shot type twice in a row (cutouts excepted);
+  - at most one statement per 45 seconds or so;
+  - no mixed units on one axis, and no 3D for losses, several series or more than six values;
   - nothing on screen for more than 20 seconds of the same type.
-- **Pacing, checked in code:** no shot longer than about 10 seconds, and at least 6 shots in the first 30 seconds. A plan with problems goes back for up to two revisions, and the better plan is kept.
-- **Photos and film:** Wikimedia Commons and Openverse (Flickr and museums), with no key needed.
+- **Pacing, checked in code:** no shot longer than about 10 seconds, at least 4 shots in the first 30 seconds, and a QA warning for any shot where nothing new happens for more than about 4 seconds. The later middle chapters are told by lamplight, on a dark desk. A plan with problems goes back for up to two revisions, and the better plan is kept.
+- **Photos and film:** Wikimedia Commons and Openverse (Flickr and museums), with no key needed, plus stock photographs from Pexels and Pixabay when their keys are set.
+  - **Limits:** Wikimedia allows 10 searches a minute, or 200 when `assets.wikimediaUserAgent` in `config.yaml` includes a contact (a web address or email). The pipeline paces itself to whichever applies.
+  - Openverse allows about 10 searches a day. `npm run pipe -- openverse-register "my video tool" you@example.com` signs up for free and lifts that; then click the link they email you.
+  - Answers are kept in `data/archive-searches/` (a week for archives, a day for stock), so re-runs don't ask again. If a large picture is refused, a smaller size is used.
   - Only public-domain, CC0, CC BY and CC BY-SA files are accepted; NC, ND and fair-use files never are. A picture used in an earlier video isn't used again.
   - The model looks at the candidates and picks one, or none (`assets.pickByEye`). If nothing fits, the shot switches to the source document.
   - A picture of at least 1800 pixels fills the frame; a smaller one is shown as a print on the desk.
+- **Film:** the plan asks for film before photographs. Sources, all searched together:
+  - Wikimedia Commons and the Prelinger collection (old public-domain film), with no key;
+  - [Pexels](https://www.pexels.com/api/) and [Pixabay](https://pixabay.com/api/docs/) for modern stock clips, with a free key in `PEXELS_API_KEY` or `PIXABAY_API_KEY` (put keys in `.env`, copied from `.env.example`; git ignores it);
+  - your own clips in `library/footage/`, named for what they show (`shoppers-pushing-carts.mp4`). An optional `index.json` lists `file`, `title`, `author`, `license`, `licenseUrl` and `url`.
+  - Stock clips are generic, so the picker is told not to use one where the narration names a company.
 - **Maps:** coordinates come from Natural Earth tables (public domain), never from the model.
+- **Zooms in Google Earth Studio** (`assets.earthStudio`): the best-looking zooms, in 3D and 4K, made by themselves once you have signed in.
+  - Run `npm run pipe -- earth-login` once: a separate Chrome window opens, you sign in with a Google account that has Earth Studio, and close the window when you see the globe. The sign-in stays in `data/browser/earth-studio` on this computer, which git ignores; treat that folder like a password.
+  - After the narration, each zoom is worked out frame by frame so the camera lands on the words that name the place, then rendered in that Chrome window, about 1.5 seconds a frame (6 to 8 minutes a zoom). You can cover the window, but don't close or minimise it. A plan has two zooms at most.
+  - A zoom is made again only if the narration around it moves. The ground's height, which keeps the building centred, comes from [Open Topo Data](https://www.opentopodata.org/).
+  - If you aren't signed in, or Google changes its site, the video waits and `earth/TO-DO.md` gives the exact place, length and settings to make it by hand. `npm run pipe -- earth <id> <shot> "<.mp4 or folder of frames>"` checks your render and carries on; `earth <id> --skip` uses the free pictures below. The control panel has all of these.
+  - Google allows this in monetized entertainment and educational videos without asking, as long as its on-screen credit stays. It is not allowed in adverts or in a film that promotes a business, so skip it there. The licence also doesn't cover distribution in China, Cuba, Iran, North Korea, Syria, Vietnam or occupied parts of Ukraine; a zoom to one of those countries uses the free pictures ([rules](https://about.google/brand-resource-center/products-and-services/geo-guidelines/)).
+  - Shorts use the free pictures, because an upright crop would cut Google's credit off.
+- **Free zooms from the air** (`assets.aerial`, no key needed), used when you skip Google Earth:
+  - The site is looked up in OpenStreetMap from its name or street address. If two places match, if it's a home, or if it isn't near the named town, the shot becomes a printed map instead.
+  - In the US the pictures come from USGS and reach a single building. Elsewhere they come from NASA and stop above the town, at about 24 km across; they date from 2000. Both are public domain. Sharper free pictures outside the US are licensed for non-commercial use only, so they aren't used.
+  - The pictures show the place as it was when photographed, so check a zoom of anything that has moved or been demolished.
 - **Sound** (`src/audio/`, stage `sound`):
-  - **Score:** composed in code for each film from its own seed, changing with the chapters. It is your own work, so there is nothing to license or claim. `sound.music: library` uses tracks from `library/music/` instead; they need an `index.json` listing `file`, `title`, `mood`, `source`, `license`, `attribution` and `allowsTvAndLicensing` for each. `auto` prefers the library when it has tracks, and `none` turns music off.
-  - **Desk sounds:** pencil, paper, stamp and so on, made in code and timed to the picture. Turn them off with `sound.sfx: false`.
-  - **Mix:** the music sits about 20 LU under the voice and opens in the pauses. The master is −14 LUFS with true peak under −1.5 dBTP.
+  - **Score:** composed in code for each film from its own seed, a low, slow chord with no tune and no beat. It plays only under the opening, the chapter turns, the film's own answer and the ending (`sound.musicWhere: moments`); the narrator is alone the rest of the time. It is your own work, so there is nothing to license or claim. `sound.music: library` uses tracks from `library/music/` instead; they need an `index.json` listing `file`, `title`, `mood`, `source`, `license`, `attribution` and `allowsTvAndLicensing` for each. `auto` prefers the library when it has tracks, and `none` turns music off.
+  - **Desk sounds:** a highlighter on a document and a page for a new chapter, and nothing else. Turn them off with `sound.sfx: false`.
+  - **Mix:** the music sits about 25 LU under the voice and rises a little in the pauses. The master is −14 LUFS with true peak under −1.5 dBTP.
 - **Voice:** set `voice.provider` in `config.yaml` to one of:
   - `elevenlabs` (**the default**): ElevenLabs **Eleven v4** (`eleven_v4`) with a narrator **designed for this channel** from a written description, so no other channel has the same voice.
     - **Create the narrator:** set `ELEVENLABS_API_KEY`, then:
@@ -303,7 +351,7 @@ Tokens stay in `data/secrets/`, which git ignores. Custom thumbnails need a phon
   - `fish`: Fish Audio **Drama 3**. Set `FISH_API_KEY` and `voice.fish.voiceId`. $50 per million characters. Not yet called live.
   - `recorded`: **your own voice.** Read `outputs/teleprompter.html` in one take, then run `npm run pipe -- voice-file <id> <audio file>`. The recording is normalized and aligned word by word to the script. If it matches less than 90% of the script, the stage stops and lists what's missing or changed.
 - **Word timing:** each paragraph is voiced separately and cached, so editing one paragraph re-voices only that one. `retake <id> p7 p12` gives named paragraphs a fresh reading and keeps every other one. Voices that return no timestamps (Fish Audio, your recording) are timed with **whisper.cpp**, which runs locally and installs on first use (about 150 MB), plus a sequence alignment against the script. The narration is normalized to −14 LUFS.
-- **Transcribe-back check:** synthetic narration is transcribed and compared with the script. QA blocks the video if less than 85% was heard or a stretch of six or more words is missing (`voice/check.json`).
+- **Transcribe-back check:** synthetic narration is transcribed and compared with the script. QA blocks the video if less than 85% was heard or a stretch of six or more words is missing (`voice/check.json`). A missing "not" or a number heard differently gets a retake, then a QA warning that quotes the words to listen for.
 - **Shorts** (stage `shorts`, after packaging) are one mini-story in two cuts from one composition:
   - **YouTube, 30–60 seconds**, with no music, because a Content ID claim on a Short over 60 seconds blocks it worldwide.
   - **TikTok and Facebook, 61–90 seconds**, since TikTok pays only from 61 seconds.
@@ -311,7 +359,7 @@ Tokens stay in `data/secrets/`, which git ignores. Custom thumbnails need a phon
   How they're made:
   - The model writes a hook, a body, extra segments for the long cut, and a pointer to the full video.
   - Code checks every number against the claims, voices it, measures the real lengths, and asks for a revision until both cuts fit.
-  - The vertical frame reuses the long video's own shots, with word-by-word captions and a "full story" card at the end.
+  - The long video's shots are laid out again for an upright phone (`render/shots/PortraitShots.tsx`), with a two-second hook, phrase captions and a "full story" card at the end.
 
   Files are in `shorts/`. Upload the YouTube cut with `publish <id> --short --at <time>` after the long video, then set its Related video in Studio.
 - **License gate:** rendering stops if any shot's asset or the narration lacks a ledger record.
@@ -348,12 +396,27 @@ The pipeline is tuned for the best video, not the fastest.
 - A new paragraph gets a short pause and a new chapter a longer one (`voice.beatGapMs`, `voice.chapterGapMs`). A paragraph that fails the transcribe-back check is re-voiced once by itself (`voice.autoRetakes`).
 - ElevenLabs narration is requested at 192 kbps (Creator plan), falling back to 128 kbps on Starter. `pcm_44100` (Pro) is uncompressed.
 
+- **Pace:** the first 30 seconds are cut fast (at least nine shots), then the film settles into longer ones (`visuals.opening`, `visuals.shotSeconds`).
+
+**Choosing topics (scout)**
+- A topic's score multiplies how many people will come and stay (demand, story), what a view of it is worth (US/UK/CA/AU appeal, advertisers, sponsors) and how well and safely it can be made. A subject YouTube limits ads on, or one that invites a lawsuit, can't score well whatever its audience. The weights are judgement; tune them from your own analytics.
+
+- Everyday subjects (food, shops, cars, travel, household brands) and subjects in visible trouble each count for part of the audience score: both drew about 1.5 times the views of the same channel's other videos in [our study of 14 explainer channels](../research_notes/YouTube%20discovery/explainer_channels_study_2026-12.md). A topic with little demand or no story still can't win on them.
+
 **Writing and accuracy**
-- The thinking roles run at higher effort: researcher, writer and editor at `xhigh`, the fact checker at `max`, and visual planning, picture check and packaging at `high`.
+- The thinking roles run at `high` effort: researcher, writer, editor, fact checker, visual planning, picture check, packaging, and the Shorts and newsletter writer. The topic scout runs at `medium`.
 
 **Discovery (packaging)**
-- **Search demand:** the pipeline reads YouTube's own search suggestions for the topic, i.e. what people actually type (`package/search-demand.json`). The packager picks the one search phrase the video honestly answers.
-- **Titles:** at least half the candidates use the search phrase's words early. Titles that name the subject rank higher among those that pass the checks.
+The rules follow [the research note](../research_notes/YouTube%20discovery/how_videos_get_found_2026.md): YouTube's own help pages, and titles and views from 20 large channels. Nothing can guarantee first place; these raise the odds.
+
+- **Search demand:** before the outline, the pipeline reads YouTube's own search suggestions for the topic, i.e. what people actually type (`package/search-demand.json`). The film answers one of those questions, and the packager targets the same one.
+- **Who ranks now (optional):** with a free YouTube Data API key in `YOUTUBE_API_KEY`, the pipeline also reads the first page for the six best phrases (views, age, and how many small channels rank), and prefers phrases a new channel can win.
+- **The promise:** each title must point to the exact words in the opening that start to keep it. Titles that can't are ranked lower.
+- **Photo thumbnails:** one real thing from the film on a dark ground, with a few words or none, as the genre's best channels do ([what fern does](../research_notes/YouTube%20discovery/fern_channel_study_2026-12.md)).
+- **Title tests:** three titles that differ in idea, each paired with its own thumbnail. YouTube picks the winner by watch time, once the video is public.
+- **After publishing:** `analytics` lists the searches that brought viewers, and which of their words the description never uses.
+- **Titles:** 60 characters at most, ideally 30 to 50. At least half the candidates use the search phrase's words early. Titles that name the subject rank higher among those that pass the checks.
+- **Trouble and figures:** a title says plainly when something is in trouble, if the film shows it, and leaves figures to the thumbnail (titles with a figure rank two places lower). "X vs. Y" is only for films that give both sides real time.
 - **Description:** it opens with a plain summary line containing the search phrase (search results show the first ~150 characters), then the narrator's hook, the chapters and the sources. Three specific hashtags go at the end.
 - **Tags:** the search phrase, its variants and the names involved, kept under YouTube's 500-character limit.
 - **Translations:** the title and description are uploaded translated (`publish.localizations`, default `es, pt, fr, de, hi`). Names, numbers, sources and disclosures stay as written.
@@ -373,7 +436,7 @@ The pipeline is tuned for the best video, not the fastest.
     - **Not yet run against the live CLI;** it's tested against a stand-in that follows the documented output.
   - `anthropic`: the Claude API with API credits (`src/adapters/anthropic.ts`).
 
-  The control panel's **Setup → AI model** switches between Claude and OpenAI. Whichever you pick does everything, including the fact check. The switch edits only those lines of `config.yaml`.
+  The control panel's **Setup → AI model** switches between Claude and OpenAI. Whichever you pick does everything, including the fact check. The switch edits only those lines of `config.yaml`. **Setup** also saves your keys to `.env` (never shown again), and changes the music, the sound effects and each video's spending limit.
 - **Prompts:** `prompts/*.md` are plain-text templates. Editing one makes the stages that use it re-run on the next `run`.
 - **Channel bible:** `bible/documentary.yaml` holds the voice rules, banned phrases, structures, title shapes and policy rules. Fill in the TODO fields in Phase 0.
 
@@ -399,7 +462,7 @@ How it works:
 ## Tests
 
 ```
-npm test            # 95 tests: checks, timing, direction, sound, formatting, licenses, alignment, ducking, Shorts, the browser and an end-to-end run
+npm test            # 235 tests: checks, timing, direction, sound, formatting, licenses, alignment, ducking, Shorts, the browser and an end-to-end run
 npm run typecheck
 ```
 
@@ -411,9 +474,9 @@ npm run typecheck
 - **Plain files instead of SQLite.** Job state is `state.json` in each video's folder and costs are in `costs.jsonl`. Every artifact can be opened and read; SQLite can come with the dashboard in Phase 3.
 - **The scout uses web search only for now.** Competitor tracking through the YouTube Data API arrives with the API keys in Phase 3.
 - **Not built yet from Phase 2:**
-  - AI image and video and stock-footage adapters (no keys yet);
+  - AI image and video adapters;
   - map shots;
-  - the sponsor module;
+  - the spoken sponsor read (the description line and the paid-promotion label are done);
   - clean versions (no sponsor, textless) and a Facebook master;
   - checking sampled frames by image analysis against the narration.
 - **PDFs** are read with pdf.js, with page markers, and the original file is kept beside the text copy. Scanned PDFs without a text layer are skipped (they'd need OCR).

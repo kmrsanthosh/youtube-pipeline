@@ -191,6 +191,21 @@ export class YouTubeAnalytics {
     };
   }
 
+  /** What people had typed when they found the video in YouTube search, most views first. */
+  async searchTerms(videoId: string, startDate: string, endDate: string): Promise<{ term: string; views: number }[]> {
+    const r = await this.ya.reports.query({
+      ids: "channel==MINE",
+      startDate,
+      endDate,
+      metrics: "views",
+      dimensions: "insightTrafficSourceDetail",
+      filters: `video==${videoId};insightTrafficSourceType==YT_SEARCH`,
+      sort: "-views",
+      maxResults: 25,
+    });
+    return ((r.data.rows ?? []) as [string, number][]).map(([term, views]) => ({ term, views: Number(views) }));
+  }
+
   /** Audience retention: share of viewers still watching at each 1% of the video. */
   async retention(videoId: string, startDate: string, endDate: string): Promise<{ ratio: number; watch: number }[]> {
     const r = await this.ya.reports.query({

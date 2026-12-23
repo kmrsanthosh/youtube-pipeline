@@ -1,12 +1,18 @@
 // Real pictures: archival photographs and footage.
 import React from "react";
 import { AbsoluteFill, Img, OffthreadVideo, interpolate, staticFile } from "remotion";
-import { MarginNote, rand, seedOf } from "../hand";
-import { Cam, Sheet, ease, useShot } from "../stage";
+import { rand, seedOf } from "../hand";
+import { Sheet, ease, useShot } from "../stage";
 import { C, mono, sans } from "../theme";
-import type { ShotData } from "../types";
+import type { Backdrop, ShotData } from "../types";
 
-const GRADE = "sepia(0.14) contrast(1.06) saturate(0.88) brightness(1.01)";
+/** Nearly nothing: a real photograph should look like one, not like everything else on the desk. */
+export const GRADE = "contrast(1.04) saturate(0.95)";
+
+/** The picture's credit on its own dark strip, so it reads over anything. */
+export const Credit: React.FC<{ text: string; top?: number }> = ({ text, top = 0 }) => (
+  <span style={{ display: "inline-block", marginTop: top, padding: "3px 10px 4px", background: "rgba(14,10,6,0.62)", fontFamily: mono, fontSize: 22, lineHeight: 1.25, color: "rgba(253,250,244,0.96)", whiteSpace: "nowrap" }}>{text}</span>
+);
 
 /** What the picture shows, on a typed label, with its credit underneath. */
 const Label: React.FC<{ caption: string | null | undefined; credit: string }> = ({ caption, credit }) => {
@@ -15,7 +21,7 @@ const Label: React.FC<{ caption: string | null | undefined; credit: string }> = 
   return (
     <div style={{ position: "absolute", left: 84, bottom: 62, maxWidth: 1240, opacity: o, transform: `translateX(${(1 - o) * -40}px) rotate(${-0.5 - rand(`${id}lb`) * 0.7}deg)` }}>
       {caption ? <div style={{ display: "inline-block", background: "#FDFAF4", boxShadow: "0 8px 22px rgba(20,14,6,0.4)", padding: "9px 22px 11px", fontFamily: sans, fontWeight: 600, fontSize: 38, lineHeight: 1.2, color: C.ink }}>{caption}</div> : null}
-      <div style={{ marginTop: 10, fontFamily: mono, fontSize: 21, lineHeight: 1.25, color: "rgba(253,250,244,0.92)", textShadow: "0 1px 5px rgba(0,0,0,0.85), 0 0 2px rgba(0,0,0,0.7)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{credit}</div>
+      <div><Credit text={credit} top={10} /></div>
     </div>
   );
 };
@@ -47,25 +53,35 @@ export const PhotoShot: React.FC<{ data: Extract<ShotData, { type: "photo" }>; n
       </AbsoluteFill>
     );
   }
-  // A print: sized to its own shape.
-  const h = Math.min(800, 1300 / aspect);
+  // A tall or small picture is shown whole, with itself, out of focus, filling the rest of the frame.
+  const h = Math.min(1000, 1560 / aspect);
   const w = h * aspect;
-  const x = 960 - (w + 56) / 2 + (note ? -120 : 0);
-  const z = 1.02 + 0.13 * u;
   return (
-    <Cam keys={[{ at: 0, x: 960, y: 540, z: 1 }, { at: 6, x: 960 + (focus.x - 0.5) * 120, y: 540 + (focus.y - 0.5) * 80, z: 1.08, over: Math.max(90, dur) }]}>
-      <Sheet x={x} y={530 - (h + 120) / 2} w={w + 56} h={h + 120} stock="card" seed={id} under={1} fix="tape" tilt={(rand(`${id}pr`) - 0.5) * 4}>
-        <div style={{ position: "absolute", left: 28, top: 28, width: w, height: h, overflow: "hidden", background: C.desk }}>
-          <Img src={staticFile(data.src)} style={{ width: "100%", height: "100%", objectFit: "cover", filter: GRADE, transformOrigin: `${focus.x * 100}% ${focus.y * 100}%`, transform: `scale(${z})` }} />
-          <div style={{ position: "absolute", inset: 0, boxShadow: "inset 0 0 40px rgba(40,26,8,0.35)" }} />
-        </div>
-        <div style={{ position: "absolute", left: 30, right: 30, top: h + 38, display: "flex", flexDirection: "column", gap: 2 }}>
-          {data.caption ? <div style={{ fontFamily: sans, fontWeight: 600, fontSize: 32, lineHeight: 1.15, color: C.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{data.caption}</div> : null}
-          <div style={{ fontFamily: mono, fontSize: 19, color: C.graphite, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{data.credit}</div>
-        </div>
-      </Sheet>
-      {note ? <MarginNote text={note} seed={seedOf(id)} x={Math.min(1690, x + w + 250)} y={250} tx={x + w + 70} ty={400} w={360} /> : null}
-    </Cam>
+    <AbsoluteFill style={{ background: "#14100A", overflow: "hidden" }}>
+      <Img src={staticFile(data.src)} style={{ position: "absolute", width: "100%", height: "100%", objectFit: "cover", filter: "blur(38px) brightness(0.5) saturate(0.9)", transform: `scale(${1.2 + 0.05 * u})` }} />
+      <div style={{ position: "absolute", left: 960 - w / 2, top: 540 - h / 2, width: w, height: h, overflow: "hidden", boxShadow: "0 24px 90px rgba(0,0,0,0.6)", transform: `scale(${1 + 0.025 * u})` }}>
+        <Img src={staticFile(data.src)} style={{ width: "100%", height: "100%", objectFit: "cover", filter: GRADE, transformOrigin: `${focus.x * 100}% ${focus.y * 100}%`, transform: `scale(${1.01 + 0.1 * u})` }} />
+      </div>
+      <Shade />
+      <Label caption={data.caption} credit={data.credit} />
+      {note ? <PhotoNote note={note} seed={seedOf(id)} /> : null}
+    </AbsoluteFill>
+  );
+};
+
+/** A photograph filling the frame, darkened on one side for type. The type sits away from the subject. */
+export const Behind: React.FC<{ of: Backdrop; children: (side: "left" | "right") => React.ReactNode }> = ({ of, children }) => {
+  const { f, dur, pre } = useShot();
+  const t = interpolate(f, [-pre, dur], [0, 1], { extrapolateRight: "clamp" });
+  const side = of.focus.x >= 0.5 ? "left" : "right";
+  const at = `${of.focus.x * 100}% ${of.focus.y * 100}%`;
+  return (
+    <AbsoluteFill style={{ background: "#14100A", overflow: "hidden" }}>
+      <Img src={staticFile(of.src)} style={{ position: "absolute", width: "100%", height: "100%", objectFit: "cover", objectPosition: at, filter: `${GRADE} brightness(0.58)`, transformOrigin: at, transform: `scale(${1.05 + 0.09 * t})` }} />
+      <AbsoluteFill style={{ background: `linear-gradient(${side === "left" ? 90 : 270}deg, rgba(12,9,5,0.82) 0%, rgba(12,9,5,0.56) 42%, rgba(12,9,5,0.05) 78%)` }} />
+      {children(side)}
+      <div style={{ position: "absolute", [side === "left" ? "right" : "left"]: 60, top: 40 }}><Credit text={of.credit} /></div>
+    </AbsoluteFill>
   );
 };
 
@@ -85,7 +101,7 @@ export const FootageShot: React.FC<{ data: Extract<ShotData, { type: "footage" }
   const { f, dur } = useShot();
   return (
     <AbsoluteFill style={{ background: "#1B150D", overflow: "hidden" }}>
-      <OffthreadVideo src={staticFile(data.src)} muted style={{ width: "100%", height: "100%", objectFit: "cover", filter: GRADE, transform: `scale(${1.03 + 0.05 * Math.max(0, f / Math.max(1, dur))})` }} />
+      <OffthreadVideo src={staticFile(data.src)} muted playbackRate={data.rate ?? 1} style={{ width: "100%", height: "100%", objectFit: "cover", filter: GRADE, transform: `scale(${1.03 + 0.05 * Math.max(0, f / Math.max(1, dur))})` }} />
       <Shade />
       <Label caption={data.caption} credit={data.credit} />
     </AbsoluteFill>

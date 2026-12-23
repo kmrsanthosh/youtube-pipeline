@@ -5,7 +5,7 @@ import type { Enter, RenderShot, ShotData } from "./types";
 export const CUT: Enter = { kind: "cut", dir: [0, 0], frames: 0 };
 export const GROW = 22; // a bar rising, a value landing
 export const SWEEP = 30; // the highlighter crossing the quote
-export const COUNT = 26; // a number counting up
+export const LAND = 6; // a figure set down on the word that names it
 
 /** How many things in a shot appear one by one. */
 export function elementCount(d: ShotData): number {
@@ -14,6 +14,8 @@ export function elementCount(d: ShotData): number {
       return d.kind === "bar" ? d.bars.length : 1;
     case "scene3d":
       return d.bars.length;
+    case "scene":
+      return Math.max(1, d.items.length + (d.rest ? 1 : 0));
     case "timeline":
       return d.items.length;
     case "map":
@@ -22,9 +24,22 @@ export function elementCount(d: ShotData): number {
       return d.nodes.length;
     case "insight":
       return d.inputs.length + 1; // the last one is the result
+    case "cutout":
+      return d.items.length;
+    case "change":
+      return d.since === null ? 2 : 4; // before, after, the years it stood still, and their number
+    case "table":
+      return d.rows.length;
+    case "pricetag":
+      return d.tags.length;
+    case "zoom":
+      return 3; // the country, the town, the site
+    case "doodle":
+      return d.figures.length + 1; // the last one is the line under it
     case "statement":
-    case "quote":
       return d.text.split(/\s+/).filter(Boolean).length;
+    case "quote":
+      return d.text.split(/\s+/).filter(Boolean).length + (d.emphasis ? 1 : 0); // its words, then the pen under the key ones
     default:
       return 1;
   }
@@ -81,4 +96,13 @@ export function statementLines(text: string): string[][] {
   const out: string[][] = [];
   for (let end = n; end > 0; end = best[end]!.from) out.unshift(words.slice(best[end]!.from, end));
   return out;
+}
+
+/** Where the words to underline sit in the quote, or null. */
+export function marked(words: string[], emphasis: string | null | undefined): [number, number] | null {
+  const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}$%.']/gu, "").replace(/\.$/, "");
+  const e = (emphasis ?? "").split(/\s+/).map(plain).filter(Boolean);
+  if (!e.length) return null;
+  const at = words.findIndex((_, i) => e.every((w, k) => plain(words[i + k] ?? "") === w));
+  return at < 0 ? null : [at, at + e.length];
 }

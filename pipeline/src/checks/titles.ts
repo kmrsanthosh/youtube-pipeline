@@ -32,8 +32,9 @@ export function titleProblems(
   },
 ): string[] {
   const problems: string[] = [];
-  if (title.length > 70) problems.push(`${title.length} characters; keep it under 70 so it isn't cut off`);
-  if (title.length < 20) problems.push("too short to promise anything");
+  // The big channels in this genre average 30 to 50 characters, and phones cut long titles.
+  if (title.length > 60) problems.push(`${title.length} characters; keep it to 60 so it isn't cut off`);
+  if (title.length < 12) problems.push("too short to promise anything");
   for (const h of findPhrases(title, opts.alarmWords)) problems.push(`alarm word "${h.phrase}"`);
   const caps = title.split(/\s+/).filter((w) => w.length > 2 && /^[A-Z0-9$%]+$/.test(w.replace(/[^\w$%]/g, "")) && !/^\d/.test(w));
   if (caps.length > 1) problems.push(`shouting capitals (${caps.join(", ")})`);

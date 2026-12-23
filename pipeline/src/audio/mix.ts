@@ -63,6 +63,14 @@ export function duckCurve(speech: [number, number][], totalSec: number, stepSec 
   return out;
 }
 
+/** 1 where the music plays, 0 where it rests: it comes in over two seconds and leaves over four. */
+export function presence(spans: [number, number][], length: number, stepSec: number, inSec = 2, outSec = 4): Float32Array {
+  const out = new Float32Array(length);
+  const s = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+  for (const [a, b] of spans) for (let i = Math.max(0, Math.floor(a / stepSec)); i < Math.min(length, b / stepSec); i++) out[i] = Math.max(out[i]!, Math.min(a <= 0 ? 1 : s((i * stepSec - a) / inSec), s((b - i * stepSec) / outSec)));
+  return out;
+}
+
 export interface MixInput {
   voice: Float32Array; // mono, 48 kHz
   music: Stereo | null;
@@ -76,6 +84,8 @@ export interface MixInput {
   musicOpenLu: number;
   sfxGainDb: number;
   seed: number;
+  /** Where the music plays, in seconds; everywhere when missing. */
+  spans?: [number, number][];
   /** Moments (seconds) where the music drops out just before a reveal. */
   drops?: number[];
 }
@@ -101,7 +111,7 @@ export function mixdown(m: MixInput): { audio: Stereo; report: { lufs: number; t
     const open = db(-16 + m.musicOpenLu - base);
     const step = 0.01;
     const duck = duckCurve(m.speech, m.totalSec, step);
-    const drop = new Float32Array(duck.length).fill(1);
+    const drop = m.spans ? presence(m.spans, duck.length, step) : new Float32Array(duck.length).fill(1);
     for (const d of m.drops ?? []) {
       for (let i = Math.max(0, Math.floor((d - 0.75) / step)); i < Math.min(drop.length, (d + 0.05) / step); i++) {
         const t = i * step - (d - 0.75);

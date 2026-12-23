@@ -10,8 +10,12 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { loadConfig, pipelineRoot } from "../core/config";
+import { loadBible, loadConfig, pipelineRoot } from "../core/config";
+import { keyStatus, saveKey } from "../core/env";
+import { MARK, WORD } from "../../render/brand";
+import { applySettings, badSetting, SETTINGS } from "../core/settings";
 import { readCosts } from "../core/runner";
+import { videoSlots } from "../core/schedule";
 import { VideoStore } from "../core/store";
 import { STAGE_NAMES, TUTORIAL_STAGE_NAMES } from "../pipeline";
 
@@ -35,9 +39,9 @@ const relOf = (abs: string) => path.relative(root, abs).replace(/\\/g, "/");
 
 // ---------- jobs: CLI runs started from the panel ----------
 
-const COMMANDS = new Set(["doctor", "scout", "new", "run", "approve", "rerun", "retake", "status", "costs", "youtube-auth", "publish", "analytics", "memo", "appeal-kit", "dashboard", "voice-design", "voice-file", "golden", "eval", "browser-login", "drift"]);
+const COMMANDS = new Set(["doctor", "scout", "new", "run", "approve", "rerun", "retake", "status", "costs", "youtube-auth", "publish", "analytics", "memo", "appeal-kit", "dashboard", "voice-design", "voice-file", "earth", "earth-login", "golden", "eval", "browser-login", "drift"]);
 const UNSCOPED = new Set(["doctor", "scout", "voice-design", "youtube-auth", "eval"]);
-const VIDEO_COMMANDS = new Set(["run", "approve", "rerun", "retake", "publish", "voice-file", "appeal-kit", "analytics"]);
+const VIDEO_COMMANDS = new Set(["run", "approve", "rerun", "retake", "publish", "voice-file", "earth", "appeal-kit", "analytics"]);
 
 interface Job {
   id: string;
@@ -123,7 +127,8 @@ function summary(scope: Scope, id: string) {
   }
   const cost = readCosts(path.join(dataRoot, "videos", id, "costs.jsonl")).reduce((n, c) => n + c.usd, 0);
   const running = busy(scope, id);
-  return { id, topic: st.topic, createdAt: st.createdAt, current, cost, running: running ? running.id : null };
+  const limit = loadConfig(root).budgets.perVideoUsd;
+  return { id, limit, sample: scope.demo && cost > 0, topic: st.topic, createdAt: st.createdAt, current, cost, running: running ? running.id : null };
 }
 
 const FILES: [string, string][] = [
@@ -134,6 +139,7 @@ const FILES: [string, string][] = [
   ["Outline", "outline.md"],
   ["Teleprompter", "outputs/teleprompter.html"],
   ["Final video", "final.mp4"],
+  ["Google Earth steps", "earth/TO-DO.md"],
   ["QA report", "qa.md"],
   ["Sources list", "outputs/sources.md"],
   ["Description", "package/description.txt"],
@@ -171,8 +177,16 @@ function detail(scope: Scope, id: string) {
     paragraphs,
     published: read("publish.json"),
     shortPublished: read("shorts/publish.json"),
+    slots: videoSlots(dataRootOf(scope), id, loadConfig(root).publish.schedule),
   };
 }
+
+// ---------- the channel's mark, from the same numbers the films use ----------
+
+const shapes = `<rect x="${MARK.left}" y="${MARK.top}" width="${MARK.pillar.w}" height="${MARK.pillar.h}" fill="#fff"/><rect x="${MARK.right}" y="${MARK.top}" width="${MARK.pillar.w}" height="${MARK.pillar.h}" fill="#fff"/><circle cx="${MARK.coin.x}" cy="${MARK.coin.y}" r="${MARK.coin.r}" fill="#F07A3A"/>`;
+const MARK_SVG = `<svg viewBox="180 160 640 680" aria-hidden="true">${shapes}</svg>`;
+const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000"><rect width="1000" height="1000" rx="180"/>${shapes}</svg>`;
+const WORD_SVG = `<svg viewBox="${WORD.box.join(" ")}" role="img" aria-label="${loadBible(root, "documentary").name}"><path d="${WORD.d}" fill="currentColor"/></svg>`;
 
 // ---------- HTTP ----------
 
@@ -257,7 +271,10 @@ function voiceInfo() {
     provider: config.voice.provider,
     model: config.voice.elevenlabs.modelId,
     voiceId: config.voice.elevenlabs.voiceId,
-    hasElevenKey: Boolean(process.env.ELEVENLABS_API_KEY),
+    keys: keyStatus(),
+    hasElevenKey: keyStatus().ELEVENLABS_API_KEY,
+    channelUrl: config.links.channel,
+    settings: Object.fromEntries(Object.entries(SETTINGS).map(([k, s]) => [k, s.path.reduce<unknown>((o, p) => (o as Record<string, unknown>)[p], config)])),
     hasYoutubeClient: fs.existsSync(path.join(root, "data", "secrets", "youtube-client.json")),
     hasYoutubeToken: fs.existsSync(path.join(root, "data", "secrets", "youtube-token.json")),
     lastDesign: last ? { description: last.description, previews: last.previews.map((p, i) => ({ n: i + 1, path: relOf(p.file) })) } : null,
@@ -293,7 +310,7 @@ const server = http.createServer(async (req, res) => {
     if (write && req.headers["x-ui-token"] !== TOKEN) return json(res, 403, { error: "missing token: reload the page" });
 
     if (p === "/" && req.method === "GET") {
-      const html = fs.readFileSync(path.join(root, "src", "ui", "index.html"), "utf8").replace("__TOKEN__", TOKEN);
+      const html = fs.readFileSync(path.join(root, "src", "ui", "index.html"), "utf8").replace("__TOKEN__", TOKEN).replace(/__MARK__/g, MARK_SVG).replace("__ICON__", encodeURIComponent(ICON_SVG)).replace("__WORD__", WORD_SVG);
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
       return res.end(html);
     }
@@ -363,7 +380,7 @@ const server = http.createServer(async (req, res) => {
       const before = fs.readFileSync(file, "utf8");
       let text = before;
       const codexModel = String(getYamlValue(text, ["llm", "codex", "model"]) ?? "gpt-6.3-astra");
-      text = setYamlValue(text, ["llm", "default"], b.choice === "codex" ? { provider: "codex", model: codexModel } : { provider: "claude-code", model: "claude-opus-5-5" });
+      text = setYamlValue(text, ["llm", "default"], b.choice === "codex" ? { provider: "codex", model: codexModel } : { provider: "claude-code", model: "claude-opus-5-6" });
       // One model does everything, the fact check included: no role keeps a provider of its own.
       const fc = getYamlValue(text, ["llm", "roles", "fact_checker"]) as Record<string, string | number | boolean | null> | undefined;
       if (fc && "provider" in fc) {
@@ -372,6 +389,33 @@ const server = http.createServer(async (req, res) => {
       }
       if (b.maxEffort) text = setYamlValue(text, ["llm", "codex", "maxEffort"], b.maxEffort);
       fs.writeFileSync(file, text);
+      try {
+        loadConfig(root);
+      } catch (e) {
+        fs.writeFileSync(file, before); // never leave a broken config behind
+        throw e;
+      }
+      return json(res, 200, { ok: true });
+    }
+    if (p === "/api/keys" && req.method === "POST") {
+      // Written to .env and never sent back: the page only ever learns whether a key exists.
+      const b = JSON.parse(await body(req, 4000)) as { name: string; value: string };
+      try {
+        saveKey(String(b.name), String(b.value));
+      } catch (e) {
+        return json(res, 400, { error: (e as Error).message });
+      }
+      return json(res, 200, { ok: true });
+    }
+    if (p === "/api/settings" && req.method === "POST") {
+      const b = JSON.parse(await body(req, 4000)) as Record<string, unknown>;
+      const bad = badSetting(b);
+      if (bad) return json(res, 400, { error: `that value isn't allowed for ${bad}` });
+      if (jobs.some((j) => j.status === "running")) return json(res, 409, { error: "wait for running jobs to finish before changing settings" });
+      const file = path.join(root, "config.yaml");
+      const before = fs.readFileSync(file, "utf8");
+      const text = applySettings(before, b);
+      if (text !== before) fs.writeFileSync(file, text);
       try {
         loadConfig(root);
       } catch (e) {
@@ -401,7 +445,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/upload" && req.method === "POST") {
       // Your own recording, saved where `voice-file` can pick it up.
       const ext = (q.get("ext") ?? "").toLowerCase();
-      if (!["wav", "mp3", "m4a", "flac", "ogg", "aac"].includes(ext)) return json(res, 400, { error: "use a wav, mp3, m4a, flac, ogg or aac file" });
+      if (!["wav", "mp3", "m4a", "flac", "ogg", "aac", "mp4"].includes(ext)) return json(res, 400, { error: "use a wav, mp3, m4a, flac, ogg or aac file, or an mp4 for a picture" });
       const dir = path.join(dataRootOf(scope), "data", "uploads");
       fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, `recording-${Date.now()}.${ext}`);

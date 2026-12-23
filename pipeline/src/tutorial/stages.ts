@@ -271,7 +271,7 @@ export const codifyStage: Stage = {
     // The outline the shared stages read: one beat per section, the original test as the insight.
     const actionClaim = runClaims[0]!;
     const outline: Outline = {
-      angles: [{ thesis: spec.goal, hook: spec.originalTest.question, whyItIsNew: "Recorded on a real account, with the run's own numbers" }],
+      angles: [{ thesis: spec.goal, hook: spec.originalTest.question, whyItIsNew: "Recorded on a real account, with the run's own numbers", against: "" }],
       chosenAngle: 0,
       structure: "walkthrough",
       workingTitle: `How to ${r.task} in ${r.tool}`,
@@ -282,6 +282,7 @@ export const codifyStage: Stage = {
         expression: "actions",
         resultUnit: "actions",
         chartIdea: "Step list with the action count",
+        limits: "",
         result: actions,
       },
       beats: [

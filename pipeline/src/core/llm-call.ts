@@ -22,6 +22,12 @@ export interface CostSink {
 
 export class BudgetExceededError extends Error {}
 
+/** The model couldn't be reached (signed out, offline, over its limits), as opposed to answering badly. */
+export class ModelUnavailableError extends Error {}
+
+/** Problems that must stop a stage, so that it resumes later, instead of being worked around in the film. */
+export const stopsTheRun = (e: unknown) => e instanceof BudgetExceededError || e instanceof ModelUnavailableError;
+
 export class SchemaError extends Error {
   constructor(
     readonly label: string,
@@ -100,7 +106,9 @@ export class Llm {
     const effort = req.effort ?? route.effort;
     const started = Date.now();
     log.info(`→ ${req.label} [${route.model}, effort ${effort}]`);
-    const result = await this.client.run(req, { provider: route.provider, model: route.model, effort });
+    const result = await this.client.run(req, { provider: route.provider, model: route.model, effort }).catch((e: unknown) => {
+      throw new ModelUnavailableError((e as Error)?.message ?? String(e), { cause: e });
+    });
     const usd = result.reportedUsd ?? costOf(this.config, result.model, result.usage);
     this.costs.record({
       ts: new Date().toISOString(),

@@ -11,7 +11,7 @@ llm:
   #   anthropic:   the Claude API (API credits, billed per token).
   # One model does everything, fact checks included. Switch in the control panel (Setup → AI
   # model), or here: default: { provider: codex, model: gpt-6.3-astra }
-  default: { provider: claude-code, model: claude-opus-5-5 }
+  default: { provider: claude-code, model: claude-opus-5-6 }
   codex:
     model: gpt-6.3-astra
     # The highest effort Codex is asked for; higher role efforts are capped to it. Per OpenAI's
@@ -21,24 +21,25 @@ llm:
   # Server-side refusal fallback (Claude API only). Set to false to turn it off.
   refusalFallback: true
   roles:
-    scout:          { effort: low }
+    scout:          { effort: medium }
     # Quality first: the roles that decide what viewers read, hear and see think hardest. Higher
     # effort uses more of your plan's limits and takes longer; it never changes the cost per video
     # on a subscription.
-    researcher:     { effort: xhigh }
-    writer:         { effort: xhigh }
-    editor:         { effort: xhigh }   # the human-voice pass: rhythm, humor, cutting AI tells
+    researcher:     { effort: high }
+    writer:         { effort: high }
+    editor:         { effort: high }   # the human-voice pass: rhythm, humor, cutting AI tells
     explorer:       { effort: low }     # the tutorial browser agent: one quick decision per action
-    fact_checker:   { effort: max }     # accuracy matters most
+    fact_checker:   { effort: high }    # max is more thorough, but was the biggest single use of the plan
     policy_linter:  { effort: medium }
     visual_planner: { effort: high }    # which shot shows what: the picture quality starts here
     qa_vision:      { effort: high }    # looks at every shot of the finished video
     packager:       { effort: high }    # titles and thumbnails decide who clicks
-    repurposer:     { effort: medium }
+    repurposer:     { effort: high }
     analyst:        { effort: high }
 
 # US dollars per million tokens, and per 1,000 web searches. Checked December 2026.
 prices:
+  claude-opus-5-6:   { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }
   claude-opus-5-5:   { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }
   claude-sonnet-5-5: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }
   # GPT-6.3 Astra API rates as reported at launch (December 11, 2026). Cached-input rate not
@@ -47,7 +48,10 @@ prices:
   webSearchPer1000: 10
 
 budgets:
-  perVideoUsd: 20        # the run stops before a model call that would start above this
+  # The run stops before a model call that would start above this, and carries on once it is raised.
+  # A 10 to 14 minute film at the efforts above is expected to use $45 to $75, scaled up from two short
+  # test films. On a subscription that is an estimate of usage, not a charge; on the API it is real money.
+  perVideoUsd: 90
   perScoutUsd: 3
 
 checkpoints:
@@ -67,8 +71,8 @@ research:
   secUserAgent: ""
 
 script:
-  minWords: 1500
-  maxWords: 3000
+  minWords: 1600           # 10 to 14 minutes. Longer only when the story has earned it
+  maxWords: 2200
   repairRounds: 2
 
 similarity:
@@ -77,20 +81,42 @@ similarity:
 
 visuals:
   # Shot types the planner may use. statement = a line of the script in type; insight = the video's own
-  # calculation worked out on paper; share = a percentage as a hundred squares; flow = a diagram.
-  enabledTypes: [chart, document, quote, number, timeline, scene3d, photo, footage, map, flow, statement, insight, share]
-  minEvidenceShare: 0.4    # charts, documents, timelines, shares, the worked calculation and 3D scenes
+  # calculation worked out on paper; share = a percentage as a hundred squares; flow = a diagram;
+  # table = companies side by side, or a ranking then and now; pricetag = figures hung on a photograph
+  # of the product; zoom = from the country down to one site, from the air (two per film at most);
+  # doodle = one drawn joke per film at most. Take a name out to stop the planner using it.
+  enabledTypes: [chart, document, quote, number, timeline, scene3d, photo, footage, map, flow, statement, insight, share, change, cutout, scene, table, pricetag, zoom, doodle]
+  minEvidenceShare: 0.25   # charts, documents, timelines, shares, the worked calculation and 3D scenes
+  minRealShare: 0.25       # photographs, film and real source pages (also behind numbers and lines of type)
+  minAnimatedShare: 0.4    # animated 3D scenes, charts, maps, diagrams: what a viewer can't get from a stock library
+  maxStillShare: 0.25      # photographs filling the frame. Film and animation carry the rest
+  maxCutouts: 2            # drawn objects per film: more than that starts to look like clip art
   maxAiShare: 0.25
   maxSameTypeSeconds: 20
   shotSeconds: [3, 8]
+  # The first half minute decides who stays, so it is cut faster (measured on fern, one of the best
+  # documentary channels: about 1.4 s a shot at the start, about 6 s later on).
+  opening: { seconds: 30, average: 3.5, shortest: 1.4 }
   wordsPerMinute: 155      # for estimating timing before the voice exists
 
 assets:
-  # Wikimedia asks API clients for a descriptive User-Agent. Add your own contact address if you like;
-  # nothing personal is sent by default.
+  # Wikimedia allows 10 searches a minute, or 200 if this text includes a contact: a web address or an
+  # email, e.g. "my-tool/1.0 (https://example.com)". It is sent to Wikimedia, Openverse and the Internet
+  # Archive. Nothing personal is sent by default.
   wikimediaUserAgent: "faceless-pipeline/0.1 (archival photo search)"
   musicDir: library/music  # optional; each track needs an entry in library/music/index.json
+  # Modern stock film. Set PEXELS_API_KEY and/or PIXABAY_API_KEY (both free) and restart; without a key
+  # only old public-domain film and Wikimedia Commons are searched. Or drop clips into footageDir, named
+  # for what they show ("shoppers-pushing-carts.mp4").
+  footageDir: library/footage
   openverse: true          # also search Openverse (Flickr, museums); only CC0, CC BY and public domain
+  aerial: true             # pictures from the air for zooms: USGS (US, down to a building) and NASA
+                           # (elsewhere, down to the town), both public domain. The place's name is
+                           # looked up in OpenStreetMap; the credit for both is added by itself
+  earthStudio: true        # make each zoom in Google Earth Studio: 3D cities, sharp anywhere. Free. Sign in once
+                           # with: npm run pipe -- earth-login. Google bars it from adverts.
+                           # Skip it for one video with: npm run pipe -- earth <id> --skip
+  pageShots: true          # photograph the real source page for document shots (primary sources only)
   pickByEye: true          # the model looks at the candidates and picks the one that fits, or none
 
 voice:
@@ -100,10 +126,13 @@ voice:
   #   stability: null = ElevenLabs' default; lower is more expressive, higher more consistent.
   #   directions: true adds delivery tags ([dry], [curious]) checked not to change a word. Off by
   #   default until you've listened to a test: some tags can be read aloud or misread as sound effects.
+  # kokoro: a free, natural voice that runs on this computer (Apache 2.0; npm install kokoro-js).
+  #   Good for judging a cut before the channel's own narrator exists.
   # sapi: Windows' built-in voice, free and robotic, for testing timing and the render.
   # fish: Fish Audio Drama 3 (set FISH_API_KEY; voiceId = the voice's reference_id); $50 per million characters.
   # recorded: your own voice. Read outputs/teleprompter.html, then: npm run pipe -- voice-file <id> <audio file>
   provider: elevenlabs
+  kokoro: { voice: af_heart, speed: 0.96 }
   sapiVoice: ""            # empty = the system default voice
   fish: { voiceId: "", model: drama-3, directions: true }
   elevenlabs: { voiceId: "", modelId: eleven_v4, stability: null, directions: false, outputFormat: mp3_44100_192 }
@@ -122,9 +151,10 @@ sound:
   # auto: a track from library/music if there is one, else an original score composed in code for this
   # video (no licence to clear, nothing to claim). Or: library, generated, none.
   music: auto
-  musicUnderLu: -20        # music loudness relative to the narrator while they speak
-  musicOpenLu: -9          # and in the pauses
-  sfx: true                # paper, pencil, stamp and camera sounds, timed to the picture
+  musicWhere: moments      # moments = opening, chapter turns, the reveal and the ending; throughout = always
+  musicUnderLu: -25        # music loudness relative to the narrator while they speak
+  musicOpenLu: -19         # and in the pauses: a small lift, never a swell
+  sfx: true                # a highlighter on a page, a page turning for a chapter: a handful per film
   sfxGainDb: 0             # turn all of them up or down
 
 blender:
@@ -167,10 +197,18 @@ publish:
   # someone searching in Spanish or Hindi finds the video (YouTube's auto-dubbing serves the audio).
   # Names, numbers, sources and disclosures stay as written. Empty list = English only.
   localizations: [es, pt, fr, de, hi]
+  # The weekly slot each video goes public in (`publish <id> --at next`, and the control panel's
+  # suggestion). On the audience's clock, so it stays put when US clocks change. A slot another video
+  # already holds is skipped. The evidence is in README, "When to publish"; revisit after ~10 videos.
+  schedule:
+    timeZone: America/New_York
+    video: { day: sunday, time: "10:00" }   # 8:30 p.m. in India (7:30 p.m. during US summer time)
+    short: { day: friday, time: "16:00" }   # the first Friday after its long video
 
 links:
   site: ""                     # e.g. https://yourdomain.com; written guides live at <site>/<video id>/
   newsletter: ""               # newsletter sign-up URL
+  channel: https://www.youtube.com/@halfpenny-tv
 
 tutorial:
   # The tutorial channel keeps its own data in tutorials/ (videos, history, site), separate from documentaries.

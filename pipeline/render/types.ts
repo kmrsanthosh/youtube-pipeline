@@ -19,23 +19,56 @@ export interface Place {
   highlight: boolean;
 }
 
+/** Objects the cut-out shot can draw (render/shots/things.tsx). */
+export type Thing =
+  | "card" | "member_card" | "cart" | "receipt" | "price_tag" | "store" | "warehouse" | "box" | "truck" | "ship" | "plane" | "car" | "factory" | "office" | "bank" | "house" | "coins" | "banknote" | "phone" | "laptop"
+  | "server" | "calendar" | "clock" | "door" | "key" | "padlock" | "document" | "gavel" | "person" | "chair" | "barrel" | "pill" | "burger" | "shirt" | "film" | "disc" | "lightbulb" | "scales" | "bag";
+
+/** A real photograph behind a figure or a line of type. */
+export interface Backdrop {
+  src: string;
+  credit: string;
+  focus: { x: number; y: number };
+}
+
+export type SceneKind = "split" | "stacks" | "subtract" | "crowd" | "gate" | "aisle";
+export interface SceneItem {
+  label: string;
+  display: string;
+  value: number;
+  highlight: boolean;
+}
+
+export type Pose = "stand" | "shrug" | "point" | "cheer" | "slump" | "run";
+
 export type ShotData =
   | { type: "chart"; kind: "bar"; unit: string; bars: Bar[] }
-  | { type: "chart"; kind: "line"; unit: string; series: { name: string; points: { x: string; y: number; display: string }[] }[]; highlightX: string | null; ticks?: { y: number; display: string }[] }
+  | { type: "chart"; kind: "line"; unit: string; xs?: string[]; series: { name: string; points: { i?: number; x: string; y: number; display: string }[] }[]; highlightX: string | null; ticks?: { y: number; display: string }[] }
   | { type: "share"; value: number; display: string; label: string; rest: string | null }
-  | { type: "document"; title: string; publisher: string; before: string; quote: string; after: string }
-  | { type: "quote"; text: string; attribution: string; portrait?: { src: string; credit: string; focus: { x: number; y: number } } | null }
-  | { type: "number"; display: string; label: string }
-  | { type: "statement"; text: string; emphasis: string | null }
-  | { type: "insight"; inputs: { label: string; display: string }[]; working: string; result: string; label: string }
+  | { type: "document"; title: string; publisher: string; before: string; quote: string; after: string; scan?: { src: string; width: number; height: number; lines: { x: number; y: number; w: number; h: number }[] } | null }
+  | { type: "quote"; text: string; attribution: string; emphasis?: string | null; portrait?: { src: string; credit: string; focus: { x: number; y: number } } | null }
+  | { type: "number"; display: string; label: string; backdrop?: Backdrop | null }
+  | { type: "statement"; text: string; emphasis: string | null; backdrop?: Backdrop | null }
+  | { type: "insight"; inputs: { label: string; display: string }[]; working: string; result: string; label: string; parts?: [number, number] | null }
+  | { type: "change"; from: string; to: string; when: string; since: number | null; until: number; up: boolean }
+  | { type: "cutout"; items: { thing: Thing; label: string | null; display: string | null; many: boolean; mark: "none" | "cross" | "circle" }[] }
   | { type: "flow"; nodes: { label: string; display: string | null; highlight: boolean }[]; links: { from: number; to: number; label: string | null }[] }
   | { type: "timeline"; items: { date: string; label: string }[]; current: number }
   | { type: "map"; us: boolean; places: Place[]; route: boolean }
   /** `track`: where each bar's foot is on screen (0..1) at each frame of the Blender clip. */
   | { type: "scene3d"; unit: string; bars: Bar[]; clip: string | null; track?: [number, number][][] | null }
+  /** An animated 3D scene. `value` is a percentage for split, 0..1 for crowd, the amount itself for stacks and subtract. `whole` says what a split takes apart. */
+  | { type: "scene"; kind: SceneKind; items: SceneItem[]; rest: SceneItem | null; whole?: string | null }
+  /** Companies side by side, or the same ones in order then and now (cells hold the value, for the order). */
+  | { type: "table"; kind: "compare" | "ranking"; columns: string[]; rows: { name: string; cells: { display: string; value: number }[]; highlight: boolean }[] }
+  /** Figures hung on a photograph of the product; without a photograph the tags lie on the desk. */
+  | { type: "pricetag"; tags: { display: string; label: string }[]; photo: (Backdrop & { aspect: number; treatment: "full" | "print" }) | null }
+  /** Falling from the country to the town to the site. Widths in metres; outline as in schemas.ts. */
+  | { type: "zoom"; layers: { src: string; width: number }[]; town: number; site: number; outline: [number, number][] | null; close: boolean; places: string[]; credit: string; /** Made in Google Earth Studio, with its own credit in the picture. */ clip: { src: string; seconds: number; /** The site is dead centre: ring it this wide. */ ring: number | null; /** Printed under Google's own mark, which can vanish on a white roof. */ credit: string } | null }
+  | { type: "doodle"; figures: { who: Thing | "person"; pose: Pose; holds: Thing | null; label: string | null; says: string | null }[]; caption: string }
   | { type: "photo"; src: string; credit: string; caption?: string | null; aspect?: number; focus?: { x: number; y: number }; treatment?: "full" | "print" }
-  | { type: "footage"; src: string; credit: string; caption: string | null }
-  | { type: "chapter"; index: number; title: string };
+  | { type: "footage"; src: string; credit: string; caption: string | null; rate?: number }
+  | { type: "chapter"; index: number; title: string; backdrop?: Backdrop | null };
 
 /** How a shot arrives. The outgoing shot plays the other half of the same move. */
 export interface Enter {
@@ -55,6 +88,8 @@ export interface RenderShot {
   /** A handwritten margin aside (a few words), or null. */
   note: string | null;
   enter?: Enter;
+  /** Told by lamplight: the harder middle of a story. */
+  evening?: boolean;
   /** When each element of the shot is spoken, in frames from the shot's start. */
   cues?: number[];
   data: ShotData;

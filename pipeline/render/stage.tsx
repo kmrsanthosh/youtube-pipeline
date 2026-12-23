@@ -22,6 +22,8 @@ export interface ShotInfo {
   enter: Enter;
   /** The film's opening shot is already in place on its first frame. */
   first?: boolean;
+  /** Lit by a lamp on a dark desk. */
+  evening?: boolean;
 }
 export const ShotContext = createContext<ShotInfo>({ id: "x", pre: 0, dur: 150, cues: [], noteAt: 40, enter: { kind: "cut", dir: [0, 0], frames: 0 } });
 
@@ -83,10 +85,18 @@ export const Cam: React.FC<{ keys?: CamKey[]; push?: number; desk?: boolean; chi
   );
 };
 
-export const Desk: React.FC<{ transform?: string }> = ({ transform }) => (
+export const Desk: React.FC<{ transform?: string; dark?: boolean }> = ({ transform, dark }) => {
+  const { evening } = useContext(ShotContext);
+  return (
   <div style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080, transform, transformOrigin: "0 0" }}>
-    <div style={{ position: "absolute", left: -960, top: -1080, width: 3840, height: 4320, backgroundColor: C.desktop, backgroundImage: TEX.desk, backgroundSize: "1920px 1080px", backgroundPosition: "960px 0px", backgroundBlendMode: "multiply" }} />
+    <div style={{ position: "absolute", left: -960, top: -1080, width: 3840, height: 4320, backgroundColor: (dark ?? evening) ? C.night : C.desktop, backgroundImage: TEX.desk, backgroundSize: "1920px 1080px", backgroundPosition: "960px 0px", backgroundBlendMode: "multiply" }} />
   </div>
+  );
+};
+
+/** A desk lamp: warm on the paper, dark at the edges of the room. */
+export const Lamp: React.FC = () => (
+  <AbsoluteFill style={{ pointerEvents: "none", mixBlendMode: "multiply", background: "radial-gradient(ellipse 72% 78% at 50% 44%, #FFF6E2 0%, #FBE9C9 46%, #A98F72 82%, #6B5847 100%)" }} />
 );
 
 export type Stock = "plain" | "ledger" | "ruled" | "kraft" | "card";
@@ -119,7 +129,7 @@ export const Sheet: React.FC<{
 }> = ({ x, y, w, h, stock = "plain", tilt, seed, at, under = 0, fix = null, land, style, children }) => {
   const { f, pre, enter, first } = useShot();
   const rot = tilt ?? (rand(`${seed}rot`) - 0.5) * 1.6;
-  const lands = land ?? (at !== undefined || (!first && (enter.kind === "cut" || enter.kind === "fade")));
+  const lands = land ?? (at !== undefined || (!first && enter.kind === "cut"));
   const t0 = at ?? -pre;
   const p = lands ? settle(f, t0, t0 + 13) : 1;
   const o = lands ? interpolate(f, [t0, t0 + 4], [at === undefined ? 0.35 : 0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) : 1;

@@ -16,6 +16,7 @@ import { VideoStore } from "./core/store";
 import type { RunContext } from "./pipeline";
 import { PackageSchema, PublishRecordSchema, QaSchema, TimingsSchema, type PublishRecord } from "./schemas";
 import { writeGuide } from "./stages/owned";
+import { FINAL_FILES } from "./stages/qa";
 import { DossierSchema, OutlineSchema, ScriptSchema } from "./schemas";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -23,7 +24,9 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 // ---------- Publish ----------
 
 export function buildUpload(store: VideoStore, config: Config, publishAt: string, thumbnail: number) {
-  if (!store.state().approvals.C) throw new Error("the final cut isn't approved (checkpoint C)");
+  const approval = store.state().approvals.C;
+  if (!approval) throw new Error("the final cut isn't approved (checkpoint C)");
+  if (approval.hash !== store.hashFiles(FINAL_FILES)) throw new Error("the film has changed since you approved it: watch it again and approve it (checkpoint C)");
   if (store.state().stages.package?.status !== "done") throw new Error("package the video first: npm run pipe -- run <id>");
   const pkg = PackageSchema.parse(store.readJson("package/package.json"));
   const when = new Date(publishAt);
@@ -152,10 +155,11 @@ export async function pullAnalytics(dataRoot: string, ids: string[]): Promise<{ 
     if (start > today) continue;
     const stats = await ya.stats(pub.videoId, start, today);
     const curve = await ya.retention(pub.videoId, start, today);
+    const terms = await ya.searchTerms(pub.videoId, start, today).catch(() => []); // too few views to report yet
     const timings = TimingsSchema.parse(store.readJson("voice/timings.json"));
     const retention = traceRetention(curve, timings.durationMs + 1500, timedSentences(timings.words));
-    store.writeJson(`analytics/${today}.json`, { date: today, stats, curve, retention });
-    const report = retentionMarkdown(id, pub, stats, retention);
+    store.writeJson(`analytics/${today}.json`, { date: today, stats, curve, retention, terms });
+    const report = `${retentionMarkdown(id, pub, stats, retention)}\n\n${searchTermsMarkdown(terms, store.has("package/description.txt") ? `${pub.title} ${store.readText("package/description.txt")}` : pub.title)}`;
     store.writeText("analytics/latest.md", report);
     fs.mkdirSync(path.join(dataRoot, "data"), { recursive: true });
     fs.appendFileSync(path.join(dataRoot, "data", "analytics.jsonl"), JSON.stringify({ id, date: today, ...stats, at30s: retention.at30s }) + "\n");
@@ -181,6 +185,13 @@ export function retentionMarkdown(id: string, pub: { title: string; url: string 
     "",
     `<!-- ${id} -->`,
   ].join("\n");
+}
+
+/** The searches that bring viewers, and which of their words the title and description never use. */
+export function searchTermsMarkdown(terms: { term: string; views: number }[], text: string): string {
+  const known = new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+  const missing = (t: string) => (t.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []).filter((w) => !known.has(w));
+  return ["## Searches that found it", ...(terms.length ? terms.slice(0, 15).map((t) => `- "${t.term}": ${t.views} views${missing(t.term).length ? ` (not in the title or description: ${missing(t.term).join(", ")})` : ""}`) : ["- none reported yet"])].join("\n");
 }
 
 export async function weeklyMemo(llm: Llm, ctx: Pick<RunContext, "bible" | "dataRoot">, history: HistoryRow[]): Promise<string> {
@@ -222,6 +233,7 @@ const KIT = [
   ["assets/ledger.json", "License record of every visual"],
   ["voice/ledger.json", "Narration record"],
   ["scenes3d/ledger.json", "Blender scenes (own work)"],
+  ["earth/ledger.json", "Google Earth Studio shots"],
   ["sound/ledger.json", "Original score and sound effects (own work)"],
   ["qa.md", "Automatic QA report"],
   ["package/description.txt", "Published description with sources and credits"],

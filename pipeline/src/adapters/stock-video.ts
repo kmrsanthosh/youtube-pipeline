@@ -1,0 +1,109 @@
+// Modern stock film. Two free services with a key (Pexels, Pixabay) and a folder of your own clips.
+// Stock is generic: it shows a shopper, not this company's shopper, and the picker is told so.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { ffmpeg, probeVideo } from "../core/media";
+import type { FootageCandidate, FootageSearch } from "../ports/assets";
+import { downloadTo } from "./wikimedia";
+
+const UA = "faceless-pipeline/0.1 (stock film search)";
+const MAX_BYTES = 300e6;
+
+async function json<T>(name: string, url: string, headers: Record<string, string> = {}): Promise<T> {
+  const res = await fetch(url, { headers: { "User-Agent": UA, ...headers }, signal: AbortSignal.timeout(30_000) });
+  // The address can hold the key, so it is never part of the message.
+  if (!res.ok) throw new Error(`${name} HTTP ${res.status}`);
+  return (await res.json()) as T;
+}
+
+/** The smallest version that still fills a 1080p frame, else the largest there is. */
+export function bestFile<T extends { width: number; height: number }>(files: T[]): T | undefined {
+  const wide = files.filter((f) => f.width > f.height).sort((a, b) => a.height - b.height);
+  return wide.find((f) => f.height >= 1080) ?? wide.at(-1);
+}
+
+interface PexelsVideo { id: number; url: string; image: string; duration: number; user: { name: string }; video_files: { link: string; file_type: string; width: number | null; height: number | null }[] }
+/** "https://www.pexels.com/video/a-woman-pushing-a-cart-1234/" says what the clip shows. */
+const slugTitle = (url: string) => (url.split("/").filter(Boolean).at(-1) ?? "").replace(/-?\d+$/, "").replace(/-/g, " ").trim();
+
+export class PexelsFootage implements FootageSearch {
+  readonly name = "pexels";
+  constructor(private readonly key: string) {}
+  async search(text: string): Promise<FootageCandidate[]> {
+    const q = new URLSearchParams({ query: text, per_page: "8", orientation: "landscape" });
+    const { videos } = await json<{ videos: PexelsVideo[] }>("Pexels", `https://api.pexels.com/v1/videos/search?${q}`, { Authorization: this.key });
+    return videos.flatMap((v) => {
+      const f = bestFile(v.video_files.filter((x): x is typeof x & { width: number; height: number } => x.file_type === "video/mp4" && Boolean(x.width && x.height)));
+      return f ? [{
+        title: slugTitle(v.url) || text, pageUrl: v.url, downloadUrl: f.link, previewUrl: v.image, via: "Pexels", width: f.width, height: f.height, mime: "video/mp4", author: v.user.name,
+        license: "Pexels License", licenseUrl: "https://www.pexels.com/license/", attributionRequired: false, allowsTvAndLicensing: false, fingerprint: `pexels:${v.id}`, durationSec: v.duration,
+      }] : [];
+    });
+  }
+  download(c: FootageCandidate, file: string): Promise<void> {
+    return downloadTo(c.downloadUrl, file, UA, MAX_BYTES);
+  }
+}
+
+interface PixabayVideo { id: number; pageURL: string; tags: string; duration: number; user: string; isAiGenerated?: boolean; videos: Record<string, { url: string; width: number; height: number; thumbnail?: string }> }
+export class PixabayFootage implements FootageSearch {
+  readonly name = "pixabay";
+  constructor(private readonly key: string) {}
+  async search(text: string): Promise<FootageCandidate[]> {
+    const q = new URLSearchParams({ key: this.key, q: text.slice(0, 100), video_type: "film", safesearch: "true", per_page: "8" });
+    const { hits } = await json<{ hits: PixabayVideo[] }>("Pixabay", `https://pixabay.com/api/videos/?${q}`);
+    return hits.flatMap((v) => {
+      const f = bestFile(Object.values(v.videos).filter((x) => x.url));
+      // Film made by a model is not a picture of anything.
+      return f && !v.isAiGenerated && !/\bai[- ]generated\b/i.test(v.tags) ? [{
+        title: v.tags, pageUrl: v.pageURL, downloadUrl: f.url, previewUrl: f.thumbnail, via: "Pixabay", width: f.width, height: f.height, mime: "video/mp4", author: v.user,
+        license: "Pixabay Content License", licenseUrl: "https://pixabay.com/service/license-summary/", attributionRequired: false, allowsTvAndLicensing: false, fingerprint: `pixabay:${v.id}`, durationSec: v.duration,
+      }] : [];
+    });
+  }
+  download(c: FootageCandidate, file: string): Promise<void> {
+    return downloadTo(c.downloadUrl, file, UA, MAX_BYTES);
+  }
+}
+
+interface OwnClip { file: string; title?: string; author?: string; license?: string; licenseUrl?: string; url?: string }
+/**
+ * library/footage/: clips you filmed or downloaded yourself. The file name says what it shows
+ * ("shoppers-pushing-carts.mp4"); index.json can add the title, author, license and url of each file.
+ */
+export class OwnFootage implements FootageSearch {
+  readonly name = "library/footage";
+  constructor(private readonly dir: string) {}
+  async search(text: string): Promise<FootageCandidate[]> {
+    if (!fs.existsSync(this.dir)) return [];
+    const stem = (w: string) => w.toLowerCase().replace(/(ies|es|s|ing)$/, "");
+    const words = (s: string) => new Set(s.split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2).map(stem));
+    const index = path.join(this.dir, "index.json");
+    const notes: OwnClip[] = fs.existsSync(index) ? (JSON.parse(fs.readFileSync(index, "utf8")) as OwnClip[]) : [];
+    const want = [...words(text)];
+    const out: FootageCandidate[] = [];
+    for (const file of fs.readdirSync(this.dir).filter((f) => /\.(mp4|mov|webm|mkv)$/i.test(f)).sort()) {
+      const n = notes.find((x) => x.file === file);
+      const title = n?.title ?? path.parse(file).name.replace(/[-_]+/g, " ");
+      const has = words(title);
+      if (!want.length || want.filter((w) => has.has(w)).length < Math.min(2, want.length)) continue;
+      const full = path.join(this.dir, file);
+      const v = await probeVideo(full);
+      // A look at it for the picker, small enough to travel in the request.
+      const still = path.join(os.tmpdir(), `own-${process.pid}-${out.length}.png`);
+      await ffmpeg(["-ss", (v.seconds / 2).toFixed(2), "-i", full, "-frames:v", "1", "-vf", "scale=480:-2", still]);
+      const previewUrl = `data:image/png;base64,${fs.readFileSync(still).toString("base64")}`;
+      fs.rmSync(still, { force: true });
+      out.push({
+        title, pageUrl: n?.url ?? "", previewUrl, downloadUrl: full, via: "", width: v.width, height: v.height, mime: "video/mp4", author: n?.author ?? null, license: n?.license ?? "Supplied by the channel", licenseUrl: n?.licenseUrl ?? null,
+        attributionRequired: false, allowsTvAndLicensing: false, fingerprint: `own:${file}`, durationSec: v.seconds,
+      });
+    }
+    return out;
+  }
+  async download(c: FootageCandidate, file: string): Promise<void> {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.copyFileSync(c.downloadUrl, file);
+  }
+}

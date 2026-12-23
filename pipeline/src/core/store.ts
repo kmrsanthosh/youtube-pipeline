@@ -163,9 +163,27 @@ export class VideoStore {
     const h = crypto.createHash("sha256");
     for (const rel of rels) {
       h.update(rel + "\0");
-      h.update(this.has(rel) ? fs.readFileSync(this.path(rel)) : "<missing>");
+      if (this.has(rel)) updateFromFile(h, this.path(rel));
+      else h.update("<missing>");
       h.update("\0");
     }
     return h.digest("hex");
   }
+}
+
+/** Feeds a file to a hash piece by piece: a full-length 4K film is larger than Node will read at once. */
+function updateFromFile(h: crypto.Hash, file: string): void {
+  const fd = fs.openSync(file, "r");
+  try {
+    const buf = Buffer.allocUnsafe(8 << 20);
+    for (let n = fs.readSync(fd, buf, 0, buf.length, null); n > 0; n = fs.readSync(fd, buf, 0, buf.length, null)) h.update(buf.subarray(0, n));
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+export function sha256File(file: string): string {
+  const h = crypto.createHash("sha256");
+  updateFromFile(h, file);
+  return h.digest("hex");
 }

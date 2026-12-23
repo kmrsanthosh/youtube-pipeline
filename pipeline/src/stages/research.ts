@@ -7,7 +7,7 @@ import type { Stage, StageContext } from "../core/runner";
 import { sha256 } from "../core/store";
 import { cached, extractUrls, mapLimit, normalizeUrl } from "../core/util";
 import { checkQuote, normalizeForMatch } from "../checks/quotes";
-import { valueAppearsIn } from "../checks/numbers";
+import { asFraction, untracedNumbers, valueAppearsIn } from "../checks/numbers";
 import {
   ClaimsLlm,
   DossierLlm,
@@ -21,6 +21,7 @@ import {
 
 const BLOCKED_DOMAINS = ["wikipedia.org", "youtube.com", "tiktok.com", "facebook.com", "instagram.com", "x.com", "twitter.com", "reddit.com"];
 const MAX_CLAIMS_PER_SOURCE = 25;
+const SPARE_SOURCES = 6;
 
 export interface ResearchOptions {
   name: string;
@@ -42,7 +43,7 @@ export function makeResearchStage(opts: ResearchOptions): Stage {
   // Only what research reads from state: the topic and angle (notes are hashed by the runner).
   extraHash: (ctx) => {
     const s = ctx.store.state();
-    return JSON.stringify([s.topic, s.angleHint]);
+    return JSON.stringify([s.topic, s.angleHint, "percentages as fractions"]); // older dossiers may hold 38 for 38%: rebuilt, from the cached extractions
   },
   outputs: [opts.out],
   prompts: [opts.discoverPrompt, "research-select", "research-extract", "research-dossier"],
@@ -93,6 +94,7 @@ export function makeResearchStage(opts: ResearchOptions): Stage {
       const p = loadPrompt(ctx.root, "research-select", {
         topic: state.topic,
         max: config.research.maxSourcesToSnapshot,
+        spares: SPARE_SOURCES,
         minPrimary: config.research.minPrimarySources,
         candidates: [...candidates.values()].map((c) => `- ${c.url} | ${c.title}`).join("\n"),
         notes: discover.text.slice(0, 8000),
@@ -110,7 +112,7 @@ export function makeResearchStage(opts: ResearchOptions): Stage {
     // 3. Snapshot each source: a private text copy for fact-checking and appeals.
     const today = new Date().toISOString().slice(0, 10);
     const previous = store.has("sources.json") ? store.readJson<Source[]>("sources.json") : [];
-    const snapshots = await mapLimit(pick.sources.slice(0, config.research.maxSourcesToSnapshot), 4, async (s) => {
+    const snapshot = async (s: (typeof pick.sources)[number]) => {
       try {
         const doc = await ctx.fetcher.fetchText(s.url);
         if (doc.text.length < 500) throw new Error(`only ${doc.text.length} characters of text`);
@@ -122,10 +124,10 @@ export function makeResearchStage(opts: ResearchOptions): Stage {
         log.warn(`skipped source ${s.url}: ${(e as Error).message}`);
         return null;
       }
-    });
+    };
+    const snapshots = await takeUntil(pick.sources, config.research.maxSourcesToSnapshot, (batch) => mapLimit(batch, 4, snapshot));
     const sources: Source[] = [];
     for (const snap of snapshots) {
-      if (!snap) continue;
       const id = `S${sources.length + 1}`;
       const file = `sources/${id}.txt`;
       // An unchanged page keeps its first retrieval date, so the date stays honest across re-runs.
@@ -176,14 +178,14 @@ export function makeResearchStage(opts: ResearchOptions): Stage {
     for (const { src, text, claims: raw } of perSource) {
       const norm = normalizeForMatch(text);
       for (const c of raw) {
-        const base = { text: c.text, kind: c.kind, value: c.value, unit: c.unit, source: src.id, quote: c.quote, url: src.url, retrieved: src.retrieved };
+        const base = { text: c.text, kind: c.kind, value: c.value, unit: c.unit, source: src.id, quote: c.quote, ...(c.speaker ? { speaker: c.speaker } : {}), url: src.url, retrieved: src.retrieved };
         const q = checkQuote(c.quote, text, norm);
         let reason = q.ok ? null : `quote check: ${q.reason}`;
-        if (!reason && c.kind === "number" && c.value !== null && !valueAppearsIn(c.value, c.quote)) {
+        if (!reason && c.kind === "number" && c.value !== null && !valueAppearsIn(c.value, c.quote, c.unit)) {
           reason = `number check: ${c.value} does not appear in the quote`;
         }
         if (reason) rejected.push({ id: `r${rejected.length + 1}`, ...base, reason });
-        else claims.push({ id: `c${claims.length + 1}`, ...base });
+        else claims.push({ id: `c${claims.length + 1}`, ...base, value: c.value === null ? null : asFraction(c.value, c.unit, c.quote) });
       }
     }
     log.info(`claims: ${claims.length} verified, ${rejected.length} dropped by the quote and number checks`);
@@ -229,7 +231,14 @@ export function makeResearchStage(opts: ResearchOptions): Stage {
     const dossier: Dossier = {
       topic: state.topic,
       summary: organized.summary,
-      timeline: organized.timeline.map((t) => ({ ...t, claims: clean(t.claims) })),
+      // Timeline entries are drawn on screen, so each needs a verified claim that has its year and numbers.
+      timeline: organized.timeline.map((t) => ({ ...t, claims: clean(t.claims) })).filter((t) => {
+        const cited = claims.filter((c) => t.claims.includes(c.id));
+        const loose = untracedNumbers(`${/\d{4}/.exec(t.date)?.[0] ?? ""} ${t.event}`, cited);
+        if (cited.length && !loose.length) return true;
+        log.warn(`timeline: left out "${t.date}: ${t.event}" (${cited.length ? `${loose.join(", ")} not in its claims` : "no verified claim"})`);
+        return false;
+      }),
       entities: organized.entities.map((t) => ({ ...t, claims: clean(t.claims) })),
       disputed: organized.disputed.map((t) => ({ ...t, claims: clean(t.claims) })),
       surprising: organized.surprising.map((t) => ({ ...t, claims: clean(t.claims) })),
@@ -254,6 +263,17 @@ export function makeResearchStage(opts: ResearchOptions): Stage {
     return { status: "done", message: `${sources.length} sources, ${claims.length} verified claims` };
   },
   };
+}
+
+/** The first `want` that work, in order: each one that fails is replaced by the next in line. */
+export async function takeUntil<T, R>(list: T[], want: number, attempt: (batch: T[]) => Promise<(R | null)[]>): Promise<R[]> {
+  const got: R[] = [];
+  for (let at = 0; at < list.length && got.length < want; ) {
+    const batch = list.slice(at, at + want - got.length);
+    at += batch.length;
+    for (const r of await attempt(batch)) if (r !== null) got.push(r);
+  }
+  return got;
 }
 
 export function measureStandards(

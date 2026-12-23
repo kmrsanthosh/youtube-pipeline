@@ -8,22 +8,30 @@ import { channelBrief, loadPrompt } from "../core/prompts";
 import type { HistoryRow } from "../core/runner";
 import { SlateLlm, type Slate } from "../schemas";
 
-/** Expected-value weights; tune from analytics later (stage 15). */
-const WEIGHTS: Record<keyof Slate["topics"][number]["scores"], number> = {
-  demand: 0.22,
-  competition: 0.1,
-  tier1Appeal: 0.16,
-  sponsorFit: 0.08,
-  durability: 0.12,
-  primarySources: 0.14,
-  legalSafety: 0.12,
-  productionEase: 0.06,
-};
+type Scores = Slate["topics"][number]["scores"];
 
-export function expectedValue(scores: Slate["topics"][number]["scores"]): number {
-  let total = 0;
-  for (const [k, w] of Object.entries(WEIGHTS)) total += w * Math.max(0, Math.min(10, scores[k as keyof typeof WEIGHTS]));
-  return Math.round(total * 10) / 10;
+/**
+ * What a video earns is views times what each view is worth, so the two are multiplied, not added:
+ * a huge audience no advertiser wants, or a rich subject nobody clicks, can't score well on one
+ * strength alone. Whether we can make it well and safely comes in the same way. The weights are
+ * judgement, not measurement; tune them from the channel's own analytics once there are some.
+ */
+const PARTS: { power: number; of: Partial<Record<keyof Scores, number>> }[] = [
+  // Will people come, and stay? In 408 videos from 14 explainer channels, everyday subjects and things in
+  // trouble each drew about half as much again as the same channel's other videos (research_notes/
+  // "YouTube discovery"/explainer_channels_study_2026-12.md). Weighted modestly: the study looked for hits.
+  { power: 0.5, of: { demand: 0.3, storyPull: 0.27, everyday: 0.15, trouble: 0.1, competition: 0.1, durability: 0.08 } },
+  { power: 0.3, of: { tier1Appeal: 0.35, advertiserValue: 0.3, adSafety: 0.2, sponsorFit: 0.15 } }, // what is a view worth?
+  { power: 0.2, of: { primarySources: 0.45, legalSafety: 0.4, productionEase: 0.15 } }, // can we make it well, and safely?
+];
+
+export function expectedValue(scores: Scores): number {
+  const s = (k: keyof Scores) => Math.max(0, Math.min(10, scores[k])) / 10;
+  let total = 1;
+  for (const p of PARTS) total *= Object.entries(p.of).reduce((n, [k, w]) => n + w * s(k as keyof Scores), 0) ** p.power;
+  // A subject YouTube limits ads on, or one that invites a lawsuit, isn't rescued by anything else.
+  const gate = Math.min(1, s("adSafety") / 0.4, s("legalSafety") / 0.4);
+  return Math.round(total * gate * 100) / 10;
 }
 
 export async function runScout(opts: {
@@ -85,6 +93,8 @@ function slateMarkdown(slate: (Slate["topics"][number] & { ev: number })[], date
       t.pitch,
       "",
       `*Lane:* ${t.lane.replace(/_/g, " ")} · *${t.evergreen ? "Evergreen" : "News-pegged"}*`,
+      "",
+      `**Scores:** viewers ${t.scores.demand}, story ${t.scores.storyPull}, everyday ${t.scores.everyday}, trouble ${t.scores.trouble}, room ${t.scores.competition} · US/UK/CA/AU ${t.scores.tier1Appeal}, advertisers ${t.scores.advertiserValue}, ad safety ${t.scores.adSafety}, sponsors ${t.scores.sponsorFit}`,
       "",
       `**Evidence:** ${t.evidence}`,
       "",

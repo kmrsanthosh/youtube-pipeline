@@ -1,6 +1,8 @@
 // Number checks: a claim's value must appear in its quote, and every number spoken in the script
 // must come from a claim the paragraph cites.
 
+import { parseUnit } from "./units";
+
 export interface FoundNumber {
   raw: string;
   /** Character offset in the text. */
@@ -8,6 +10,12 @@ export interface FoundNumber {
   /** Every reading of the number that could match: 38% -> 38 and 0.38; $4.2 billion -> 4.2 and 4.2e9. */
   candidates: number[];
   isYear: boolean;
+  /** The number as written: 4.2 for "$4.2 billion". */
+  value: number;
+  /** With its scale word applied (4.2e9), or null when none was written. */
+  scaled: number | null;
+  percent: boolean;
+  negative: boolean;
 }
 
 const SCALE: Record<string, number> = {
@@ -39,14 +47,15 @@ export function findNumbers(text: string): FoundNumber[] {
     const n = Number(intPart + (m[3] ?? ""));
     if (!Number.isFinite(n)) continue;
     const suffix = (m[4] ?? "").toLowerCase().trim();
-    const isYear = !m[3] && !suffix && /^(1[6-9]|20)\d{2}$/.test(intPart);
+    const isYear = !m[3] && !suffix && /^(1[6-9]|20)\d{2}$/.test(m[2] ?? "") && !/\$/.test(m[0]);
     const candidates = new Set<number>([n]);
-    if (suffix === "%" || suffix.startsWith("percent") || suffix.startsWith("per cent")) {
+    const percent = suffix === "%" || suffix.startsWith("percent") || suffix.startsWith("per cent");
+    if (percent) {
       candidates.add(n / 100);
     } else if (suffix && SCALE[suffix]) {
       candidates.add(n * SCALE[suffix]);
     }
-    out.push({ raw: m[0].trim(), at: m.index ?? 0, candidates: [...candidates], isYear });
+    out.push({ raw: m[0].trim(), at: m.index ?? 0, candidates: [...candidates], isYear, value: n, scaled: SCALE[suffix] ? n * SCALE[suffix] : null, percent, negative: Boolean(m[1]) });
   }
   return out;
 }
@@ -57,16 +66,32 @@ function close(a: number, b: number): boolean {
   return Math.abs(a - b) <= scale * 0.005 + 1e-9;
 }
 
-/** Does `value` appear (in some reading, sign ignored) among the numbers in `text`? */
-export function valueAppearsIn(value: number, text: string): boolean {
+/** Do two written numbers say the same thing? A year is exact, and "3.3 million" is not "3.3 billion". */
+function agree(f: FoundNumber, g: FoundNumber): boolean {
+  if (f.isYear || g.isYear) return f.value === (g.scaled ?? g.value);
+  if (f.percent && (g.scaled !== null || /\$/.test(g.raw))) return false;
+  if (f.scaled !== null) return close(f.scaled, g.scaled ?? g.value);
+  return close(f.value, g.value) || (g.scaled !== null && close(f.value, g.scaled));
+}
+
+/**
+ * Does a written number state this claim value? Without a unit, any reasonable reading counts.
+ * `raw`: straight from the researcher, who may write 38 for 38%; stored claims hold 0.38.
+ */
+function states(f: FoundNumber, value: number, unit?: string | null, raw = false): boolean {
   const v = Math.abs(value);
-  for (const f of findNumbers(text)) {
-    for (const c of f.candidates) {
-      if (close(Math.abs(c), v)) return true;
-      // "fell 38%" stored as -0.38, or 38 stored as 0.38
-      if (close(Math.abs(c) / 100, v) || close(Math.abs(c), v * 100)) return true;
-    }
-  }
+  if (f.isYear && Number.isInteger(value) && value >= 1600 && value < 2100) return f.value === value;
+  if (unit === undefined || unit === null) return f.candidates.some((c) => close(c, v) || close(c / 100, v) || close(c, v * 100));
+  const u = parseUnit(unit);
+  if (u.kind === "percent" || u.kind === "points") return f.scaled === null && !/\$/.test(f.raw) && (close(f.value / 100, v) || (!f.percent && close(f.value, v)) || (raw && f.percent && close(f.value, v)));
+  if (f.percent) return false;
+  return f.scaled !== null ? close(f.scaled, v * u.scale) : close(f.value, v) || close(f.value, v * u.scale);
+}
+
+/** Does `value` appear (in some reading, sign ignored) among the numbers in `text`? */
+export function valueAppearsIn(value: number, text: string, unit?: string | null): boolean {
+  if (findNumbers(text).some((f) => states(f, value, unit, true))) return true;
+  const v = Math.abs(value);
   const lower = text.toLowerCase();
   for (const [w, n] of Object.entries(WORD_NUMBERS)) {
     if (new RegExp(`\\b${w}\\b`).test(lower) && (close(n, v) || close(n / 100, v))) return true;
@@ -74,25 +99,37 @@ export function valueAppearsIn(value: number, text: string): boolean {
   return false;
 }
 
+/** Percentages are stored as fractions. A claim that says 38 where its source says "38%" is put right here. */
+export function asFraction(value: number, unit: string | null, quote: string): number {
+  const kind = parseUnit(unit).kind;
+  if (kind !== "percent" && kind !== "points") return value;
+  const v = Math.abs(value);
+  const said = findNumbers(quote).filter((f) => f.percent);
+  if (said.some((f) => close(f.value / 100, v))) return value;
+  if (said.some((f) => close(f.value, v))) return value / 100;
+  return v > 1.5 ? value / 100 : value;
+}
+
+/** A signed amount with its scale applied, for telling a rise from a fall. */
+export const signed = (f: FoundNumber) => (f.negative ? -1 : 1) * (f.scaled ?? f.value);
+
 /**
  * Numbers in a script paragraph that can't be traced to any cited claim (its text, quote or value).
- * Small counting words ("two companies") are ignored; digits are not.
+ * Small counting words ("two companies") are ignored; digits are not. The film's own result is passed
+ * among the cited (see `insightClaims`), with its unit: 67% is no licence to say "$67 billion".
  */
 export function untracedNumbers(
   paragraph: string,
-  cited: { text: string; quote: string; value: number | null }[],
+  cited: { text: string; quote: string; value: number | null; unit?: string | null }[],
   extraAllowed: number[] = [],
 ): string[] {
+  const known = cited.flatMap((c) => findNumbers(`${c.text} \n ${c.quote}`));
   const missing: string[] = [];
   for (const f of findNumbers(paragraph)) {
-    const ok = f.candidates.some((c) =>
-      cited.some(
-        (cl) =>
-          valueAppearsIn(c, cl.text) ||
-          valueAppearsIn(c, cl.quote) ||
-          (cl.value !== null && (close(Math.abs(cl.value), Math.abs(c)) || close(Math.abs(cl.value) * 100, Math.abs(c)))),
-      ) || extraAllowed.some((a) => close(a, c)),
-    );
+    const ok =
+      known.some((g) => agree(f, g)) ||
+      cited.some((c) => (c.value !== null && states(f, c.value, c.unit)) || (!f.isYear && f.scaled === null && !f.percent && valueAppearsIn(f.value, `${c.text} ${c.quote}`.replace(/[\d.,$%]+/g, " ")))) ||
+      extraAllowed.some((a) => f.value === a && f.scaled === null && !/\$/.test(f.raw));
     if (!ok) missing.push(f.raw);
   }
   return missing;

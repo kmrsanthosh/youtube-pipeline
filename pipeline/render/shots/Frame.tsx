@@ -2,18 +2,22 @@
 import React from "react";
 import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
 import { rand } from "../seed";
-import { ShotContext, easeInOut, useShot } from "../stage";
+import { Lamp, ShotContext, easeInOut, useShot } from "../stage";
 import { C, mono } from "../theme";
 import { CUT, cuesOf, lead, noteFrame } from "../timing";
 import type { Enter, RenderShot } from "../types";
 import { ChapterShot } from "./ChapterShot";
 import { ChartShot } from "./ChartShot";
 import { DocumentShot } from "./DocumentShot";
+import { DoodleShot } from "./DoodleShot";
+import { PriceTagShot, TableShot, ZoomShot } from "./ExplainShots";
 import { MapShot } from "./MapShot";
 import { NumberShot } from "./NumberShot";
+import { ChangeShot, CutoutShot } from "./ObjectShots";
 import { FootageShot, PhotoShot } from "./PictureShots";
 import { FlowShot, InsightShot, ShareShot } from "./ReasonShots";
 import { Scene3DShot } from "./Scene3DShot";
+import { SceneShot } from "./SceneShots";
 import { TimelineShot } from "./TimelineShot";
 import { QuoteShot, StatementShot } from "./WordShots";
 
@@ -43,10 +47,24 @@ export const ShotBody: React.FC<{ shot: RenderShot }> = ({ shot }) => {
       return <MapShot data={d} heading={heading} note={note} />;
     case "scene3d":
       return <Scene3DShot data={d} heading={heading} note={note} />;
+    case "scene":
+      return <SceneShot data={d} heading={heading} />;
     case "photo":
       return <PhotoShot data={d} note={note} />;
     case "footage":
       return <FootageShot data={d} />;
+    case "change":
+      return <ChangeShot data={d} heading={heading} note={note} />;
+    case "table":
+      return <TableShot data={d} heading={heading} />;
+    case "pricetag":
+      return <PriceTagShot data={d} />;
+    case "zoom":
+      return <ZoomShot data={d} />;
+    case "doodle":
+      return <DoodleShot data={d} />;
+    case "cutout":
+      return <CutoutShot data={d} note={note} />;
     case "chapter":
       return <ChapterShot data={d} />;
   }
@@ -65,12 +83,12 @@ function move(e: Enter, t: number, dt: number, out: boolean): { style: React.CSS
       return out
         ? { style: { transform: `translate(${-dx * t * 130}px, ${-dy * t * 130}px) scale(${1 - t * 0.02})` }, blur: [0, 0], shade: t * 0.3 }
         : { style: { transform: `translate(${dx * (1 - t) * 1960}px, ${dy * (1 - t) * 1120}px) rotate(${dx * (1 - t) * 1.6}deg)`, boxShadow: "0 0 90px rgba(30,20,8,0.55)" }, blur: [Math.abs(dx) * Math.min(26, Math.abs(dt) * 150), Math.abs(dy) * Math.min(26, Math.abs(dt) * 150)], shade: 0 };
-    case "push":
+    case "push": // one picture at a time: they change places at the height of the blur
       return out
-        ? { style: { transform: `scale(${1 + t * 0.55})`, opacity: 1 - Math.max(0, t - 0.35) / 0.65 }, blur: [t * 9, t * 9], shade: 0 }
-        : { style: { transform: `scale(${0.82 + t * 0.18})`, opacity: Math.min(1, t * 1.6) }, blur: [(1 - t) * 7, (1 - t) * 7], shade: 0 };
+        ? { style: { transform: `scale(${1 + t * 0.7})`, opacity: t < 0.5 ? 1 : 0 }, blur: [t * 26, t * 26], shade: 0 }
+        : { style: { transform: `scale(${1.16 - t * 0.16})`, opacity: t < 0.5 ? 0 : 1 }, blur: [(1 - t) * 26, (1 - t) * 26], shade: 0 };
     case "fade":
-      return { style: { opacity: out ? 1 : t }, blur: [0, 0], shade: 0 };
+      return { style: { opacity: out ? 1 : t * t * (3 - 2 * t) }, blur: [0, 0], shade: 0 };
     default:
       return { style: {}, blur: [0, 0], shade: 0 };
   }
@@ -92,7 +110,7 @@ export const ShotFrame: React.FC<{ shot: RenderShot; next?: Enter | null; }> = (
   const cues = cuesOf(shot);
   let m: ReturnType<typeof move> = { style: {}, blur: [0, 0], shade: 0 };
   if (enter.frames > 0 && frame < enter.frames) {
-    const t = easeInOut(frame, 0, enter.frames);
+    const t = enter.kind === "fade" ? (frame + 1) / (enter.frames + 1) : easeInOut(frame, 0, enter.frames);
     m = move(enter, t, t - easeInOut(frame - 1, 0, enter.frames), false);
   } else if (next && next.frames > 0) {
     const from = pre + dur - lead(next);
@@ -103,7 +121,7 @@ export const ShotFrame: React.FC<{ shot: RenderShot; next?: Enter | null; }> = (
   }
   const blurred = m.blur[0] > 0.6 || m.blur[1] > 0.6;
   return (
-    <ShotContext.Provider value={{ id, pre, dur, cues, noteAt: noteFrame(cues, dur), enter, first: shot.startFrame === 0 }}>
+    <ShotContext.Provider value={{ id, pre, dur, cues, noteAt: noteFrame(cues, dur), enter, first: shot.startFrame === 0, evening: shot.evening === true }}>
       {blurred ? (
         <svg width={0} height={0} style={{ position: "absolute" }}>
           <filter id={`mb-${id}`} x="-10%" y="-10%" width="120%" height="120%">
@@ -119,6 +137,7 @@ export const ShotFrame: React.FC<{ shot: RenderShot; next?: Enter | null; }> = (
         ) : (
           <ShotBody shot={shot} />
         )}
+        {shot.evening && !["photo", "footage", "scene", "zoom"].includes(shot.data.type) && !("backdrop" in shot.data && shot.data.backdrop) && !("photo" in shot.data && shot.data.photo) ? <Lamp /> : null}
         {shot.sourceTag ? shot.sourceNew === false ? <Credit text={shot.sourceTag} /> : <SourceStamp text={shot.sourceTag} seed={id} /> : null}
         {m.shade > 0 ? <AbsoluteFill style={{ background: `rgba(30,20,8,${m.shade})` }} /> : null}
       </AbsoluteFill>
@@ -137,7 +156,7 @@ const SourceStamp: React.FC<{ text: string; seed: string }> = ({ text, seed }) =
     <div
       style={{
         position: "absolute", left: 72 + rand(`${seed}sx`) * 14, bottom: 40 + rand(`${seed}sy`) * 8, opacity: o * 0.96, transform: `rotate(${-0.5 - rand(`${seed}st`) * 1.1}deg) scale(${s})`, transformOrigin: "20% 50%",
-        border: `3px solid ${C.stamp}`, borderRadius: 6, padding: "7px 16px 8px", fontFamily: mono, fontWeight: 500, fontSize: 27, color: C.stamp, background: "rgba(253,250,244,0.97)", maxWidth: 1240, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+        border: `3px solid ${C.stamp}`, borderRadius: 6, padding: "7px 16px 8px", fontFamily: mono, fontWeight: 500, fontSize: 30, color: C.stamp, background: "rgba(253,250,244,0.97)", maxWidth: 1240, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
       }}
     >
       SOURCE · {text}
@@ -147,5 +166,5 @@ const SourceStamp: React.FC<{ text: string; seed: string }> = ({ text, seed }) =
 
 /** Later uses of the same source: the same information, quietly. */
 const Credit: React.FC<{ text: string }> = ({ text }) => (
-  <div style={{ position: "absolute", left: 76, bottom: 40, fontFamily: mono, fontWeight: 500, fontSize: 24, color: "#3E3930", background: "rgba(253,250,244,0.92)", padding: "5px 13px 6px", borderRadius: 4, maxWidth: 1240, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>Source: {text}</div>
+  <div style={{ position: "absolute", left: 76, bottom: 40, fontFamily: mono, fontWeight: 500, fontSize: 28, color: "#3E3930", background: "rgba(253,250,244,0.92)", padding: "5px 13px 6px", borderRadius: 4, maxWidth: 1240, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>Source: {text}</div>
 );

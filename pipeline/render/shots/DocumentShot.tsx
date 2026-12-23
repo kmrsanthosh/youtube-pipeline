@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
-import { interpolate } from "remotion";
+import { Img, interpolate, staticFile } from "remotion";
 import { Ink, MarginNote, inkOpts, rand, seedOf } from "../hand";
 import { Cam, Sheet, easeInOut, useShot } from "../stage";
 import { C, mono, serif } from "../theme";
@@ -15,7 +15,46 @@ const H = 1330;
  * The saved source as a page on the desk. The camera starts on its title, so viewers see what they
  * are looking at, then moves in on the passage as the highlighter crosses it.
  */
-export const DocumentShot: React.FC<{ data: Extract<ShotData, { type: "document" }>; note: string | null }> = ({ data, note }) => {
+const PAGE = 1500;
+
+/** The page itself, photographed: the camera finds the passage and the highlighter goes over its own lines. */
+const ScannedPage: React.FC<{ scan: NonNullable<Extract<ShotData, { type: "document" }>["scan"]>; note: string | null }> = ({ scan, note }) => {
+  const { f, id, cue, dur } = useShot();
+  const s = PAGE / scan.width;
+  const x0 = 960 - PAGE / 2;
+  const y0 = -((scan.height * s) / 2 - 540);
+  const L = scan.lines;
+  const left = Math.min(...L.map((l) => l.x));
+  const right = Math.max(...L.map((l) => l.x + l.w));
+  const top = L[0]!.y;
+  const bottom = L.at(-1)!.y + L.at(-1)!.h;
+  const cx = x0 + ((left + right) / 2) * s;
+  const cy = y0 + ((top + bottom) / 2) * s;
+  const line = L.reduce((n, l) => n + l.h, 0) / L.length;
+  // Close enough to read from a sofa, never so close that a line runs out of the frame.
+  const z = Math.max(1.1, Math.min(2.6, 58 / (line * s), 1640 / ((right - left) * s), 760 / ((bottom - top) * s)));
+  const start = Math.min(cue(0), Math.max(12, dur * 0.4));
+  const total = L.reduce((n, l) => n + l.w, 0);
+  const sweep = easeInOut(f, start, start + Math.min(SWEEP + L.length * 12, dur * 0.4)) * total;
+  let before = 0;
+  return (
+    <Cam keys={[{ at: 0, x: 960, y: 540, z: 1.04 }, { at: Math.max(6, start - 26), x: cx, y: cy, z, over: 34 }]} push={0.8}>
+      <Sheet x={x0} y={y0} w={PAGE} h={scan.height * s} seed={id} tilt={(rand(`${id}tilt`) - 0.5) * 1.2} under={2}>
+        <Img src={staticFile(scan.src)} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />
+        {L.map((l, i) => {
+          const w = Math.max(0, Math.min(l.w, sweep - before));
+          before += l.w;
+          return <div key={i} style={{ position: "absolute", left: l.x * s - 5, top: l.y * s - 2, width: w ? w * s + 10 : 0, height: l.h * s + 4, background: "linear-gradient(177deg, rgba(255,186,96,0.55) 0%, rgba(255,170,74,0.95) 14%, rgba(255,160,64,0.9) 86%, rgba(255,160,64,0.5) 100%)", mixBlendMode: "multiply", borderRadius: 3 }} />;
+        })}
+      </Sheet>
+      {note ? <MarginNote text={note} seed={seedOf(id) + 4} x={cx + 420 / z} y={cy - 330 / z} tx={cx + 160 / z} ty={y0 + top * s - 10} w={420 / z} /> : null}
+    </Cam>
+  );
+};
+
+export const DocumentShot: React.FC<{ data: Extract<ShotData, { type: "document" }>; note: string | null }> = (p) => (p.data.scan ? <ScannedPage scan={p.data.scan} note={p.note} /> : <TypedPage {...p} />);
+
+const TypedPage: React.FC<{ data: Extract<ShotData, { type: "document" }>; note: string | null }> = ({ data, note }) => {
   const { f, id, cue, dur } = useShot();
   const mark = useRef<HTMLSpanElement>(null);
   const page = useRef<HTMLDivElement>(null);

@@ -1,14 +1,15 @@
 // Stage 10: automatic QA on the rendered file, then checkpoint C (your final watch).
 import fs from "node:fs";
 import path from "node:path";
-import { z } from "zod";
 import { mmss, reviewPicture } from "../checks/picture";
-import { checkMix, timeShots } from "../checks/visual";
+import { checkMix, type TimedShot } from "../checks/visual";
+import { stopsTheRun } from "../core/llm-call";
+import type { RenderProps } from "../../render/types";
+import { heldTooLong } from "../direct";
 import { durationMs, frameIssues, loudness, sampleFrames } from "../core/media";
 import type { Stage, StageContext } from "../core/runner";
 import { LedgerSchema, QaSchema, TimingsSchema, type Qa, type Shot } from "../schemas";
 
-const ShotsFile = z.object({ shots: z.array(z.custom<Shot>()) });
 const OPENINGS = ["data", "openings.jsonl"];
 
 type Check = Qa["checks"][number];
@@ -24,7 +25,11 @@ export const qaStage: Stage = {
     const file = store.path("final.mp4");
     const timings = store.read("voice/timings.json", TimingsSchema);
     // Tutorials have no shot list (the picture is the screen recording), so the mix checks skip.
-    const shots = store.has("shots.json") ? store.read("shots.json", ShotsFile).shots : null;
+    // The film as cut, not as planned: chapter cards, and shots the storyboard took out, included.
+    const cut = store.has("shots.json") && store.has("render/props.json") ? store.readJson<RenderProps>("render/props.json") : null;
+    const shots: TimedShot[] | null = cut?.shots?.length
+      ? cut.shots.map((s) => ({ shot: { id: s.id, type: s.data.type, photoQuery: ("backdrop" in s.data && s.data.backdrop) || ("portrait" in s.data && s.data.portrait) ? "shown" : null } as unknown as Shot, startMs: (s.startFrame / cut.fps) * 1000, endMs: ((s.startFrame + s.durationInFrames) / cut.fps) * 1000 }))
+      : null;
     const ledger = [...store.read("assets/ledger.json", LedgerSchema).entries, ...store.read("voice/ledger.json", LedgerSchema).entries];
     const checks: Check[] = [];
     const add = (name: string, ok: boolean, detail: string, severity: "block" | "warn" = "block") => checks.push({ name, ok, detail, severity });
@@ -42,12 +47,17 @@ export const qaStage: Stage = {
     add("black frames", black.length === 0, black.length ? black.map((b) => `${b.start.toFixed(1)}–${b.end.toFixed(1)}s`).join(", ") : "none");
     add("frozen picture", frozen.length === 0, frozen.length ? frozen.map((b) => `${b.start.toFixed(1)}s for ${(b.end - b.start).toFixed(1)}s`).join(", ") : "none over 10s", "warn");
 
+    if (!shots && store.has("shots.json")) add("pictures", false, "the film has no shots: only a desk and a voice");
+
     // Visual mix on the real timings.
     if (shots) {
-    const mix = checkMix(timeShots(shots, timings.words.map((w) => w.startMs), timings.durationMs), config.visuals);
+    const mix = checkMix(shots, config.visuals);
+    const held = heldTooLong(cut!.shots, cut!.fps);
+    add("pictures keep moving", held.length === 0, held.length ? `nothing new for a while in ${held.map((h) => `${h.id} (${h.seconds.toFixed(1)}s at ${mmss(h.atMs)})`).join(", ")}` : "every shot develops or ends", "warn");
     add("evidence visuals", mix.evidenceShare >= config.visuals.minEvidenceShare, `${(mix.evidenceShare * 100).toFixed(0)}% of running time (minimum ${(config.visuals.minEvidenceShare * 100).toFixed(0)}%)`);
+    add("real pictures", mix.realShare >= config.visuals.minRealShare, `${(mix.realShare * 100).toFixed(0)}% of running time shows a photograph, film or source page (aim for ${(config.visuals.minRealShare * 100).toFixed(0)}%)`, "warn");
     add("AI-generated visuals", mix.aiShare <= config.visuals.maxAiShare, `${(mix.aiShare * 100).toFixed(0)}% (maximum ${(config.visuals.maxAiShare * 100).toFixed(0)}%)`);
-    const rhythm = mix.problems.filter((p) => !p.startsWith("evidence") && !p.startsWith("AI"));
+    const rhythm = mix.problems.filter((p) => !/^(evidence|real pictures|AI)/.test(p));
     add("shot rhythm", rhythm.length === 0, rhythm.length ? rhythm.join("; ") : "no type repeats or long stretches", "warn");
     if (mix.warnings.length) add("shot lengths", false, mix.warnings.slice(0, 6).join("; ") + (mix.warnings.length > 6 ? ` (+${mix.warnings.length - 6} more)` : ""), "warn");
     }
@@ -56,7 +66,9 @@ export const qaStage: Stage = {
     const notTv = ledger.filter((e) => !e.allowsTvAndLicensing);
     add("licenses travel", notTv.length === 0, notTv.length ? `not cleared for TV or licensing: ${notTv.map((e) => e.id).join(", ")}` : "every asset cleared for TV and licensing", "warn");
     if (store.has("voice/check.json")) {
-      const vc = store.readJson<{ coverage: number; gaps: { paragraph: string; text: string }[] }>("voice/check.json");
+      const vc = store.readJson<{ coverage: number; gaps: { paragraph: string; text: string }[]; suspects?: { paragraph: string; text: string; heard: string }[] }>("voice/check.json");
+      const odd = vc.suspects ?? [];
+      add("numbers and negations heard", odd.length === 0, odd.length ? `listen to: ${odd.slice(0, 6).map((s) => `[${s.paragraph}] "${s.text}"${s.heard ? ` (heard "${s.heard}")` : ""}`).join("; ")}` : "every number, \"not\" and \"never\" came back as written", "warn");
       const long = vc.gaps.filter((g) => g.text.split(/\s+/).length >= 6);
       add(
         "narration matches the script",
@@ -72,7 +84,7 @@ export const qaStage: Stage = {
 
     // Channel sameness: the shot-type sequence of the first 30 seconds against recent videos.
     if (shots) {
-    const opening = timeShots(shots, timings.words.map((w) => w.startMs), timings.durationMs)
+    const opening = shots
       .filter((t) => t.startMs < 30000)
       .map((t) => t.shot.type)
       .join(">");
@@ -89,8 +101,9 @@ export const qaStage: Stage = {
           const pic = await reviewPicture(ctx, file, props.shots, props.fps, timings.words);
           for (const p of pic.problems) add(`picture at ${mmss(p.atMs)}`, false, `${p.type} shot ${p.shot}: ${p.problem} (frame: ${p.frame})`, p.severity);
           const blocks = pic.problems.filter((p) => p.severity === "block").length;
-          add("picture check", blocks === 0, `${pic.looked} shots looked at: ${pic.problems.length ? `${blocks} to fix, ${pic.problems.length - blocks} worth a look` : "nothing to fix"}; frames in qa/frames/`, "warn");
+          add("picture check", blocks === 0 && !pic.missed.length, `${pic.looked} of ${pic.looked + pic.missed.length} shots looked at: ${pic.missed.length ? `not ${pic.missed.join(", ")}; ` : ""}${pic.problems.length ? `${blocks} to fix, ${pic.problems.length - blocks} worth a look` : "nothing to fix"}; frames in qa/frames/`, "warn");
         } catch (e) {
+          if (stopsTheRun(e)) throw e; // resumes from the frames already reviewed
           add("picture check", false, `couldn't run: ${(e as Error).message.slice(0, 300)}`, "warn");
         }
       }

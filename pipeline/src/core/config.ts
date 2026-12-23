@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
+import { DAYS } from "./schedule";
 
 export const EffortSchema = z.enum(["low", "medium", "high", "xhigh", "max"]);
 export type Effort = z.infer<typeof EffortSchema>;
@@ -21,6 +22,10 @@ export const ROLES = [
   "analyst",
 ] as const;
 export type Role = (typeof ROLES)[number];
+
+const SlotSchema = z.object({ day: z.enum(DAYS), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'use 24-hour "HH:MM"') });
+const ScheduleSchema = z.object({ timeZone: z.string(), video: SlotSchema, short: SlotSchema });
+const SCHEDULE: z.infer<typeof ScheduleSchema> = { timeZone: "America/New_York", video: { day: "sunday", time: "10:00" }, short: { day: "friday", time: "16:00" } };
 
 const ModelRef = z.object({ provider: z.string(), model: z.string() });
 const RoleRoute = z.object({
@@ -74,21 +79,40 @@ export const ConfigSchema = z.object({
   visuals: z.object({
     enabledTypes: z.array(z.string()),
     minEvidenceShare: z.number(),
+    /** Photographs, film and source pages: the share of the film that shows something real. */
+    minRealShare: z.number().default(0),
+    /** Scenes, charts, maps and diagrams that move and explain. */
+    minAnimatedShare: z.number().default(0),
+    /** Still photographs filling the frame, at most. */
+    maxStillShare: z.number().default(1),
+    /** Drawn objects are a seasoning: more than a couple and the film looks like clip art. */
+    maxCutouts: z.number().int().default(99),
     maxAiShare: z.number(),
     maxSameTypeSeconds: z.number(),
     shotSeconds: z.tuple([z.number(), z.number()]),
+    /** The opening is cut faster: for its first `seconds`, shots average at most `average` and may be as short as `shortest`. */
+    opening: z.object({ seconds: z.number(), average: z.number(), shortest: z.number() }).default({ seconds: 30, average: 3.5, shortest: 1.4 }),
     wordsPerMinute: z.number(),
   }),
   assets: z.object({
     wikimediaUserAgent: z.string(),
     musicDir: z.string(),
+    /** Your own clips; the file name says what each one shows. */
+    footageDir: z.string().default("library/footage"),
     /** Also search Openverse (Flickr, museums and more), keeping only CC0, CC BY and public domain. */
     openverse: z.boolean().default(true),
     /** The model looks at the candidates and picks the one that fits, or none. */
     pickByEye: z.boolean().default(true),
+    /** Show the real source page, photographed, instead of a typeset copy (short extracts of primary sources). */
+    pageShots: z.boolean().default(true),
+    /** Zooms from the air: public-domain imagery, with the place looked up in OpenStreetMap. */
+    aerial: z.boolean().default(true),
+    /** Make each zoom in Google Earth Studio, which looks far better; waits for you if it can't. */
+    earthStudio: z.boolean().default(false),
   }),
   voice: z.object({
-    provider: z.enum(["sapi", "elevenlabs", "fish", "recorded"]),
+    provider: z.enum(["sapi", "kokoro", "elevenlabs", "fish", "recorded"]),
+    kokoro: z.object({ voice: z.string(), speed: z.number() }).default({ voice: "af_heart", speed: 0.96 }),
     sapiVoice: z.string().default(""),
     elevenlabs: z.object({
       voiceId: z.string(),
@@ -113,12 +137,14 @@ export const ConfigSchema = z.object({
       /** auto: a track from your library if there is one, else an original score written in code. */
       music: z.enum(["auto", "library", "generated", "none"]).default("auto"),
       /** Music loudness relative to the narrator, in LU: while they speak, and in the pauses. */
-      musicUnderLu: z.number().default(-20),
-      musicOpenLu: z.number().default(-9),
+      musicUnderLu: z.number().default(-25),
+      musicOpenLu: z.number().default(-19),
+      /** moments: under the opening, the turns, the reveal and the ending. throughout: from start to end. */
+      musicWhere: z.enum(["moments", "throughout"]).default("moments"),
       sfx: z.boolean().default(true),
       sfxGainDb: z.number().default(0),
     })
-    .default({ music: "auto", musicUnderLu: -20, musicOpenLu: -9, sfx: true, sfxGainDb: 0 }),
+    .default({ music: "auto", musicUnderLu: -25, musicOpenLu: -19, musicWhere: "moments", sfx: true, sfxGainDb: 0 }),
   blender: z
     .object({ enabled: z.boolean(), command: z.string(), maxShots: z.number().int(), samples: z.number().int(), timeoutMinutes: z.number() })
     .default({ enabled: false, command: "auto", maxShots: 4, samples: 48, timeoutMinutes: 20 }),
@@ -131,9 +157,10 @@ export const ConfigSchema = z.object({
       containsSyntheticMedia: z.union([z.literal("auto"), z.boolean()]),
       /** Languages to translate the title and description into (YouTube localizations). */
       localizations: z.array(z.string()).default([]),
+      schedule: ScheduleSchema.default(SCHEDULE),
     })
-    .default({ categoryId: "27", defaultLanguage: "en", notifySubscribers: true, playlists: {}, containsSyntheticMedia: "auto", localizations: [] }),
-  links: z.object({ site: z.string(), newsletter: z.string() }).default({ site: "", newsletter: "" }),
+    .default({ categoryId: "27", defaultLanguage: "en", notifySubscribers: true, playlists: {}, containsSyntheticMedia: "auto", localizations: [], schedule: SCHEDULE }),
+  links: z.object({ site: z.string(), newsletter: z.string(), channel: z.string().default("") }).default({ site: "", newsletter: "", channel: "" }),
   tutorial: z
     .object({
       research: z.object({ minSources: z.number(), minPrimarySources: z.number(), maxShareFromOneSource: z.number() }),
@@ -209,7 +236,7 @@ export interface RouteFor {
 export function defaultModelFor(config: Config, provider: string): string {
   if (provider === config.llm.default.provider) return config.llm.default.model;
   if (provider === "codex") return config.llm.codex.model;
-  return "claude-opus-5-5";
+  return "claude-opus-5-6";
 }
 
 export function routeFor(config: Config, role: Role): RouteFor {

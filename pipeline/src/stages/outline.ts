@@ -1,12 +1,14 @@
 // Stage 3: angle and outline. The structure rotation rule and the computed insight's arithmetic
 // are enforced in code; the model only proposes.
-import { evaluate } from "../checks/expr";
+import { computeInsight } from "../checks/insight";
 import { allowedStructures } from "../checks/lint";
+import { demandFor, type SearchSuggest } from "../adapters/search-demand";
+import { describeField, type SearchField } from "../adapters/search-gap";
 import { channelBrief, loadPrompt } from "../core/prompts";
 import type { Stage, StageContext } from "../core/runner";
 import { DossierSchema, OutlineLlm, type Dossier, type Outline, type OutlineLlmT } from "../schemas";
 
-export const outlineStage: Stage = {
+export const makeOutlineStage = (suggest: SearchSuggest | null = null, field: SearchField | null = null): Stage => ({
   name: "outline",
   inputs: () => ["dossier.json"],
   outputs: ["outline.json"],
@@ -21,6 +23,7 @@ export const outlineStage: Stage = {
     const allIds = ctx.bible.structures.map((s) => s.id);
     const allowed = allowedStructures(allIds, history.map((h) => h.structure), ctx.bible.rotation);
     const notes = ctx.notesFor("outline");
+    const demand = await demandFor(ctx.store, suggest, state.topic, field);
 
     const prompt = loadPrompt(ctx.root, "outline", {
       allowedStructures: allowed.join(", "),
@@ -33,6 +36,8 @@ export const outlineStage: Stage = {
       minMinutes: Math.round(ctx.config.script.minWords / 155),
       maxMinutes: Math.round(ctx.config.script.maxWords / 155),
       topic: state.topic,
+      searches: demand?.phrases.length ? demand.phrases.slice(0, 40).map((p) => `- ${p}`).join("\n") : "(not available)",
+      firstPages: demand?.field?.length ? describeField(demand.field) : "(not available)",
       angle: state.angleHint ? `Angle to consider: ${state.angleHint}` : "",
       notes: notes.length ? `Editor's notes:\n${notes.map((n) => `- ${n}`).join("\n")}` : "",
     });
@@ -65,8 +70,7 @@ export const outlineStage: Stage = {
       if (problems.length) throw new Error(`Outline still invalid after one fix: ${problems.join("; ")}`);
     }
 
-    const vars = Object.fromEntries(draft.computedInsight.inputs.map((i) => [i.name, i.value]));
-    const result = evaluate(draft.computedInsight.expression, vars);
+    const { result } = computeInsight(draft.computedInsight, dossier);
     const outline: Outline = { ...draft, computedInsight: { ...draft.computedInsight, result } };
     ctx.store.writeJson("outline.json", outline);
     ctx.store.writeText("outline.md", outlineMarkdown(outline));
@@ -75,7 +79,9 @@ export const outlineStage: Stage = {
       message: `structure ${outline.structure}; insight = ${formatNumber(result)} ${outline.computedInsight.resultUnit}`,
     };
   },
-};
+});
+
+export const outlineStage = makeOutlineStage();
 
 /** Checks the model's outline against the dossier and the rotation rule. Returns problems. */
 export function validateOutline(o: OutlineLlmT, d: Dossier, allowedStructureIds: string[]): string[] {
@@ -111,13 +117,7 @@ export function validateOutline(o: OutlineLlmT, d: Dossier, allowedStructureIds:
       problems.push(`input ${inp.name} must cite a claim or a data-series point`);
     }
   }
-  if (!problems.some((p) => p.includes("input"))) {
-    try {
-      evaluate(ci.expression, Object.fromEntries(ci.inputs.map((i) => [i.name, i.value])));
-    } catch (e) {
-      problems.push(`computed insight expression: ${(e as Error).message}`);
-    }
-  }
+  if (!problems.some((p) => p.includes("input"))) problems.push(...computeInsight(ci, d).problems);
   return problems;
 }
 
@@ -164,6 +164,7 @@ function outlineMarkdown(o: Outline): string {
     ``,
     `**Thesis:** ${angle?.thesis ?? ""}`,
     `**Hook:** ${angle?.hook ?? ""}`,
+    `**Strongest evidence against it:** ${angle?.against || "(none given)"}`,
     ``,
     `## Computed insight`,
     o.computedInsight.question,
@@ -172,6 +173,7 @@ function outlineMarkdown(o: Outline): string {
     ``,
     `\`${o.computedInsight.expression}\` = **${formatNumber(o.computedInsight.result)} ${o.computedInsight.resultUnit}** (computed in code)`,
     ``,
+    `What it doesn't show: ${o.computedInsight.limits}`,
     `Chart: ${o.computedInsight.chartIdea}`,
     ``,
     `## Beats`,

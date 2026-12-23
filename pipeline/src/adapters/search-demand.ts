@@ -6,6 +6,10 @@
 // The endpoint is public and needs no key. It is not an official API, so failures are expected
 // and harmless: packaging carries on without suggestions.
 
+import { log } from "../core/log";
+import type { VideoStore } from "../core/store";
+import type { PhraseField, SearchField } from "./search-gap";
+
 export interface SearchSuggest {
   suggest(query: string): Promise<string[]>;
 }
@@ -28,12 +32,23 @@ export class YouTubeSuggest implements SearchSuggest {
 }
 
 const QUESTION = /^(how|why|what|who|when|where|is|are|does|do|did|can|was|were)\s+/i;
+/** Words that open a title-cased question without being part of a name. */
+const LEAD = /^(how|why|what|who|when|where|is|are|does|do|did|can|was|were|will|really|actually|owns?|makes?|killed|happened|to|the|a|an|i|inside)(\s+|$)/i;
 const FILLER = /\b(really|actually|exactly|ever|the|a|an)\b/gi;
 
 /** The subject people would search for: proper names in the topic ("Northgate Wholesale"). */
 export function subjects(topic: string): string[] {
   const names = topic.match(/\b(?:[A-Z][\w&'.-]*\s?)+/g) ?? [];
-  return [...new Set(names.map((n) => n.trim()).filter((n) => n.length > 2 && !QUESTION.test(`${n} `) && !/^(I|The|A)$/.test(n)))];
+  // "How Costco" is a question about Costco; "Who Really Owns Ray-Ban" is one about Ray-Ban.
+  const bare = (n: string) => {
+    let s = n.trim().replace(/['’]s$/, "");
+    for (let was = ""; was !== s; ) {
+      was = s;
+      s = s.replace(LEAD, "");
+    }
+    return s.trim();
+  };
+  return [...new Set(names.map(bare).filter((n) => n.length > 2))];
 }
 
 /** Search seeds: the names alone, the names with common follow-ups, and the topic as a phrase. */
@@ -42,9 +57,9 @@ export function seedsFor(topic: string): string[] {
   const seeds: string[] = core ? [core] : [];
   for (const s of subjects(topic).slice(0, 2)) {
     const n = s.toLowerCase();
-    seeds.push(n, `${n} `, `why ${n}`, `how ${n}`, `${n} business model`);
+    seeds.push(`why is ${n}`, `why ${n}`, `how ${n}`, `how does ${n}`, `${n} business model`, `${n} explained`, `${n} documentary`, `what happened to ${n}`, n);
   }
-  return [...new Set(seeds)].slice(0, 11);
+  return [...new Set(seeds)].slice(0, 16);
 }
 
 export interface SearchDemand {
@@ -52,6 +67,8 @@ export interface SearchDemand {
   /** Suggestions in the order YouTube gave them, merged across seeds and de-duplicated. */
   phrases: string[];
   failed: number;
+  /** Who ranks for the best phrases now (needs YOUTUBE_API_KEY). */
+  field?: PhraseField[];
 }
 
 export async function searchDemand(suggest: SearchSuggest, topic: string): Promise<SearchDemand> {
@@ -70,5 +87,29 @@ export async function searchDemand(suggest: SearchSuggest, topic: string): Promi
       }
     }
   }
-  return { seeds, phrases: phrases.slice(0, 40), failed: lists.length - ok.length };
+  return { seeds, phrases: phrases.slice(0, 60), failed: lists.length - ok.length };
+}
+
+export const DEMAND_FILE = "package/search-demand.json";
+
+/** Looked up once per video, before the outline, and kept: the writer and the packager then aim at the same searches. */
+export async function demandFor(store: VideoStore, suggest: SearchSuggest | null, topic: string, field: SearchField | null = null): Promise<SearchDemand | null> {
+  const kept = store.has(DEMAND_FILE) ? store.readJson<SearchDemand>(DEMAND_FILE) : null;
+  if (kept?.phrases.length || !suggest) return kept;
+  try {
+    const demand = await searchDemand(suggest, topic);
+    if (field) {
+      demand.field = [];
+      for (const p of demand.phrases.filter((x) => x.split(" ").length >= 3).slice(0, 6)) {
+        const f = await field.look(p);
+        if (f) demand.field.push(f);
+      }
+    }
+    store.writeJson(DEMAND_FILE, demand);
+    log.info(`search demand: ${demand.phrases.length} YouTube suggestions${demand.failed ? ` (${demand.failed} lookups failed)` : ""}${demand.field?.length ? `, ${demand.field.length} first pages read` : ""}`);
+    return demand;
+  } catch (e) {
+    log.warn(`search demand: none (${(e as Error).message})`);
+    return null;
+  }
 }

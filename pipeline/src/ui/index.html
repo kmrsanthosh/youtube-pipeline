@@ -3,80 +3,86 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pipeline control panel</title>
+<title>Halfpenny control panel</title>
+<link rel="icon" href="data:image/svg+xml,__ICON__">
 <style>
+  /* Halfpenny: white on black, one coin-orange accent. */
   :root {
-    --bg: #f6f4ef; --card: #fff; --ink: #1d2125; --muted: #646b73; --line: #e3dfd6;
-    --accent: #0f6b62; --accent-ink: #fff; --accent-soft: #e2f1ee;
-    --warn: #9a5b00; --warn-soft: #fff3dc; --bad: #b42318; --bad-soft: #fde8e6;
-    --run: #1d5fbf; --run-soft: #e4eefc; --ok: #22744a; --ok-soft: #e3f3e9;
-    --radius: 10px;
+    color-scheme: dark;
+    --bg: #000; --panel: #0c0b0a; --card: #141210; --raise: #1f1c19; --ink: #f5f1ea; --muted: #aaa298; --line: #2c2824; --field: #0a0908; --field-line: #6f675e;
+    --accent: #f07a3a; --accent-hi: #ff9458; --accent-ink: #160a03; --accent-soft: #2a1a10;
+    --warn: #f4c95d; --warn-soft: #2a220e; --bad: #ff9184; --bad-soft: #341714;
+    --run: #93bdff; --run-soft: #142238; --ok: #79d3a0; --ok-soft: #11281b;
+    --radius: 12px;
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
-  body { margin: 0; font: 14px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--bg); display: flex; flex-direction: column; }
-  a { color: var(--accent); }
-  h1 { font-size: 16px; margin: 0; letter-spacing: .2px; }
-  h2 { font-size: 20px; margin: 0 0 4px; line-height: 1.3; }
-  h3 { font-size: 15px; margin: 0 0 10px; }
-  h4, h5, h6 { margin: 14px 0 6px; }
-  code { background: #f1eee7; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+  body { margin: 0; font: 15px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--bg); display: flex; flex-direction: column; }
+  a { color: var(--accent-hi); }
+  :focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
+  h1 { margin: 0; display: flex; align-items: center; gap: 12px; }
+  h1 .mark svg { display: block; height: 30px; } h1 .word svg { display: block; height: 12px; }
+  h2 { font-size: 22px; margin: 0 0 6px; line-height: 1.3; text-wrap: balance; }
+  h3 { font-size: 16px; margin: 0 0 10px; }
+  h4, h5, h6 { margin: 18px 0 6px; }
+  code { background: var(--raise); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
   .muted { color: var(--muted); }
-  .small { font-size: 12.5px; }
+  .small { font-size: 13px; }
 
-  header { display: flex; align-items: center; gap: 18px; padding: 10px 20px; background: var(--card); border-bottom: 1px solid var(--line); }
-  .tabs, .seg { display: flex; gap: 2px; background: #efece5; border-radius: 8px; padding: 3px; }
-  .tabs button, .seg button { border: 0; background: transparent; padding: 5px 12px; border-radius: 6px; font: inherit; color: var(--muted); cursor: pointer; }
-  .tabs button.on, .seg button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  header { display: flex; align-items: center; gap: 22px; padding: 12px 22px; background: var(--bg); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .tabs, .seg { display: flex; gap: 2px; background: var(--card); border-radius: 9px; padding: 3px; }
+  .tabs button, .seg button { border: 0; background: transparent; padding: 7px 14px; border-radius: 7px; font: inherit; color: var(--muted); cursor: pointer; }
+  .tabs button:hover, .seg button:hover { color: var(--ink); }
+  .tabs button.on, .seg button.on { background: var(--raise); color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
   .spacer { flex: 1; }
-  label.check { display: flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; }
-  .demo-banner { background: var(--warn-soft); color: var(--warn); padding: 6px 20px; font-size: 13px; border-bottom: 1px solid #f1dfb8; }
+  label.check { display: flex; align-items: center; gap: 8px; color: var(--muted); cursor: pointer; }
+  input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 16px; height: 16px; }
+  .demo-banner { background: var(--warn-soft); color: var(--warn); padding: 7px 22px; font-size: 13px; }
 
   main { flex: 1; min-height: 0; display: flex; }
   .view { flex: 1; min-height: 0; display: none; }
   .view.on { display: flex; }
-  aside { width: 330px; border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: #faf9f6; }
+  aside { width: 330px; border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--panel); }
   aside .top { padding: 14px; border-bottom: 1px solid var(--line); }
   .list { overflow: auto; flex: 1; }
-  .item { padding: 11px 14px; border-bottom: 1px solid var(--line); cursor: pointer; }
-  .item:hover { background: #f3f1ec; }
-  .item.sel { background: var(--accent-soft); }
+  .item { padding: 12px 14px; border-bottom: 1px solid var(--line); border-left: 3px solid transparent; cursor: pointer; }
+  .item:hover, .job:hover { background: var(--card); }
+  .item.sel { background: var(--accent-soft); border-left-color: var(--accent); }
+  .item:focus-visible, .job:focus-visible { outline-offset: -2px; }
   .item .t { font-weight: 600; line-height: 1.35; }
-  .scroll { flex: 1; overflow: auto; padding: 22px 26px 40px; }
-  .narrow { max-width: 980px; }
+  .scroll { flex: 1; overflow: auto; padding: 24px 28px 44px; }
+  .narrow { max-width: 980px; margin: 0 auto; }
 
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; margin-bottom: 14px; }
-  .card.next { border-color: #cfe3df; box-shadow: 0 1px 0 rgba(15,107,98,.06); }
-  .card.next.warn { border-color: #f0d9a8; background: #fffcf5; }
-  .card.next.bad { border-color: #f3c1bb; background: #fffafa; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; margin-bottom: 14px; }
+  .card.next { border-color: #5b3420; }
+  .card.next.warn { border-color: #67551f; }
+  .card.next.bad { border-color: #74352d; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-  @media (max-width: 1100px) { .grid2 { grid-template-columns: 1fr; } }
 
-  button.btn { border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 7px 13px; border-radius: 8px; font: inherit; cursor: pointer; }
-  button.btn:hover { background: #f5f3ee; }
+  button.btn, a.btn { display: inline-block; text-decoration: none; border: 1px solid #4a443d; background: var(--raise); color: var(--ink); padding: 8px 14px; border-radius: 8px; font: inherit; cursor: pointer; transition: background .15s, border-color .15s; }
+  button.btn:hover, a.btn:hover { background: #2b2723; border-color: #6b6259; }
   button.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
-  button.btn.primary:hover { filter: brightness(1.08); }
-  button.btn.danger { color: var(--bad); border-color: #efc4bf; }
-  button.btn:disabled { opacity: .5; cursor: not-allowed; }
-  a.btn { display: inline-block; text-decoration: none; border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 7px 13px; border-radius: 8px; }
-  a.btn:hover { background: #f5f3ee; }
+  button.btn.primary:hover { background: var(--accent-hi); border-color: var(--accent-hi); }
+  button.btn.danger { color: var(--bad); border-color: #74352d; }
+  button.btn:disabled { opacity: .45; cursor: not-allowed; }
 
-  input[type=text], input[type=datetime-local], textarea, select { font: inherit; padding: 7px 9px; border: 1px solid #d6d1c6; border-radius: 7px; background: #fff; color: var(--ink); }
+  input[type=text], input[type=password], input[type=number], input[type=datetime-local], textarea, select { font: inherit; padding: 8px 10px; border: 1px solid var(--field-line); border-radius: 8px; background: var(--field); color: var(--ink); }
+  ::placeholder { color: #918a80; opacity: 1; }
   textarea { width: 100%; resize: vertical; }
-  input[type=text] { min-width: 0; }
-  .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
-  .field > span { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+  input[type=text], input[type=password] { min-width: 0; }
+  .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+  .field > span { font-size: 13px; color: var(--muted); font-weight: 600; }
 
-  .pill { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; font-weight: 600; white-space: nowrap; }
+  .pill { display: inline-block; font-size: 12px; padding: 2px 9px; border-radius: 999px; font-weight: 600; white-space: nowrap; }
   .pill.ok { background: var(--ok-soft); color: var(--ok); }
   .pill.warn { background: var(--warn-soft); color: var(--warn); }
   .pill.bad { background: var(--bad-soft); color: var(--bad); }
   .pill.run { background: var(--run-soft); color: var(--run); }
-  .pill.idle { background: #efece5; color: var(--muted); }
+  .pill.idle { background: var(--raise); color: var(--muted); }
 
-  .steps { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0 4px; }
-  .step { font-size: 11.5px; padding: 2px 8px; border-radius: 6px; background: #efece5; color: var(--muted); }
+  .steps { display: flex; flex-wrap: wrap; gap: 5px; margin: 14px 0 12px; }
+  .step { font-size: 12px; padding: 2px 9px; border-radius: 6px; background: var(--raise); color: var(--muted); }
   .step.done { background: var(--ok-soft); color: var(--ok); }
   .step.waiting { background: var(--warn-soft); color: var(--warn); font-weight: 700; }
   .step.failed, .step.blocked { background: var(--bad-soft); color: var(--bad); font-weight: 700; }
@@ -84,59 +90,81 @@
   @keyframes pulse { 50% { opacity: .55; } }
 
   .files { display: flex; flex-wrap: wrap; gap: 6px; }
-  .files a { font-size: 13px; text-decoration: none; padding: 4px 10px; border: 1px solid var(--line); border-radius: 7px; background: #fbfaf7; }
-  .files a:hover { background: var(--accent-soft); }
-  video { width: 100%; max-height: 420px; background: #111; border-radius: 8px; }
-  .md { font-size: 13.5px; }
+  .files a { font-size: 13px; text-decoration: none; color: var(--ink); padding: 5px 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--raise); }
+  .files a:hover { border-color: var(--accent); }
+  video { display: block; width: 100%; max-height: 460px; background: #000; border-radius: 8px; }
+  .meter { height: 6px; border-radius: 3px; background: var(--raise); overflow: hidden; width: 120px; display: inline-block; }
+  .meter i { display: block; height: 100%; background: var(--accent); } .meter.full i { background: var(--bad); }
+  .todo { list-style: none; margin: 0; padding: 0; }
+  .todo li { display: flex; gap: 12px; align-items: flex-start; padding: 11px 0; border-top: 1px solid var(--line); }
+  .todo li:first-child { border-top: 0; padding-top: 2px; }
+  .todo .pill { min-width: 62px; text-align: center; margin-top: 1px; }
+  .keyform { display: grid; grid-template-columns: 210px 1fr auto auto; gap: 8px 10px; align-items: center; padding: 14px 0; border-top: 1px solid var(--line); margin: 0; }
+  .keyform:first-of-type { border-top: 0; }
+  .keyform .help { grid-column: 2 / -1; }
+  .keyform .err { grid-column: 2 / -1; color: var(--bad); }
+  .md { font-size: 14px; }
   .md table { border-collapse: collapse; margin: 8px 0; font-size: 13px; }
   .md th, .md td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
   .md ul, .md ol { padding-left: 20px; margin: 6px 0; }
   .md p { margin: 6px 0; }
-  .md pre, pre.log { background: #1e2227; color: #e6e6e6; padding: 10px 12px; border-radius: 8px; overflow: auto; font: 12.5px/1.5 Consolas, "Cascadia Mono", monospace; white-space: pre-wrap; word-break: break-word; }
-  table.stages { width: 100%; border-collapse: collapse; font-size: 13px; }
-  table.stages td { border-top: 1px solid var(--line); padding: 5px 6px; vertical-align: top; }
+  .md pre, pre.log { background: #080706; color: #e8e2d8; border: 1px solid var(--line); padding: 10px 12px; border-radius: 8px; overflow: auto; font: 12.5px/1.5 Consolas, "Cascadia Mono", monospace; white-space: pre-wrap; word-break: break-word; }
+  table.stages { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  table.stages td { border-top: 1px solid var(--line); padding: 7px 6px; vertical-align: top; }
   .paras { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
-  .paras label { display: flex; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: 13px; cursor: pointer; }
+  .paras label { display: flex; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); font-size: 13px; cursor: pointer; }
   .paras label:last-child { border-bottom: 0; }
-  details > summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
+  details > summary { cursor: pointer; font-weight: 600; }
+  details[open] > summary { margin-bottom: 10px; }
   .empty { padding: 60px 20px; text-align: center; color: var(--muted); }
 
-  footer { border-top: 1px solid var(--line); background: var(--card); }
-  footer .bar { display: flex; align-items: center; gap: 10px; padding: 7px 20px; cursor: pointer; }
+  footer { border-top: 1px solid var(--line); background: var(--panel); }
+  footer .bar { display: flex; align-items: center; gap: 10px; padding: 9px 22px; cursor: pointer; width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+  footer .bar:focus-visible { outline-offset: -2px; }
   footer .body { display: none; height: 260px; border-top: 1px solid var(--line); }
   footer.open .body { display: flex; }
   .jobs { width: 330px; overflow: auto; border-right: 1px solid var(--line); }
-  .job { padding: 7px 14px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 13px; }
+  .job { padding: 8px 14px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 13px; }
   .job.sel { background: var(--accent-soft); }
   .logwrap { flex: 1; display: flex; flex-direction: column; min-width: 0; }
   .logwrap .head { display: flex; align-items: center; gap: 10px; padding: 6px 12px; }
   .logwrap pre.log { flex: 1; margin: 0 12px 10px; }
 
-  dialog { border: 1px solid var(--line); border-radius: 12px; padding: 0; width: min(760px, 94vw); box-shadow: 0 20px 60px rgba(0,0,0,.2); }
+  dialog { border: 1px solid #4a443d; border-radius: 14px; padding: 0; width: min(760px, 94vw); background: var(--card); color: var(--ink); }
   dialog.wide { width: min(1100px, 96vw); }
-  dialog::backdrop { background: rgba(20,20,20,.35); }
-  dialog .in { padding: 18px 20px; }
-  dialog .foot { padding: 12px 20px; border-top: 1px solid var(--line); display: flex; gap: 8px; justify-content: flex-end; background: #faf9f6; border-radius: 0 0 12px 12px; }
-  .toast { position: fixed; right: 20px; bottom: 60px; background: var(--ink); color: #fff; padding: 10px 14px; border-radius: 8px; max-width: 420px; display: none; z-index: 10; }
+  dialog::backdrop { background: rgba(0,0,0,.7); }
+  dialog .in { padding: 20px 22px; }
+  dialog .foot { padding: 12px 22px; border-top: 1px solid var(--line); display: flex; gap: 8px; justify-content: flex-end; background: var(--panel); border-radius: 0 0 14px 14px; }
+  .toast { position: fixed; right: 20px; bottom: 60px; background: var(--ink); color: #14110e; padding: 10px 14px; border-radius: 8px; max-width: 420px; display: none; z-index: 10; }
   .toast.bad { background: var(--bad); }
+
+  @media (max-width: 1100px) { .grid2 { grid-template-columns: 1fr; } }
+  @media (max-width: 760px) {
+    header { gap: 10px; padding: 10px 14px; }
+    #view-videos.on { flex-direction: column; } aside { width: auto; max-height: 34vh; border-right: 0; border-bottom: 1px solid var(--line); }
+    .scroll { padding: 16px 14px 30px; } .keyform { grid-template-columns: 1fr auto auto; } .keyform > label, .keyform .help, .keyform .err { grid-column: 1 / -1; }
+    .jobs { width: 40%; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
 <header>
-  <h1>Pipeline</h1>
+  <h1><span class="mark">__MARK__</span><span class="word">__WORD__</span></h1>
   <div class="tabs" id="tabs">
     <button data-view="videos" class="on">Videos</button>
     <button data-view="weekly">Weekly</button>
-    <button data-view="setup">Setup &amp; voice</button>
+    <button data-view="setup">Setup</button>
   </div>
   <div class="spacer"></div>
+  <a class="small" id="channelLink" target="_blank" rel="noopener" hidden>Your YouTube channel</a>
   <div class="seg" id="channel">
     <button data-ch="doc" class="on">Documentaries</button>
     <button data-ch="tut">Tutorials</button>
   </div>
   <label class="check" title="The scripted demo: fictional company, no model calls, no cost"><input type="checkbox" id="demo"> Demo</label>
 </header>
-<div class="demo-banner" id="demoBanner" hidden>Demo mode: a fictional company and a scripted model. Nothing here costs money or goes online.</div>
+<div class="demo-banner" id="demoBanner" hidden>Demo mode: test copies and a made-up company. Nothing here goes online.</div>
 
 <main>
   <section class="view on" id="view-videos">
@@ -151,8 +179,8 @@
 </main>
 
 <footer id="activity">
-  <div class="bar" id="activityBar"><b>Activity</b><span id="activitySummary" class="muted small"></span><span class="spacer"></span><span class="muted small" id="activityToggle">Show ▲</span></div>
-  <div class="body">
+  <button type="button" class="bar" id="activityBar" aria-expanded="false" aria-controls="activityBody"><b>Activity</b><span id="activitySummary" class="muted small"></span><span class="spacer"></span><span class="muted small" id="activityToggle">Show ▲</span></button>
+  <div class="body" id="activityBody">
     <div class="jobs" id="jobs"></div>
     <div class="logwrap">
       <div class="head"><b id="logTitle" class="small">No job selected</b><span id="logStatus"></span><span class="spacer"></span><button class="btn danger" id="stopBtn" hidden>Stop</button></div>
@@ -175,12 +203,12 @@
   <div class="foot"><button class="btn" value="cancel">Close</button><button class="btn" id="scriptSave" value="save">Save</button><button class="btn primary" id="scriptApprove" value="approve">Save and approve</button></div>
 </form></dialog>
 
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
 const TOKEN = "__TOKEN__";
 const S = { view: "videos", ch: "doc", demo: false, selected: null, videos: [], jobs: [], jobSig: "", logJob: null, logFrom: 0, pendingNew: null, detail: null };
-const STAGE_LABEL = { research: "Research", outline: "Outline", script: "Script", editor: "Editor pass", factcheck: "Fact check", review: "Your script review", export: "Export", visualplan: "Visual plan", assets: "Images", voice: "Voice", scenes3d: "3D scenes", storyboard: "Storyboard check", sound: "Music & sound", render: "Render", qa: "QA", final: "Your final check", package: "Package", owned: "Newsletter & posts", shorts: "Shorts", docs: "Docs", spec: "Spec", specreview: "Your spec review", explore: "Explore the tool", codify: "Write the steps", record: "Screen recording", verify: "Verify" };
+const STAGE_LABEL = { research: "Research", outline: "Outline", script: "Script", editor: "Editor pass", factcheck: "Fact check", review: "Your script review", export: "Export", visualplan: "Visual plan", assets: "Images", voice: "Voice", earth: "Google Earth shots", scenes3d: "3D scenes", storyboard: "Storyboard check", sound: "Music & sound", render: "Render", qa: "QA", final: "Your final check", package: "Package", owned: "Newsletter & posts", shorts: "Shorts", docs: "Docs", spec: "Spec", specreview: "Your spec review", explore: "Explore the tool", codify: "Write the steps", record: "Screen recording", verify: "Verify" };
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fileUrl = (p) => "/files/" + p.split("/").map(encodeURIComponent).join("/");
@@ -262,10 +290,11 @@ async function loadMd(el, path) {
 // ---------- status ----------
 function statusOf(v) {
   if (v.running) return { cls: "run", text: "Working…" };
+  if (v.sample) return { cls: "idle", text: "Test copy" };
   const c = v.current;
   if (!c) return { cls: "ok", text: "Finished" };
   if (c.status === "waiting") {
-    const t = { review: "Needs you: review the script", final: "Needs you: watch the video", specreview: "Needs you: check the spec", voice: "Needs you: narration" }[c.stage] ?? `Waiting at ${label(c.stage)}`;
+    const t = { review: "Needs you: review the script", final: "Needs you: watch the video", specreview: "Needs you: check the spec", voice: "Needs you: narration", earth: "Needs you: Google Earth" }[c.stage] ?? `Waiting at ${label(c.stage)}`;
     return { cls: "warn", text: t };
   }
   if (c.status === "failed") return { cls: "bad", text: `Failed at ${label(c.stage)}` };
@@ -273,19 +302,25 @@ function statusOf(v) {
   return { cls: "idle", text: `Paused before ${label(c.stage)}` };
 }
 
+// ---------- lists you can also use from the keyboard ----------
+function setHtml(el, html) { if (el._html === html) return false; el._html = html; el.innerHTML = html; return true; }
+function pickable(el, sel, go) {
+  el.querySelectorAll(sel).forEach((n) => { n.tabIndex = 0; n.setAttribute("role", "button"); n.onclick = () => go(n); n.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(n); } }; });
+}
+
 // ---------- the video list ----------
 function renderList() {
   const el = $("list");
   $("count").textContent = S.videos.length ? `${S.videos.length} video${S.videos.length > 1 ? "s" : ""}` : "";
-  if (!S.videos.length) { el.innerHTML = `<div class="empty">No ${S.ch === "tut" ? "tutorials" : "videos"} yet.<br>Press <b>+ New video</b> to start one.</div>`; return; }
-  el.innerHTML = S.videos.map((v) => {
+  if (!S.videos.length) { setHtml(el, `<div class="empty">No ${S.ch === "tut" ? "tutorials" : "videos"} yet.<br>Press <b>+ New video</b> to start one.</div>`); return; }
+  const html = S.videos.map((v) => {
     const st = statusOf(v);
     return `<div class="item ${v.id === S.selected ? "sel" : ""}" data-id="${esc(v.id)}">
       <div class="t">${esc(v.topic)}</div>
       <div class="row small" style="margin-top:4px"><span class="pill ${st.cls}">${esc(st.text)}</span><span class="muted">${esc(v.createdAt.slice(0, 10))}</span>${v.cost ? `<span class="muted">$${v.cost.toFixed(2)}</span>` : ""}</div>
     </div>`;
   }).join("");
-  el.querySelectorAll(".item").forEach((n) => (n.onclick = () => select(n.dataset.id)));
+  if (setHtml(el, html)) pickable(el, ".item", (n) => select(n.dataset.id));
 }
 async function select(id) {
   S.selected = id;
@@ -304,17 +339,20 @@ async function loadDetail() {
     $("detail").innerHTML = `<div class="empty">${esc(e.message)}</div>`;
   }
 }
-function defaultPublishTime(daysAhead) {
-  const d = new Date();
-  d.setUTCDate(d.getUTCDate() + daysAhead);
-  d.setUTCHours(15, 0, 0, 0);
+// The channel's next free weekly slot (publish.schedule in config.yaml), on this computer's clock.
+function localInput(iso) {
+  const d = new Date(iso);
   const p = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 const has = (d, file) => d.files.find((f) => f.path.endsWith("/" + file));
 
+const player = (d) => (has(d, "final.mp4") ? `<video controls preload="metadata" src="${fileUrl(has(d, "final.mp4").path)}"></video>` : "");
 function nextCard(d) {
   const id = d.id;
+  // Real work kept in demo/: the scripted demo would write over it, so it can only be watched.
+  if (d.sample) return `<div class="card next"><h3>Test copy</h3>${player(d)}
+      <p class="small muted">Made with the real model to try things out. The buttons that would redo it are switched off here, because demo mode would replace it with the made-up company.</p></div>`;
   const c = d.current;
   if (d.running) {
     const stage = c ? label(c.stage) : "";
@@ -361,7 +399,23 @@ function nextCard(d) {
       <div class="row"><input type="file" id="recFile" accept=".wav,.mp3,.m4a,.flac,.ogg,.aac"><button class="btn primary" data-act="upload">Use this recording</button></div>
       ${has(d, "teleprompter.html") ? `<p class="small"><a href="${fileUrl(has(d, "teleprompter.html").path)}" target="_blank">Open the teleprompter</a></p>` : ""}</div>`;
   }
+  if (c.status === "waiting" && c.stage === "earth") {
+    const todo = has(d, "TO-DO.md");
+    const shots = [...(c.message ?? "").matchAll(/(?:^|[:;] )(v\d+) ([^;]*? \([\d.]+ s\))/g)];
+    return `<div class="card next warn"><h3>Your turn: Google Earth shots</h3>
+      <p>${esc(/Not made automatically: (.*?)\. Run it again/.exec(c.message ?? "")?.[1] ?? "")}</p>
+      <p>Sign in once and these zooms are made for you: a Chrome window opens, and you close it when you see the globe. Then run the video again. If that doesn't work, make them by hand with the steps below.</p>
+      <div class="row"><button class="btn primary" data-act="earthLogin">Sign in to Earth Studio</button></div>
+      <div class="row" style="margin-top:10px">${todo ? `<a class="btn" href="${fileUrl(todo.path)}" target="_blank">Open the steps</a>` : ""}<a class="btn" href="https://earth.google.com/studio" target="_blank" rel="noopener">Open Earth Studio</a></div>
+      <div class="row" style="margin-top:10px"><select id="earthShot">${shots.map((m) => `<option value="${esc(m[1])}">${esc(m[1])}: ${esc(m[2])}</option>`).join("")}</select>
+        <input type="file" id="earthFile" accept=".mp4"><button class="btn primary" data-act="earthUpload">Use this video</button></div>
+      <div class="row" style="margin-top:10px"><input type="text" id="earthPath" placeholder="Or paste the path of the folder of frames" style="flex:1"><button class="btn" data-act="earthPath">Use these frames</button></div>
+      <p class="small"><button class="btn" data-act="earthSkip">Use the free pictures instead</button></p></div>`;
+  }
   if (c.status === "failed" || c.status === "blocked") {
+    if (/Budget reached/.test(c.message ?? "")) return `<div class="card next warn"><h3>Stopped at this video's spending limit</h3>
+      <p>It has used $${d.cost.toFixed(2)} of $${d.limit.toFixed(2)}, counted at API prices. On a subscription this isn't a separate bill. Nothing is lost: raise the limit and it carries on from here.</p>
+      <div class="row"><button class="btn primary" data-act="limit">Change the limit</button><button class="btn" data-act="run">Try again</button></div></div>`;
     return `<div class="card next bad"><h3>${c.status === "failed" ? "Something failed" : "Stopped"} at ${esc(label(c.stage))}</h3>${msg}
       <div class="row"><button class="btn primary" data-act="run">Try again</button><button class="btn" data-act="showjob">See the log</button></div>
       <p class="muted small">If it fails again, copy the log and bring it to Claude Code.</p>
@@ -401,7 +455,7 @@ function finishedCard(d) {
   <div class="card"><h3>Publish to YouTube</h3>
     ${pub ? `<p><span class="pill ok">Uploaded</span> ${pub.videoId ? `<a href="https://studio.youtube.com/video/${esc(pub.videoId)}/edit" target="_blank" rel="noopener">Open in YouTube Studio</a>` : ""} <span class="muted small">${esc(pub.publishAt ?? "")}</span></p>` : `
     <p class="small muted">Uploads <b>private</b>, scheduled to go public at the time you pick. Thumbnail, captions and playlist are set for you. Always check first; the check sends nothing.</p>
-    <div class="row"><span class="small">Goes public at</span><input type="datetime-local" id="pubAt" value="${defaultPublishTime(2)}">
+    <div class="row"><span class="small">Goes public at</span><input type="datetime-local" id="pubAt" value="${localInput(d.slots.video)}">
       <select id="pubThumb"><option value="1">Thumbnail 1</option><option value="2">Thumbnail 2</option><option value="3">Thumbnail 3</option></select></div>
     <p class="small muted" id="pubUtc"></p>
     <div class="row"><button class="btn" data-act="pubDry">Check (sends nothing)</button><button class="btn primary" data-act="pubReal" ${S.demo ? "disabled" : ""}>Upload and schedule…</button></div>
@@ -410,7 +464,8 @@ function finishedCard(d) {
     ${shortFile && !tut ? `<hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
       <h3>The YouTube Short</h3>
       ${d.shortPublished ? `<p><span class="pill ok">Uploaded</span></p>` : `
-      <div class="row"><span class="small">Goes public at</span><input type="datetime-local" id="shortAt" value="${defaultPublishTime(3)}">
+      <div class="row"><span class="small">Goes public at</span><input type="datetime-local" id="shortAt" value="${localInput(d.slots.short)}">
+        <span class="muted small" id="shortNy"></span>
         <button class="btn" data-act="shortDry">Check</button><button class="btn primary" data-act="shortReal" ${S.demo || !pub ? "disabled" : ""}>Upload the Short…</button></div>
       ${!pub ? `<p class="small muted">Upload the long video first; the Short links to it.</p>` : `<p class="small muted">Then set the Short's <b>Related video</b> to the long video in Studio.</p>`}`}` : ""}
   </div>
@@ -429,23 +484,30 @@ function renderDetail() {
   const steps = d.stages.map((s) => `<span class="step ${s.name === runningStage ? "running" : s.status}" title="${esc(s.message ?? "")}">${esc(label(s.name))}</span>`).join("");
   $("detail").innerHTML = `
     <div class="row" style="align-items:flex-start"><div style="flex:1"><h2>${esc(d.topic)}</h2>
-      <div class="row small muted"><span class="pill ${st.cls}">${esc(st.text)}</span><span>${esc(d.id)}</span>${d.cost ? `<span>model cost $${d.cost.toFixed(2)}</span>` : ""}</div>
+      <div class="row small muted"><span class="pill ${st.cls}">${esc(st.text)}</span><span>${esc(d.id)}</span>${d.cost ? `<span>model use $${d.cost.toFixed(2)} of $${d.limit.toFixed(2)}</span><span class="meter ${d.cost >= d.limit ? "full" : ""}" aria-hidden="true"><i style="width:${Math.min(100, (100 * d.cost) / d.limit)}%"></i></span>` : ""}</div>
       ${d.angle ? `<p class="small muted" style="margin:6px 0 0">Angle: ${esc(d.angle)}</p>` : ""}</div>
       <button class="btn" data-act="folder">Open folder</button></div>
-    <div class="steps">${steps}</div>
+    ${d.sample ? '<div style="height:14px"></div>' : `<div class="steps">${steps}</div>`}
     ${nextCard(d)}
+    ${!d.sample && has(d, "final.mp4") && d.current && !(d.current.stage === "final" && d.current.status === "waiting" && !d.running) ? `<div class="card"><h3>The latest version</h3>${player(d)}</div>` : ""}
     <div class="card"><h3>Files</h3>${d.files.length ? `<div class="files">${d.files.map((f) => `<a href="${fileUrl(f.path)}" target="_blank">${esc(f.label)}</a>`).join("")}</div>` : '<p class="muted small">Nothing yet.</p>'}</div>
     <div class="card"><details><summary>All steps</summary>
       <table class="stages">${d.stages.map((s) => `<tr><td style="width:170px"><b>${esc(label(s.name))}</b></td><td style="width:90px"><span class="pill ${{ done: "ok", waiting: "warn", failed: "bad", blocked: "bad" }[s.status] ?? "idle"}">${esc(s.status)}</span></td><td class="small">${esc(s.message ?? "")}</td><td class="small muted" style="white-space:nowrap">${esc((s.finishedAt ?? "").slice(0, 16).replace("T", " "))}</td></tr>`).join("")}</table></details></div>
-    <div class="card"><details><summary>More</summary>
+    ${d.sample ? "" : `<div class="card"><details><summary>More</summary>
       <div class="row" style="margin-bottom:8px"><select id="redoStage">${d.stages.map((s) => `<option value="${s.name}">${esc(label(s.name))}</option>`).join("")}</select>
         <input type="text" id="redoNote" placeholder="Note for that step (optional)" style="flex:1"><button class="btn" data-act="redo">Redo from this step</button></div>
       <p class="small muted">Redoing a step also redoes everything after it. Steps before your approvals keep them only if you redo after them.</p>
-      <div class="row"><button class="btn" data-act="run" ${d.running ? "disabled" : ""}>Continue / run</button></div></details></div>`;
+      <div class="row"><button class="btn" data-act="run" ${d.running ? "disabled" : ""}>Continue / run</button></div></details></div>`}`;
   const qa = has(d, "qa.md");
   if ($("qaBox") && qa) loadMd($("qaBox"), qa.path);
   const at = $("pubAt");
-  if (at) { const upd = () => { try { $("pubUtc").textContent = `= ${new Date(at.value).toISOString().slice(0, 16).replace("T", " ")} UTC (15:00 UTC is 10 a.m. in New York)`; } catch { $("pubUtc").textContent = ""; } }; at.oninput = upd; upd(); }
+  const inNewYork = (input, out, note) => {
+    if (!input || !out) return;
+    const upd = () => { const t = new Date(input.value); out.textContent = isNaN(t) ? "" : `= ${t.toLocaleString("en-US", { timeZone: "America/New_York", weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} in New York${note}`; };
+    input.oninput = upd; upd();
+  };
+  inNewYork(at, $("pubUtc"), ". The suggested time is your next free weekly slot.");
+  inNewYork($("shortAt"), $("shortNy"), "");
   $("detail").querySelectorAll("[data-act]").forEach((b) => (b.onclick = () => act(b.dataset.act)));
 }
 
@@ -454,6 +516,7 @@ async function act(a) {
   const id = d?.id;
   switch (a) {
     case "folder": return openThing("folder", id);
+    case "limit": return switchView("setup", "filmCard");
     case "showjob": { const j = S.jobs.find((j) => j.videoId === id) ?? S.jobs[0]; if (j) { openActivity(); selectJob(j.id); } return; }
     case "approve": return job(["approve", id], `Approve: ${d.topic}`);
     case "override": { const r = $("overrideReason").value.trim(); if (!r) return toast("Write the reason first", true); return job(["approve", id, "--override", r], `Approve (override): ${d.topic}`); }
@@ -465,6 +528,10 @@ async function act(a) {
     case "redo": { const s = $("redoStage").value; const n = $("redoNote").value.trim(); if (!confirm(`Redo from "${label(s)}"? Everything after it runs again${["research", "outline", "script", "editor", "factcheck", "review"].includes(s) ? ", and you'll review the script again" : ""}.`)) return; return job(["rerun", id, "--from", s, ...(n ? ["--note", n] : [])], `Redo from ${label(s)}: ${d.topic}`); }
     case "retake": { const ps = [...document.querySelectorAll(".retake:checked")].map((c) => c.value); if (!ps.length) return toast("Tick at least one paragraph", true); return job(["retake", id, ...ps], `Re-voice ${ps.join(", ")}: ${d.topic}`); }
     case "upload": return uploadRecording(id);
+    case "earthUpload": return uploadEarth(id);
+    case "earthPath": { const p = $("earthPath").value.trim().replace(/^"|"$/g, ""); return p ? job(["earth", id, $("earthShot").value, p], `Google Earth shot: ${d.topic}`) : toast("Paste the folder's path first", true); }
+    case "earthLogin": return job(["earth-login"], "Sign in to Google Earth Studio");
+    case "earthSkip": return job(["earth", id, "--skip"], `Free pictures for the zooms: ${d.topic}`);
     case "pubDry": case "pubReal": {
       const at = new Date($("pubAt").value);
       if (isNaN(at)) return toast("Pick a date and time", true);
@@ -498,6 +565,19 @@ async function uploadRecording(id) {
     const j = await r.json();
     if (!r.ok) throw new Error(j.error);
     await job(["voice-file", id, j.file], `Your recording: ${S.detail.topic}`);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function uploadEarth(id) {
+  const f = $("earthFile").files[0];
+  const shot = $("earthShot").value;
+  if (!f) return toast("Choose your video first", true);
+  toast("Uploading…");
+  try {
+    const r = await fetch(`/api/upload?${qs()}&ext=mp4`, { method: "POST", body: f, headers: { "X-UI-Token": TOKEN } });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error);
+    await job(["earth", id, shot, j.file], `Google Earth shot: ${S.detail.topic}`);
   } catch (e) { toast(e.message, true); }
 }
 
@@ -594,26 +674,63 @@ async function renderWeekly() {
 }
 
 // ---------- setup ----------
-async function renderSetup() {
+const KEYS = [
+  ["ELEVENLABS_API_KEY", "ElevenLabs", "The narrator's voice. Needs a paid plan.", "https://elevenlabs.io/app/developers/api-keys"],
+  ["PIXABAY_API_KEY", "Pixabay", "Stock video. Free: log in, and the key is shown on this page.", "https://pixabay.com/api/docs/"],
+  ["PEXELS_API_KEY", "Pexels (optional)", "More stock video. Free.", "https://www.pexels.com/api/"],
+  ["YOUTUBE_API_KEY", "YouTube Data (optional)", "Shows who ranks for a search now. Free.", "https://console.cloud.google.com/apis/library/youtube.googleapis.com"],
+];
+/** Someone is typing here: a refresh must not wipe it. */
+const editing = () => $("setup").contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || [...$("setup").querySelectorAll("input[type=password], input.key")].some((i) => i.value);
+async function renderSetup(force = true) {
+  if (!force && editing()) return;
   let v;
   try { v = await api("/api/voice"); } catch (e) { $("setup").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if (v.channelUrl) { $("channelLink").href = v.channelUrl; $("channelLink").hidden = false; }
+  const todo = [
+    [v.keys.PIXABAY_API_KEY || v.keys.PEXELS_API_KEY, "Stock video", "A Pixabay key, so films use moving pictures.", "keysCard"],
+    [v.hasElevenKey, "ElevenLabs key", v.hasElevenKey ? "Saved. It only works with a paid ElevenLabs plan." : "For the narrator. Needs a paid ElevenLabs plan.", "keysCard"],
+    [Boolean(v.voiceId), "Your narrator", "Describe a voice, listen, and keep one.", "voiceCard"],
+    [v.hasYoutubeToken, "YouTube sign-in", "So finished films can be uploaded as private.", "youtubeCard"],
+  ];
+  const left = todo.filter((t) => !t[0]).length;
+  const set = v.settings;
+  const opt = (value, text, now) => `<option value="${value}" ${String(now) === String(value) ? "selected" : ""}>${text}</option>`;
   const ok = (b, yes, no) => `<span class="pill ${b ? "ok" : "warn"}">${b ? yes : no}</span>`;
   $("setup").innerHTML = `
+    <div class="card next"><h3>${left ? `${left} thing${left > 1 ? "s" : ""} left before your first upload` : "Ready to publish"}</h3>
+      <ul class="todo">${todo.map(([done, name, why, go]) => `<li><span class="pill ${done ? "ok" : "warn"}">${done ? (go === "keysCard" ? "Saved" : "Done") : "To do"}</span><div style="flex:1"><b>${name}</b><div class="small muted">${why}</div></div>${done ? "" : `<button class="btn" data-go="${go}" aria-label="Set up: ${name}">Set up</button>`}</li>`).join("")}</ul></div>
+    <div class="card" id="keysCard"><h3>Keys</h3>
+      <p class="small muted">Saved only on this computer, in a private file that git ignores. Never shown again after saving.</p>
+      ${KEYS.map(([k, name, why, url]) => `<form class="keyform" data-key="${k}" autocomplete="off"><label for="${k}"><b>${name}</b><br><span class="pill ${v.keys[k] ? "ok" : "idle"}">${v.keys[k] ? "saved" : "not set"}</span></label>
+        <input type="password" class="key" id="${k}" autocomplete="new-password" spellcheck="false" placeholder="${v.keys[k] ? "Paste a new key to replace it" : "Paste the key"}" aria-describedby="${k}-help ${k}-err">
+        <button type="button" class="btn" data-show="${k}" aria-label="Show the ${name} key">Show</button><button class="btn" aria-label="Save the ${name} key">Save</button>
+        <div class="help small muted" id="${k}-help">${why} <a href="${url}" target="_blank" rel="noopener">Get the key</a></div><div class="err small" id="${k}-err" role="alert" hidden></div></form>`).join("")}</div>
+    <div class="card" id="filmCard"><h3>Sound and spending</h3>
+      <div class="grid2">
+        <label class="field"><span>Music</span><select id="sMusic">${opt("auto", "Automatic: your tracks if any, else composed", set.music)}${opt("generated", "Composed for each film", set.music)}${opt("library", "Only tracks from library/music", set.music)}${opt("none", "No music", set.music)}</select></label>
+        <label class="field"><span>Where it plays</span><select id="sWhere">${opt("moments", "Key moments: opening, turns, ending", set.musicWhere)}${opt("throughout", "All the way through", set.musicWhere)}</select></label>
+        <label class="field"><span>Music level under the narrator</span><select id="sLevel">${[[-30, "Very quiet"], [-25, "Quiet"], [-20, "Noticeable"]].concat([-30, -25, -20].includes(set.musicUnderLu) ? [] : [[set.musicUnderLu, `Custom (${set.musicUnderLu} LU)`]]).map(([n, t]) => opt(n, t, set.musicUnderLu)).join("")}</select></label>
+        <label class="field"><span>Spending limit for each video, in dollars</span><input type="number" id="sLimit" min="1" max="200" step="1" value="${esc(set.perVideoUsd)}"></label>
+      </div>
+      <label class="check" style="color:inherit"><input type="checkbox" id="sSfx" ${set.sfx ? "checked" : ""}> A few soft sound effects (a pen on a page, a page turning)</label>
+      <p class="small muted">Spending is counted at API prices; on a subscription it isn't a separate bill. A video stops at the limit and can carry on once you raise it. To hear a sound change on a film you've made, redo it from "Music &amp; sound".</p>
+      <button class="btn primary" data-s="settings">Save</button></div>
     <div class="card"><h3>Health check</h3><p class="small muted">Checks the config, prompts, Claude Code, your voice and your keys.</p>
       <button class="btn primary" data-s="doctor">Run the check</button></div>
     <div class="card"><h3>AI model</h3>
       <p class="small muted">The one model that researches, writes and fact-checks. Both run on your subscriptions through their command-line tools, not paid API keys.</p>
-      <label class="check" style="color:inherit;margin-bottom:6px"><input type="radio" name="llm" value="claude" ${v.llm.choice === "claude" ? "checked" : ""}> <span><b>Claude</b> (Claude Code, ${esc(v.llm.choice === "claude" ? v.llm.model : "claude-opus-5-5")})</span></label>
+      <label class="check" style="color:inherit;margin-bottom:6px"><input type="radio" name="llm" value="claude" ${v.llm.choice === "claude" ? "checked" : ""}> <span><b>Claude</b> (Claude Code, ${esc(v.llm.choice === "claude" ? v.llm.model : "claude-opus-5-6")})</span></label>
       <label class="check" style="color:inherit;margin-bottom:6px"><input type="radio" name="llm" value="codex" ${v.llm.choice === "codex" ? "checked" : ""}> <span><b>OpenAI</b> (Codex CLI, ${esc(v.llm.codexModel)})</span></label>
       <div style="margin-bottom:10px"></div>
       <div class="row"><span class="small">Highest effort Codex may use</span><select id="cxEffort">${["low", "medium", "high", "xhigh", "max"].map((e) => `<option ${e === v.llm.codexMaxEffort ? "selected" : ""}>${e}</option>`).join("")}</select>
         <span class="small muted">On ChatGPT Plus, GPT-6.3 Astra offers low and medium; Pro offers more.</span></div>
       <div class="row" style="margin-top:10px"><button class="btn primary" data-s="llm">Save</button><button class="btn" data-s="doctor">Check it works</button></div>
       <p class="small muted">Codex needs a one-time setup in a terminal: <code>npm install -g @openai/codex</code>, then <code>codex login</code> (signs in with your ChatGPT account).</p></div>
-    <div class="card"><h3>Narrator voice</h3>
+    <div class="card" id="voiceCard"><h3>Narrator voice</h3>
       <table class="stages">
         <tr><td style="width:180px">Voice service</td><td>${esc(v.provider)}${v.provider === "elevenlabs" ? ` (${esc(v.model)})` : ""}</td></tr>
-        <tr><td>ElevenLabs API key</td><td>${ok(v.hasElevenKey, "found", "missing")}${v.hasElevenKey ? "" : ` <span class="small muted">Run <code>setx ELEVENLABS_API_KEY "your key"</code> in a terminal, then close this panel's terminal window and start the panel again.</span>`}</td></tr>
+        <tr><td>ElevenLabs API key</td><td>${ok(v.hasElevenKey, "found", "missing")}${v.hasElevenKey ? "" : ` <span class="small muted">Add it under Keys above.</span>`}</td></tr>
         <tr><td>Your narrator</td><td>${v.voiceId ? `${ok(true, "set", "")} <code>${esc(v.voiceId)}</code>` : ok(false, "", "not designed yet")}</td></tr>
       </table>
       <h4>Design a narrator</h4>
@@ -627,7 +744,7 @@ async function renderSetup() {
           <input type="text" id="vName" placeholder="Name, e.g. Channel narrator" value="Channel narrator"><button class="btn primary" data-s="save">Keep it as the narrator</button></div>
         <p class="small muted">This saves the voice in your ElevenLabs account and uses it for every new video.</p>` : ""}
     </div>
-    <div class="card"><h3>YouTube</h3>
+    <div class="card" id="youtubeCard"><h3>YouTube</h3>
       <table class="stages"><tr><td style="width:180px">OAuth client file</td><td>${ok(v.hasYoutubeClient, "found", "missing")} <span class="small muted">data/secrets/youtube-client.json, from Google Cloud Console (GETTING-STARTED.md, Step 7)</span></td></tr>
         <tr><td>Signed in</td><td>${ok(v.hasYoutubeToken, "yes", "not yet")}</td></tr></table>
       <div class="row" style="margin-top:10px"><button class="btn" data-s="youtube" ${v.hasYoutubeClient ? "" : "disabled"}>Sign in to YouTube</button></div></div>
@@ -635,6 +752,20 @@ async function renderSetup() {
       <div class="row"><input type="text" id="tName" placeholder="Tool name, e.g. Notion"><input type="text" id="tUrl" placeholder="Login page, e.g. https://www.notion.so/login" style="flex:1"><button class="btn" data-s="login">Open browser to sign in</button></div></div>
     <div class="card"><h3>Settings files</h3><p class="small muted">Opens them on your desktop. The panel picks up changes on the next run.</p>
       <div class="row"><button class="btn" data-s="open-config">config.yaml</button><button class="btn" data-s="open-bible">Documentary channel bible</button><button class="btn" data-s="open-tbible">Tutorial channel bible</button><button class="btn" data-s="open-folder">Pipeline folder</button></div></div>`;
+  $("setup").querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => jumpTo(b.dataset.go)));
+  $("setup").querySelectorAll("[data-show]").forEach((b) => (b.onclick = () => { const i = $(b.dataset.show); const show = i.type === "password"; i.type = show ? "text" : "password"; b.textContent = show ? "Hide" : "Show"; }));
+  $("setup").querySelectorAll("form[data-key]").forEach((f) => (f.onsubmit = async (e) => {
+    e.preventDefault();
+    const k = f.dataset.key, i = $(k), err = $(`${k}-err`);
+    err.hidden = true;
+    try {
+      if (!i.value.trim()) throw new Error("Paste the key first");
+      await api("/api/keys", { method: "POST", body: JSON.stringify({ name: k, value: i.value }) });
+      i.value = "";
+      toast("Key saved");
+      renderSetup();
+    } catch (x) { err.textContent = x.message; err.hidden = false; i.focus(); }
+  }));
   $("setup").querySelectorAll("[data-s]").forEach((b) => (b.onclick = () => {
     const s = b.dataset.s;
     const real = { ch: "doc", demo: false };
@@ -642,6 +773,12 @@ async function renderSetup() {
     if (s === "llm") {
       const choice = document.querySelector('input[name="llm"]:checked')?.value;
       api("/api/llm", { method: "POST", body: JSON.stringify({ choice, maxEffort: $("cxEffort").value }) }).then(() => { toast("Saved. New work uses this model."); renderSetup(); }, (e) => toast(e.message, true));
+      return;
+    }
+    if (s === "settings") {
+      const limit = Number($("sLimit").value);
+      if (!(limit >= 1 && limit <= 200)) return toast("The spending limit must be between $1 and $200", true);
+      api("/api/settings", { method: "POST", body: JSON.stringify({ music: $("sMusic").value, musicWhere: $("sWhere").value, musicUnderLu: Number($("sLevel").value), sfx: $("sSfx").checked, perVideoUsd: limit }) }).then(() => { toast("Saved"); renderSetup(); }, (e) => toast(e.message, true));
       return;
     }
     if (s === "design") { const desc = $("vDesc").value.trim(); const t = $("vText").value.trim(); if (!desc) return toast("Describe the voice first", true); if (t && (t.length < 100 || t.length > 1000)) return toast(`The sample text must be 100–1,000 characters (it's ${t.length})`, true); return job(["voice-design", desc, ...(t ? ["--text", t] : [])], "Design narrator voices", real); }
@@ -655,17 +792,19 @@ async function renderSetup() {
   }));
 }
 
+function jumpTo(id) { const c = $(id); if (!c) return; c.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); c.querySelector("input, textarea, button:not(:disabled)")?.focus({ preventScroll: true }); }
+
 // ---------- activity ----------
-function openActivity() { $("activity").classList.add("open"); $("activityToggle").textContent = "Hide ▼"; }
-$("activityBar").onclick = () => { const o = $("activity").classList.toggle("open"); $("activityToggle").textContent = o ? "Hide ▼" : "Show ▲"; };
+function openActivity() { $("activity").classList.add("open"); $("activityToggle").textContent = "Hide ▼"; $("activityBar").setAttribute("aria-expanded", "true"); }
+$("activityBar").onclick = () => { const o = $("activity").classList.toggle("open"); $("activityToggle").textContent = o ? "Hide ▼" : "Show ▲"; $("activityBar").setAttribute("aria-expanded", String(o)); };
 function renderJobs() {
   const running = S.jobs.filter((j) => j.status === "running").length;
   $("activitySummary").textContent = running ? `${running} running` : S.jobs.length ? `last: ${S.jobs[0].title} (${S.jobs[0].status})` : "nothing yet";
-  $("jobs").innerHTML = S.jobs.length ? S.jobs.map((j) => {
+  const html = S.jobs.length ? S.jobs.map((j) => {
     const cls = { running: "run", done: "ok", failed: "bad", stopped: "idle" }[j.status];
     return `<div class="job ${j.id === S.logJob ? "sel" : ""}" data-j="${j.id}"><div>${esc(j.title)}</div><div class="row small"><span class="pill ${cls}">${j.status}</span><span class="muted">${new Date(j.startedAt).toLocaleTimeString()}</span>${j.demo ? '<span class="muted">demo</span>' : ""}</div></div>`;
   }).join("") : '<div class="empty small">Jobs you start appear here.</div>';
-  $("jobs").querySelectorAll(".job").forEach((n) => (n.onclick = () => selectJob(n.dataset.j)));
+  if (setHtml($("jobs"), html)) pickable($("jobs"), ".job", (n) => selectJob(n.dataset.j));
 }
 function selectJob(id) {
   S.logJob = id;
@@ -712,7 +851,7 @@ async function refresh(force) {
     renderJobs();
     if (changed || force) {
       if (S.selected) await loadDetail();
-      if (S.view === "setup") renderSetup();
+      if (S.view === "setup") renderSetup(false);
       if (S.view === "weekly") renderWeekly();
     }
   } catch (e) { $("activitySummary").textContent = "The panel's server isn't answering. Is its terminal window still open?"; }
@@ -721,11 +860,11 @@ setInterval(() => refresh(false), 2500);
 setInterval(() => { const j = S.jobs.find((x) => x.id === S.logJob); if (!j || j.status === "running" || S.logFrom === 0) pollLog(); }, 1000);
 
 // ---------- navigation ----------
-function switchView(v) {
+function switchView(v, then) {
   S.view = v;
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
   document.querySelectorAll(".view").forEach((s) => s.classList.toggle("on", s.id === "view-" + v));
-  if (v === "setup") renderSetup();
+  if (v === "setup") renderSetup().then(() => then && jumpTo(then));
   if (v === "weekly") renderWeekly();
 }
 document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => switchView(b.dataset.view)));
@@ -742,6 +881,7 @@ $("demo").onchange = () => {
   loadDetail(); refresh(true);
 };
 refresh(true);
+api("/api/voice").then((v) => { if (v.channelUrl) { $("channelLink").href = v.channelUrl; $("channelLink").hidden = false; } }, () => {});
 </script>
 </body>
 </html>

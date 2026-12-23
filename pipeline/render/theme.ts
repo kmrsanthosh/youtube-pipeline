@@ -9,8 +9,10 @@ export const mono = loadPlexMono("normal", { weights: ["400", "500"], subsets: [
 
 export const C = {
   paper: "#EFE8DB",
-  /** The desk top under the sheets: darker than they are, so paper reads as paper. */
-  desktop: "#D8CAB0",
+  /** The desk top under the sheets: nearly black, so paper is the bright thing in the frame and the 3D scenes sit in the same room. */
+  desktop: "#241D16",
+  /** The same desk in the evening. */
+  night: "#1B1510",
   desk: "#E2D8C6",
   sheet: "#FBF8F2",
   ink: "#1C1B19",

@@ -1,23 +1,29 @@
 ---
-version: 1
+version: 4
 ---
 Plan the documentary from the dossier provided.
 
-1. Propose three angles, each with a one-sentence thesis, a hook for the first ten seconds, and what makes it new compared with existing videos on the topic. Choose the strongest.
+1. Propose three genuinely different explanations of the central question, each with a one-sentence thesis and a hook for the first ten seconds. In "against", give the strongest fact in the dossier against it, or the best rival explanation. In whyItIsNew, say what this dossier lets the film show; don't claim that other videos missed something. Choose the one that best survives its own "against" and changes the most in the viewer's understanding. The film must deal with that objection out loud, in one of its beats.
 2. Pick a story structure. Allowed this time (the channel rotates structures): {{allowedStructures}}
 {{structureList}}
 3. Write a working title in one of the channel's title shapes: {{titleShapes}}. The last title shapes used were: {{recentShapes}}; use a different one.
-4. Design one computed insight: an original calculation from the dossier's numbers that no one has drawn, such as a margin, unit economics, cash burn or a shift in share. List each input with its value and the claim id or data-series point (e.g. "D1@2023") it comes from, then give the arithmetic as an expression over the input names (+ - * / and parentheses only). Code will compute the result; don't state it yourself.
-5. Lay out the beats as a story, not a tour of the topic. Someone wants something, something stands in the way, and each beat changes what the viewer believes. Between any two beats the link should be "but" or "therefore"; if it is only "and then", cut one or reorder them. In each beat's purpose, write the question it opens and the one it answers. Retention rules:
+4. Design one calculation that helps answer the central question: a comparison that changes how the viewer reads an important fact. Use two to four verified inputs with compatible units, periods and definitions. In "limits", say what it does not show (that fees equal two thirds of profit does not make them two thirds of the profit). List each input with its value and the claim id or data-series point (e.g. "D1@2023") it comes from, then give the arithmetic as an expression over the input names (+ - * / and parentheses only). Code converts every input to whole units ($3.3 billion becomes 3,300,000,000; 41% becomes 0.41) and computes the result; don't state it yourself, and don't put conversion factors in the expression. Give resultUnit as "percent", "USD", "times" and so on.
+5. Lay out the beats as a story, not a tour of the topic. Look first for a person in it: whoever made the decision, found the thing out, or paid for it. If the dossier has one, the film follows them, and the mechanism is explained when it gets in their way or gives them away. Someone wants something, something stands in the way, and each beat changes what the viewer believes. Between any two beats the link should be "but" or "therefore"; if it is only "and then", cut one or reorder them. In each beat's purpose, write the question it opens and the one it answers. Retention rules:
    - pay off the title's promise within the first 5–10 seconds, with no logo or slow intro;
    - the central question and what's at stake within 30 seconds;
-   - a new beat or unresolved question about every two minutes; never answer one question before the next is open;
-   - put the most surprising fact at the turn, a little past the middle, not in the pile at the start: the opening shows the puzzle, the turn changes what it means;
-   - at least two beats built on one concrete scene (a place, a date, a person doing something the claims describe), so the numbers have somewhere to happen;
+   - each section has a question, a discovery and a consequence. Let some questions close completely, and open the next when the consequence gives a real reason to ask it;
+   - put the discovery that most changes the viewer's understanding at the turn, where the evidence before it makes its importance clear. The opening shows the puzzle; don't withhold context just to create suspense;
+   - three to five beats carried by a documented scene or a concrete process: who acted, where, when, and what changed, all supported by claims. Return to an earlier scene when later evidence changes its meaning;
    - leave out good facts that don't serve the thesis;
    - end on the answer to the thesis, with no "like and subscribe" padding.
    Target {{minMinutes}}–{{maxMinutes}} minutes; the story sets the length. Each beat lists the claim ids it uses.
 6. Add chapters (title and the beat they start at) with spoken-signpost names a TV viewer could follow.
+
+7. Know what people ask. These are searches viewers type into YouTube about this subject, most popular first. YouTube ranks a video for a search when its title, description and spoken content match it and when the people who arrive from it keep watching. So pick the one question from the list that this film can answer better than anyone, and let the opening raise it and the ending answer it, in words close to the ones people use. Name the subject in the first two sentences. Never bend the facts or the story to fit a search, and ignore the list where nothing on it is about this story.
+Searches:
+{{searches}}
+Who ranks for them now (small channels among the results mean a new channel can rank there; a gap in what they cover is an opening):
+{{firstPages}}
 
 Topic: {{topic}}
 {{angle}}

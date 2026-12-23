@@ -5,14 +5,18 @@ import { parseArgs } from "node:util";
 import { FakeFetcher, FakeLlm, FakeTts } from "./adapters/fake";
 import { SapiTts } from "./adapters/sapi-tts";
 import { loadBible, loadConfig, pipelineRoot, ROLES, routeFor, type Config } from "./core/config";
+import { loadKeys } from "./core/env";
 import { readHistory } from "./core/history";
 import { Llm } from "./core/llm-call";
 import { log } from "./core/log";
+import { videoSlots } from "./core/schedule";
+import { demoWouldOverwrite } from "./core/settings";
 import { FileCostSink, readCosts } from "./core/runner";
 import { VideoStore } from "./core/store";
 import { buildContext, documentaryStages, realAdapters, runVideo, STAGE_NAMES, TUTORIAL_STAGE_NAMES, type Adapters } from "./pipeline";
 import { DEMO_URL, startDemoApp } from "./tutorial/demo-app";
 import { driftCheck } from "./tutorial/drift";
+import { addEarthClip, earthTasks, skipEarth } from "./stages/earth";
 import { FINAL_FILES } from "./stages/qa";
 import { approveScript } from "./stages/review";
 import { authorize } from "./adapters/youtube";
@@ -20,6 +24,8 @@ import { appealKit, dashboard, publish, publishShort, pullAnalytics, weeklyMemo 
 import { goldenAdd, goldenList, runEval } from "./evals";
 import { QaSchema } from "./schemas";
 import { runScout } from "./stages/scout";
+
+loadKeys();
 
 const HELP = `Faceless pipeline, Phase 1 (script factory)
 
@@ -44,11 +50,21 @@ Phase 4 (tutorial channel: add --tutorial to new, run, approve, rerun, status, p
   approve <id> --tutorial        Approves checkpoint S (the spec), B or C, whichever is waiting
   drift [id] --tutorial          Replay published tutorials; report what broke and what to do
 
+Pictures:
+  earth-login                    Sign in to Google Earth Studio once; zooms then render by themselves
+  earth <id>                     List the zooms to make in Google Earth Studio, with their steps
+  earth <id> <shot> <file|folder>
+                                 Use your render (.mp4, or a folder of frames) for that zoom
+  earth <id> --skip              Use the free pictures for the zooms still to make
+  openverse-register "<app name>" <email>
+                                 Free sign-up that lifts Openverse's limit of about 10 searches a day
+
 Phase 3 (publish, own and learn):
   youtube-auth                   One-time sign-in to YouTube (needs data/secrets/youtube-client.json)
-  publish <id> --at <ISO time> [--thumbnail 1|2|3] [--dry-run]
+  publish <id> --at next|<ISO time> [--thumbnail 1|2|3] [--dry-run]
                                  Upload private, scheduled for --at; thumbnail, captions, playlist
-  publish <id> --short --at <ISO time> [--dry-run]
+                                 (next = the next free weekly slot, publish.schedule in config.yaml)
+  publish <id> --short --at next|<ISO time> [--dry-run]
                                  Upload the YouTube Short (after the long video), linking to it
   voice-design "<description>" [--text "<sample, 100-1000 chars>"]
                                  Generate ElevenLabs narrator voices from a description (previews)
@@ -94,6 +110,7 @@ async function main() {
       thumbnail: { type: "string" },
       "dry-run": { type: "boolean", default: false },
       short: { type: "boolean", default: false },
+      skip: { type: "boolean", default: false },
       label: { type: "string" },
       save: { type: "string" },
       name: { type: "string" },
@@ -121,6 +138,8 @@ async function main() {
   // The tutorial channel keeps its own videos, history and site in tutorials/.
   const dataRoot = path.join(demo ? path.join(root, "demo") : root, tutorial ? "tutorials" : "");
   const NAMES: readonly string[] = tutorial ? TUTORIAL_STAGE_NAMES : STAGE_NAMES;
+  if (positionals[1] && demoWouldOverwrite(positionals[0] ?? "", demo, readCosts(path.join(dataRoot, "videos", positionals[1], "costs.jsonl"))))
+    fail("this sample was made with a real model; demo mode would overwrite it with the made-up company. Start it as a real video instead.");
   const runConfig: Config = demo ? { ...config, script: { ...config.script, minWords: 100 } } : config;
   const adapters = (): Adapters =>
     demo
@@ -207,6 +226,8 @@ async function main() {
             ? `Voice: Fish Audio ${v.fish.model}; API key ${process.env.FISH_API_KEY ? "found" : "MISSING (set FISH_API_KEY)"}; voice ${v.fish.voiceId || "not set"}`
             : `Voice: ${v.provider}${v.provider === "sapi" ? " (scratch voice: QA blocks publishing with it)" : ""}`;
       console.log(voiceLine);
+      const stock = [["Pixabay", "PIXABAY_API_KEY"], ["Pexels", "PEXELS_API_KEY"]].filter(([, k]) => process.env[k!]).map(([n]) => n);
+      console.log(`Stock film: ${stock.length ? `${stock.join(" and ")} (key found)` : "no key, so only old public-domain film (set PIXABAY_API_KEY in .env; it is free)"}`);
       break;
     }
 
@@ -384,6 +405,19 @@ async function main() {
       break;
     }
 
+    case "openverse-register": {
+      const email = positionals[2];
+      if (!arg || !email?.includes("@")) fail('give a name and your email: openverse-register "my video tool" you@example.com');
+      if (process.env.OPENVERSE_CLIENT_ID) fail("already registered: the keys are in .env");
+      const { registerOpenverse } = await import("./adapters/openverse");
+      const { saveKey } = await import("./core/env");
+      const app = await registerOpenverse(arg!, email!);
+      saveKey("OPENVERSE_CLIENT_ID", app.id);
+      saveKey("OPENVERSE_CLIENT_SECRET", app.secret);
+      console.log(`Registered, and the keys are saved in .env. Now click the link Openverse sends to ${email}; until then the old limit applies.`);
+      break;
+    }
+
     case "youtube-auth": {
       const file = await authorize(dataRoot);
       console.log(`Signed in. Tokens saved to ${file} (keep this file private).`);
@@ -392,14 +426,17 @@ async function main() {
 
     case "publish": {
       const store = openVideo(arg);
-      if (!values.at) fail("give the publish time: --at 2027-01-08T15:00:00Z (the video uploads private and goes public then)");
+      if (!values.at) fail("give the publish time: --at next (the next free weekly slot) or --at 2027-01-10T15:00:00Z (the video uploads private and goes public then)");
+      const slots = values.at === "next" ? videoSlots(dataRoot, store.id, runConfig.publish.schedule) : null;
+      const at = slots ? (values.short ? slots.short : slots.video) : values.at!;
+      if (slots) console.log(`Next free slot: ${new Date(at).toLocaleString("en-US", { timeZone: runConfig.publish.schedule.timeZone, dateStyle: "full", timeStyle: "short" })} in ${runConfig.publish.schedule.timeZone} (${new Date(at).toLocaleString()} here)`);
       const ctx = buildContext(root, store, adapters(), { config: runConfig, tutorial });
       if (values.short) {
-        const rec = await publishShort(ctx, { at: values.at!, dryRun: values["dry-run"] });
+        const rec = await publishShort(ctx, { at, dryRun: values["dry-run"] });
         if (rec) console.log(`Short uploaded: ${rec.url} (private, goes public ${rec.publishAt}). In Studio, set its Related video to the long video.`);
         break;
       }
-      const rec = await publish(ctx, { at: values.at!, thumbnail: Number(values.thumbnail ?? 1), dryRun: values["dry-run"] });
+      const rec = await publish(ctx, { at, thumbnail: Number(values.thumbnail ?? 1), dryRun: values["dry-run"] });
       if (rec) {
         console.log(`Uploaded: ${rec.url} (private, goes public ${rec.publishAt})`);
         console.log(`Thumbnail ${rec.thumbnail ? "set" : "NOT set"} · captions ${rec.captions ? "added" : "NOT added"} · playlist ${rec.playlist ? "added" : "none"}`);
@@ -485,6 +522,50 @@ ${o.report}`);
         delete s.approvals.C;
       });
       console.log(`Saved your recording. Aligning it to the script…`);
+      await run(store);
+      break;
+    }
+
+    case "earth-login": {
+      const { signInToEarth } = await import("./adapters/earth-studio");
+      const profile = path.join(pipelineRoot(), "data", "browser", "earth-studio");
+      console.log("A separate Chrome window is opening. Sign in with the Google account that has Earth Studio, wait for its start screen, then close the window.");
+      await signInToEarth(profile);
+      console.log("Saved. Zooms now render by themselves.");
+      break;
+    }
+
+    case "earth": {
+      const store = openVideo(arg);
+      if (!store.has("shots.json") || !store.has("voice/timings.json")) fail("this video has no pictures or narration yet; run it first");
+      const ctx = buildContext(root, store, realAdapters(config), { config });
+      const tasks = earthTasks(ctx);
+      if (!tasks.length) {
+        console.log("This video has no zooms.");
+        break;
+      }
+      const [, , shot, ...rest] = positionals;
+      if (!shot && !values.skip) {
+        for (const t of tasks) console.log(`${t.ready ? "done " : "to do"}  ${t.shot}  ${t.place}  ${t.seconds} s`);
+        if (store.has("earth/TO-DO.md")) console.log(`\nSteps: ${store.path("earth/TO-DO.md")}`);
+        break;
+      }
+      if (values.skip) skipEarth(store, tasks);
+      else {
+        const task = tasks.find((t) => t.shot === shot);
+        const source = rest.join(" ").trim();
+        if (!task || !source) fail(`usage: earth <id> <${tasks.map((t) => t.shot).join("|")}> <your .mp4, or the folder of frames>`);
+        try {
+          const v = await addEarthClip(ctx, task!, source);
+          console.log(`${task!.shot}: saved, ${v.width} x ${v.height}, ${v.seconds.toFixed(1)} s`);
+        } catch (e) {
+          fail(`${task!.shot}: ${(e as Error).message}`);
+        }
+      }
+      store.updateState((s) => {
+        for (const name of NAMES.slice(NAMES.indexOf("earth"))) delete s.stages[name];
+        delete s.approvals.C;
+      });
       await run(store);
       break;
     }

@@ -21,8 +21,8 @@ describe("render quality", () => {
     expect(renderQuality(config, { maxScale: 1 }).scale).toBe(1);
   });
   it("gives the thinking roles high effort", () => {
-    expect(config.llm.roles.writer?.effort).toBe("xhigh");
-    expect(config.llm.roles.fact_checker?.effort).toBe("max");
+    expect(config.llm.roles.writer?.effort).toBe("high");
+    expect(config.llm.roles.fact_checker?.effort).toBe("high");
     expect(config.llm.roles.qa_vision?.effort).toBe("high");
   });
 });

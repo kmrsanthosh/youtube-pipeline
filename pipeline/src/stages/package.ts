@@ -5,6 +5,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { formatValue } from "../checks/format";
+import { ShotsFile, sourceName } from "./render";
+import { imageSize } from "./assets";
+import { insightClaims } from "../checks/insight";
+import { stopsTheRun } from "../core/llm-call";
+import { untracedNumbers } from "../checks/numbers";
 import { chapterStamp, titleProblems, validChapters } from "../checks/titles";
 import { log } from "../core/log";
 import { ffmpeg } from "../core/media";
@@ -17,16 +22,18 @@ import {
   PackageLlm,
   ScriptSchema,
   TimingsSchema,
+  SponsorSchema,
   type Package,
 } from "../schemas";
 import { FINAL_FILES } from "./qa";
-import { searchDemand, subjects, type SearchDemand, type SearchSuggest } from "../adapters/search-demand";
+import { demandFor, subjects, type SearchSuggest } from "../adapters/search-demand";
+import { describeField, type SearchField } from "../adapters/search-gap";
 import { LocalizationLlm } from "../schemas";
 
 const ENTRY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "render", "index.ts");
 
-export function makePackageStage(suggest: SearchSuggest | null): Stage {
-  return { ...packageStage, run: (ctx) => runPackage(ctx, suggest) };
+export function makePackageStage(suggest: SearchSuggest | null, field: SearchField | null = null): Stage {
+  return { ...packageStage, run: (ctx) => runPackage(ctx, suggest, field) };
 }
 
 export const packageStage: Stage = {
@@ -35,11 +42,11 @@ export const packageStage: Stage = {
   outputs: ["package/package.json", "package/description.txt", "package/studio-checklist.md"],
   prompts: ["package"],
   configKeys: ["publish", "links"],
-  extraHash: (ctx) => JSON.stringify(ctx.store.state().approvals.C ?? null),
-  run: (ctx) => runPackage(ctx, null),
+  extraHash: (ctx) => JSON.stringify([ctx.store.state().approvals.C ?? null, ...(ctx.store.has("sponsor.json") ? [ctx.store.readText("sponsor.json")] : [])]),
+  run: (ctx) => runPackage(ctx, null, null),
 };
 
-async function runPackage(ctx: StageContext, suggest: SearchSuggest | null): Promise<StageOutcome> {
+async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, field: SearchField | null): Promise<StageOutcome> {
     const { store, config, bible } = ctx;
     if (!store.state().approvals.C) throw new Error("packaging needs the final cut approved (checkpoint C)");
     const dossier = store.read("dossier.json", DossierSchema);
@@ -50,18 +57,10 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null): Pro
     const recentTitles = history.slice(-30).map((h) => h.title);
     const angle = outline.angles[outline.chosenAngle];
 
-    // What viewers type into YouTube about this subject (kept, so a re-run asks the same list).
-    let demand: SearchDemand | null = store.has("package/search-demand.json") ? store.readJson<SearchDemand>("package/search-demand.json") : null;
-    if (!demand && suggest) {
-      try {
-        demand = await searchDemand(suggest, dossier.topic);
-        store.writeJson("package/search-demand.json", demand);
-        log.info(`package: ${demand.phrases.length} YouTube search suggestions${demand.failed ? ` (${demand.failed} lookups failed)` : ""}`);
-      } catch (e) {
-        log.warn(`package: no search suggestions (${(e as Error).message})`);
-      }
-    }
+    // What viewers type into YouTube about this subject, usually looked up before the outline.
+    const demand = await demandFor(store, suggest, dossier.topic, field);
 
+    const photos = thumbnailPhotos(ctx);
     const prompt = loadPrompt(ctx.root, "package", {
       titleShapes: bible.title_shapes.join("; "),
       series: bible.series.join("; "),
@@ -73,6 +72,8 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null): Pro
       hook: angle?.hook ?? "",
       insight: `${outline.computedInsight.question} = ${outline.computedInsight.result.toFixed(1)} ${outline.computedInsight.resultUnit}`,
       claims: dossier.claims.filter((c) => c.value !== null).map((c) => `${c.id} | ${c.value} ${c.unit ?? ""} | ${c.text}`).join("\n"),
+      photographs: photos.size ? [...photos].map(([id, p]) => `- ${id}: ${p.says}`).join("\n") : "(none large enough: don't use the photo style)",
+      firstPages: demand?.field?.length ? describeField(demand.field) : "(not available)",
       searchPhrases: demand?.phrases.length ? demand.phrases.map((p) => `- ${p}`).join("\n") : "(not available: write the phrase a curious viewer would type)",
     });
     const out = await ctx.llm.json({
@@ -84,16 +85,24 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null): Pro
     });
 
     // Titles: code checks; the model's order breaks ties; the first three clean ones go to the A/B test.
-    const extra = [outline.computedInsight.result, Math.round(outline.computedInsight.result)];
+    const own = [...dossier.claims, ...insightClaims(outline.computedInsight)];
     const names = subjects(dossier.topic);
+    const tutorialRun = bible.kind === "tutorial";
+    const opening = script.paragraphs.map((p) => p.text).join(" ").split(/\s+/).slice(0, 120).join(" "); // about the first 45 seconds
     const titles = out.titles.map((t, i) => {
-      const problems = titleProblems(t.title, { recentTitles, alarmWords: bible.alarm_words, claims: dossier.claims, extraNumbers: extra });
-      if (history.at(-1) && t.shape === history.at(-1)!.titleShape) problems.push("same title shape as the last video");
-      return { title: t.title, shape: t.shape, score: 10 - i - problems.length * 5 + discoveryScore(t.title, names, out.searchPhrase), problems };
+      const problems = titleProblems(t.title, { recentTitles, alarmWords: bible.alarm_words, claims: own, extraNumbers: [] });
+      if (history.at(-1) && t.shape === history.at(-1)!.titleShape) problems.push(SAME_SHAPE);
+      const early = !tutorialRun && opening.length > 0 && !keepsPromise(t.keptBy, opening);
+      if (early) log.warn(`title "${t.title}": the opening doesn't show where its promise is kept`);
+      // Titles with a figure drew about a fifth fewer views in the 2026 channel study: worth two places, not a rejection.
+      const figure = !tutorialRun && /\d/.test(t.title);
+      return { title: t.title, shape: t.shape, thumbnail: t.thumbnail, score: 10 - i - problems.length * 5 - (early ? 3 : 0) - (figure ? 2 : 0) + discoveryScore(t.title, names, out.searchPhrase), problems };
     });
-    const clean = titles.filter((t) => t.problems.length === 0).sort((a, b) => b.score - a.score);
+    const clean = usableTitles(titles);
+    if (clean[0]?.problems.length) log.warn("package: every clean title has the same shape as the last video's; consider rewriting one");
     if (!clean.length) throw new Error(`every title candidate failed the checks:\n${titles.map((t) => `- ${t.title}: ${t.problems.join("; ")}`).join("\n")}`);
-    let chosen = clean.slice(0, 3).map((t) => t.title);
+    const picked = testTrio(clean);
+    let chosen = picked.map((t) => t.title);
     // Tutorials: numbered series per tool ("Notely #2: ..."), assigned once and kept.
     const tutorial = bible.kind === "tutorial" && store.has("request.json") ? store.readJson<{ tool: string; task: string }>("request.json") : null;
     if (tutorial) {
@@ -119,6 +128,7 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null): Pro
     const ledger = [
       ...store.read("assets/ledger.json", LedgerSchema).entries,
       ...(store.has("scenes3d/ledger.json") ? store.read("scenes3d/ledger.json", LedgerSchema).entries : []),
+      ...(store.has("earth/ledger.json") ? store.read("earth/ledger.json", LedgerSchema).entries : []),
     ];
     const credits = ledger.filter((e) => e.attribution).map((e) => e.attribution!);
     const site = config.links.site.replace(/\/$/, "");
@@ -126,11 +136,15 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null): Pro
     const tested = tutorial && store.has("spec.json") && store.has("record/recording.json")
       ? `Tested with ${tutorial.tool} (${store.readJson<{ toolVersion: string }>("spec.json").toolVersion}) on ${store.readJson<{ recordedAt: string }>("record/recording.json").recordedAt.slice(0, 10)}, on a real account.`
       : null;
+    const sponsor = store.has("sponsor.json") ? SponsorSchema.parse(store.readJson("sponsor.json")) : null;
     const description = [
       ...(affiliate ? [`Try ${tutorial!.tool}: ${affiliate.url} (affiliate link: I may earn a commission if you sign up, at no cost to you${affiliate.terms ? `; ${affiliate.terms}` : ""}).`, ""] : []),
       // The first ~150 characters show in search results: say plainly what the video is about.
       out.summaryLine.trim(),
       "",
+      // A paid sponsor stands above the fold and says what it is; the upload carries YouTube's paid-promotion label too.
+      ...(sponsor ? ["", `${sponsor.line.replace(/\s*\(ad\)\s*$/i, "")}: ${sponsor.url} (ad)`] : []),
+      ...(sponsor ? [""] : []),
       out.hook.trim(),
       ...(tested ? ["", tested] : []),
       "",
@@ -139,7 +153,7 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null): Pro
       ...(config.links.newsletter ? [`The newsletter (the parts that didn't fit): ${config.links.newsletter}`] : []),
       ...(site || config.links.newsletter ? [""] : []),
       "Sources",
-      ...sources.map((s) => `- ${s.title} (${s.publisher}): ${s.url}`),
+      ...sources.map((s) => `- ${sourceName(s.title, s.publisher)} (${s.publisher}): ${s.url}`),
       ...dossier.dataSeries.map((s) => `- ${s.title}: ${s.source.split(",")[0]}`),
       "",
       ...(credits.length ? ["Credits", ...credits.map((c) => `- ${c}`), ""] : []),
@@ -159,11 +173,17 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null): Pro
 
     // Thumbnails.
     const shots = tutorial ? ["record/final.png", ...(store.has("record/recording.json") ? store.readJson<{ steps: { screenshot: string }[] }>("record/recording.json").steps.map((s) => s.screenshot).reverse() : [])] : [];
-    const thumbs = await renderThumbnails(ctx, out.thumbnails.slice(0, 3).map((t, i) => {
+    const thumbs = await renderThumbnails(ctx, out.thumbnails.filter((t) => {
+      const loose = tutorial ? [] : untracedNumbers(t.words, own);
+      if (loose.length) log.warn(`thumbnail "${t.words}" left out: ${loose.join(", ")} is in no claim`);
+      return !loose.length;
+    }).slice(0, 3).map((t, i) => {
       const c = t.claim ? dossier.claims.find((x) => x.id === t.claim && x.value !== null) : undefined;
       const words = t.words.split(/\s+/).slice(0, 4).join(" ");
+      const photo = t.style === "photo" ? photos.get(t.photo ?? "") : undefined;
+      if (photo) return { words, display: c ? formatValue(c.value!, c.unit) : null, claim: c?.id ?? null, style: "photo", image: photo.file, focus: photo.focus, mark: t.mark === "circle" ? "circle" : "none" };
       if (tutorial) return { words, display: null, style: "screen", image: shots[i] ?? shots[0] ?? null, tool: tutorial.tool };
-      return { words, display: c ? formatValue(c.value!, c.unit) : null, style: t.style };
+      return { words, display: c ? formatValue(c.value!, c.unit) : null, claim: c?.id ?? null, style: t.style === "photo" ? "object" : t.style, thing: t.thing, mark: t.mark };
     }));
 
     const pkg: Package = {
@@ -173,11 +193,12 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null): Pro
       description,
       tags: fitTags([out.searchPhrase, ...out.tags, ...names]),
       chapters,
-      flags: { containsSyntheticMedia: synthetic, selfDeclaredMadeForKids: false, hasPaidProductPlacement: false },
+      flags: { containsSyntheticMedia: synthetic, selfDeclaredMadeForKids: false, hasPaidProductPlacement: sponsor !== null },
       categoryId: config.publish.categoryId,
       defaultLanguage: config.publish.defaultLanguage,
       playlistId,
       searchPhrase: out.searchPhrase,
+      pairs: tutorial ? [] : picked.map((t) => t.thumbnail),
       hashtags,
       pinnedComment: out.pinnedComment,
       localizations: await localize(ctx, chosen[0]!, out.summaryLine, out.hook, chapters, description),
@@ -190,10 +211,40 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null): Pro
     return { status: "done", message: `title: "${chosen[0]}"; search phrase "${out.searchPhrase}"; ${thumbs.length} thumbnails; ${chapters.length} chapters${langs.length ? `; translated into ${langs.join(", ")}` : ""}` };
 }
 
+const SAME_SHAPE = "same title shape as the last video";
+
+/** Titles that pass, best first. A repeated shape is a pity, not a reason to stop a finished film: such titles serve when no other does. */
+export function usableTitles<T extends { score: number; problems: string[] }>(titles: T[]): T[] {
+  const best = (ok: (t: T) => boolean) => titles.filter(ok).sort((a, b) => b.score - a.score);
+  const fresh = best((t) => !t.problems.length);
+  return fresh.length ? fresh : best((t) => t.problems.every((p) => p === SAME_SHAPE));
+}
+
+const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}$%]+/gu, " ").trim();
+
+/** Search and suggestions both reward videos people stay with, so a title's promise must be met at once: the packager has to point at the words that do it. */
+export const keepsPromise = (keptBy: string, opening: string) => plain(keptBy).split(" ").length >= 4 && ` ${plain(opening)} `.includes(` ${plain(keptBy)} `);
+
+/** The three titles for Test & Compare: the best one, then the best that differ from it. Near-copies make YouTube's test end without a winner. */
+export function testTrio<T extends { title: string; shape: string }>(ranked: T[]): T[] {
+  const out: T[] = [];
+  const words = (s: string) => new Set(plain(s).split(" ").filter((w) => w.length > 3));
+  const alike = (a: string, b: string) => {
+    const [x, y] = [words(a), words(b)];
+    return [...x].filter((w) => y.has(w)).length / Math.max(1, Math.min(x.size, y.size));
+  };
+  for (const strict of [true, false]) for (const t of ranked) {
+    if (out.length >= 3 || out.includes(t)) continue;
+    if (!strict || out.every((o) => alike(o.title, t.title) < 0.7)) out.push(t);
+  }
+  return out;
+}
+
 /** Titles that name what viewers search for rank higher among clean candidates. */
 export function discoveryScore(title: string, names: string[], phrase: string): number {
   const t = title.toLowerCase();
-  let score = 0;
+  // Short titles are read whole on a phone; the genre's big channels average 30 to 50 characters.
+  let score = title.length <= 50 ? 1 : 0;
   if (names.some((n) => t.includes(n.toLowerCase()))) score += 2;
   const words = phrase.toLowerCase().split(/\s+/).filter((w) => w.length > 3);
   if (words.length && words.filter((w) => t.includes(w)).length / words.length >= 0.6) score += 2;
@@ -256,30 +307,58 @@ async function localize(ctx: StageContext, title: string, summaryLine: string, h
     }
     return result;
   } catch (e) {
+    if (stopsTheRun(e)) throw e;
     log.warn(`package: translations skipped (${(e as Error).message.slice(0, 200)})`);
     return {};
   }
 }
 
-async function renderThumbnails(ctx: StageContext, specs: { words: string; display: string | null; style: string; image?: string | null; tool?: string }[]) {
+/** A big number may only stand beside a 3D scene that draws that very number: this year's total over 2021's stacks is a false picture. */
+export const sceneFits = (claim: string | null | undefined, drawn: string[]) => !claim || drawn.includes(claim);
+
+/** Photographs in the film that can carry a thumbnail: real, large, wide, and of the subject itself. */
+export function thumbnailPhotos(ctx: StageContext): Map<string, { file: string; says: string; focus: { x: number; y: number } }> {
+  const { store } = ctx;
+  const out = new Map<string, { file: string; says: string; focus: { x: number; y: number } }>();
+  if (!store.has("shots.json")) return out;
+  const ledger = new Map(store.read("assets/ledger.json", LedgerSchema).entries.map((e) => [e.id, e]));
+  for (const s of store.read("shots.json", ShotsFile).shots) {
+    const e = s.type === "photo" ? ledger.get(s.assets[0] ?? "") : undefined;
+    const size = e?.kind === "photo" && e.file && store.has(e.file) ? imageSize(fs.readFileSync(store.path(e.file))) : null;
+    if (!e?.file || !size || size.width < 1280 || size.height < 720) continue;
+    out.set(s.id, { file: e.file, says: `${s.caption ?? s.photoQuery ?? ""} (${e.attribution ?? e.license})`, focus: s.focus ?? { x: 0.5, y: 0.45 } });
+  }
+  return out;
+}
+
+type ThumbSpec = { focus?: { x: number; y: number }; claim?: string | null; words: string; display: string | null; style: string; image?: string | null; tool?: string; thing?: string | null; mark?: string | null };
+
+/** An "object" thumbnail shows its cut-out, or the video's 3D scene; with neither, the number. */
+export const thumbnailProps = (s: ThumbSpec, image: string | null, seed: string) => ({
+  words: s.words, display: s.display, tool: s.tool ?? "", style: s.style === "object" && !image && !s.thing ? "number" : s.style, thing: s.thing ?? null, mark: s.mark ?? "none", image, seed, focus: s.focus ?? null,
+});
+
+async function renderThumbnails(ctx: StageContext, specs: ThumbSpec[]) {
   const { store } = ctx;
   const pub = store.path("render-public");
   fs.rmSync(pub, { recursive: true, force: true });
   fs.mkdirSync(pub, { recursive: true });
   // A still of the Blender scene, if the video has one, for the "object" thumbnail.
   let image: string | null = null;
-  const clips = store.has("scenes3d/index.json") ? Object.values(store.readJson<Record<string, string>>("scenes3d/index.json")) : [];
-  if (clips[0]) {
-    await ffmpeg(["-sseof", "-0.5", "-i", store.path(clips[0]), "-frames:v", "1", "-c:v", "png", path.join(pub, "scene.png")]);
+  const [scene, clip] = Object.entries(store.has("scenes3d/index.json") ? store.readJson<Record<string, string>>("scenes3d/index.json") : {})[0] ?? [];
+  const drawn = scene && store.has("shots.json") ? (store.read("shots.json", ShotsFile).shots.find((s) => s.id === scene)?.claims ?? []) : [];
+  if (clip) {
+    await ffmpeg(["-sseof", "-0.5", "-i", store.path(clip), "-frames:v", "1", "-c:v", "png", path.join(pub, "scene.png")]);
     image = "scene.png";
   }
   // Every image goes into the public folder before bundling: the bundle serves only what's there then.
   const images = specs.map((s, i) => {
     if (s.image && store.has(s.image)) {
-      fs.copyFileSync(store.path(s.image), path.join(pub, `shot-${i}.png`));
-      return `shot-${i}.png`;
+      const name = `shot-${i}${path.extname(s.image)}`;
+      fs.copyFileSync(store.path(s.image), path.join(pub, name));
+      return name;
     }
-    return image;
+    return sceneFits(s.claim, drawn) ? image : null;
   });
   const { bundle } = await import("@remotion/bundler");
   const { renderStill, selectComposition } = await import("@remotion/renderer");
@@ -287,7 +366,7 @@ async function renderThumbnails(ctx: StageContext, specs: { words: string; displ
   const out: { file: string; words: string; display: string | null; style: string }[] = [];
   for (const [i, s] of specs.entries()) {
     const img = images[i] ?? null;
-    const props = { words: s.words, display: s.display, tool: s.tool ?? "", style: s.style === "object" && !img ? "number" : s.style, image: img, seed: `${store.id}-${i}` };
+    const props = thumbnailProps(s, img, `${store.id}-${i}`);
     const composition = await selectComposition({ serveUrl, id: "Thumbnail", inputProps: props });
     const file = `package/thumbnail-${i + 1}.png`;
     fs.mkdirSync(store.path("package"), { recursive: true });
@@ -304,17 +383,18 @@ function studioChecklist(id: string, p: Package): string {
     "",
     "These settings have no API. About 5–7 minutes.",
     "",
-    `- [ ] **Title and thumbnail test** (Content → the video → Test & compare): add these titles:`,
-    ...p.chosen.map((t) => `  - ${t}`),
-    `  and these thumbnails: ${p.thumbnails.map((t) => path.basename(t.file)).join(", ")} (in package/).`,
+    `- [ ] **Title and thumbnail test**, once the video is public (YouTube can't test private or scheduled videos). On a computer: Content → the video → A/B Testing → Title and thumbnail. Enter these pairs:`,
+    ...p.chosen.map((t, i) => `  - ${t}${p.thumbnails[i] ? ` + ${path.basename((p.thumbnails[(p.pairs[i] ?? i + 1) - 1] ?? p.thumbnails[i]!).file)}` : ""}`),
+    "  YouTube picks the winner by watch time, not clicks, within two weeks. Don't change the title or thumbnail meanwhile: that stops the test.",
     ...(p.pinnedComment ? [`- [ ] **Pin a comment** once it's public (comments are where discussion starts):`, `  > ${p.pinnedComment}`] : []),
     "- [ ] **End screen**: import it from your last video, pointing at the next video in the series.",
     "- [ ] **Ad suitability questionnaire**, if Studio shows it.",
     "- [ ] **Auto-dubbing**: leave on (Hindi, Tamil, Telugu, Bengali and more at no cost); spot-check one language.",
+    "- [ ] **After four weeks**: run `npm run pipe -- analytics` and read the search terms in analytics/latest.md. Put real ones that the description doesn't mention into it, if they are true of the video.",
     "- [ ] **Shorts**: set each Short's Related video to this video.",
     `- [ ] Check the chapters appear (${p.chapters.length ? p.chapters.map((c) => c.at).join(", ") : "none: the video has too few chapters"}).`,
     "",
-    `Already set through the API: privacy (private, scheduled), made-for-kids (no), paid placement (no), synthetic media label, captions, thumbnail 1, playlist${Object.keys(p.localizations).length ? `, translated titles and descriptions (${Object.keys(p.localizations).join(", ")})` : ""}.`,
+    `Already set through the API: privacy (private, scheduled), made-for-kids (no), paid placement (${p.flags.hasPaidProductPlacement ? "yes: YouTube shows \"Includes paid promotion\"" : "no"}), synthetic media label, captions, thumbnail 1, playlist${Object.keys(p.localizations).length ? `, translated titles and descriptions (${Object.keys(p.localizations).join(", ")})` : ""}.`,
     ...(p.searchPhrase ? ["", `Search phrase this video targets: "${p.searchPhrase}". Hashtags: ${p.hashtags.join(" ") || "none"}.`] : []),
     "",
   ].join("\n");

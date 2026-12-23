@@ -61,11 +61,15 @@ describe("direction", () => {
     expect(a.some((e) => e.kind !== "cut")).toBe(true);
     expect(a.every((e) => (e.kind === "cut" ? lead(e) === 0 : lead(e) > 0))).toBe(true);
   });
+  it("dissolves between shots, never for more than a quarter of the shorter one", () => {
+    const data = { type: "number", display: "1", label: "x" } as ShotData;
+    const e = planEnter([150, 150, 40, 12].map((durationInFrames, i) => ({ id: `v${i}`, durationInFrames, data })), "s");
+    expect(e.map((x) => x.frames)).toEqual([0, 15, 10, 0]);
+    expect(new Set(e.slice(1, 3).map((x) => x.kind))).toEqual(new Set(["fade"]));
+  });
   it("sounds land in time order, on what is seen", () => {
-    const shots = [{ id: "v1", startFrame: 30, durationInFrames: 120, heading: null, note: null, sourceTag: null, cues: [60], data: { type: "number", display: "612", label: "x" } }] as RenderShot[];
-    const ev = planSfx(shots, 30);
-    expect(ev.find((e) => e.kind === "thump")!.atMs).toBe(3000);
-    expect(ev.map((e) => e.atMs)).toEqual([...ev.map((e) => e.atMs)].sort((x, y) => x - y));
+    const shots = [{ id: "v1", startFrame: 30, durationInFrames: 120, heading: null, note: null, sourceTag: null, cues: [60], data: { type: "document", title: "t", publisher: "p", before: "", quote: "q", after: "" } }, { id: "v2", startFrame: 150, durationInFrames: 90, heading: null, note: null, sourceTag: "S", cues: [10], data: { type: "number", display: "612", label: "x" } }] as RenderShot[];
+    expect(planSfx(shots, 30).map((e) => [e.kind, e.atMs])).toEqual([["marker", 3000]]); // a number needs no thump
   });
 });
 

@@ -4,14 +4,19 @@ import React from "react";
 import { AbsoluteFill, Img, staticFile } from "remotion";
 import { Ink, hand, inkOpts, rand, seedOf } from "./hand";
 import { Desk, Finish, Sheet } from "./stage";
+import { ThingArt } from "./shots/things";
 import { C, serif, WRAP_CSS } from "./theme";
+import type { Thing } from "./types";
 
 export interface ThumbnailProps {
   [key: string]: unknown;
   words: string;
   display: string | null;
-  style: "number" | "quote_scrap" | "object" | "screen";
+  style: "photo" | "number" | "quote_scrap" | "object" | "screen";
+  focus?: { x: number; y: number } | null; // photo style: where the subject is
   tool?: string;
+  thing?: Thing | null; // the object the video turns on
+  mark?: "none" | "cross" | "circle";
   image: string | null; // a still from the video's 3D scene
   seed: string;
 }
@@ -47,8 +52,96 @@ const Scene: React.FC<{ image: string }> = ({ image }) => {
   return <Img src={staticFile(image)} style={{ position: "absolute", left: 250, top: -40, width: 1420, height: 799, objectFit: "cover", filter: "contrast(1.06) saturate(1.12)", maskImage: fade, WebkitMaskImage: fade }} />;
 };
 
-export const Thumbnail: React.FC<ThumbnailProps> = ({ words, display, style, image, seed, tool }) => {
+/**
+ * One object and a few words on the dark desk. Light type on dark, and nothing else: it has to be
+ * understood at 160 pixels wide, between two brighter thumbnails.
+ */
+const ObjectThumb: React.FC<{ words: string; display: string | null; thing: Thing; mark: "none" | "cross" | "circle"; seed: string }> = ({ words, display, thing, mark, seed }) => {
+  const s = seedOf(seed);
+  const all = words.split(/\s+/).filter(Boolean);
+  const W = 640;
+  const splits = all.map((_, i) => [all.slice(0, i + 1).join(" "), all.slice(i + 1).join(" ")].filter(Boolean));
+  const sizeOf = (rows: string[]) => Math.min(190, W / Math.max(...rows.map(em)));
+  const rows = splits.reduce((a, b) => (sizeOf(b) > sizeOf(a) ? b : a), [all.join(" ")]);
+  const size = sizeOf(rows);
+  const top = 360 - ((display ? 250 : 0) + rows.length * size * 1.04) / 2;
+  return (
+    <AbsoluteFill style={{ background: C.night, overflow: "hidden" }}>
+      <style>{WRAP_CSS}</style>
+      <div style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080, transform: "scale(0.6667)", transformOrigin: "0 0" }}>
+        <Desk dark />
+      </div>
+      <AbsoluteFill style={{ background: "radial-gradient(ellipse 48% 72% at 74% 50%, rgba(255,214,150,0.42), transparent 74%), linear-gradient(90deg, rgba(14,9,4,0.62), rgba(14,9,4,0.10) 62%)" }} />
+      <div style={{ position: "absolute", left: 690, top: 62, width: 590, height: 590, transform: `rotate(${rand(`${seed}r`) > 0.5 ? 6 : -6}deg)` }}>
+        <ThingArt thing={thing} size={590} lift={0.35} />
+      </div>
+      {mark !== "none" ? (
+        <svg width={1280} height={720} style={{ position: "absolute", inset: 0 }}>
+          {mark === "cross" ? (
+            <>
+              <Ink make={(g) => g.line(760, 130, 1210, 590, inkOpts(s, { stroke: "#F0501A", strokeWidth: 30, roughness: 2 }))} />
+              <Ink make={(g) => g.line(1210, 130, 760, 590, inkOpts(s + 1, { stroke: "#F0501A", strokeWidth: 30, roughness: 2 }))} />
+            </>
+          ) : (
+            <Ink make={(g) => g.ellipse(985, 358, 590, 600, inkOpts(s, { stroke: "#F0501A", strokeWidth: 18, roughness: 1.5 }))} />
+          )}
+        </svg>
+      ) : null}
+      <div style={{ position: "absolute", left: 56, top, width: W, fontFamily: serif, fontWeight: 700, letterSpacing: "-0.02em", whiteSpace: "nowrap", textShadow: "0 4px 18px rgba(10,6,2,0.7)" }}>
+        {display ? <div style={{ height: 250, display: "flex", alignItems: "center", fontSize: Math.min(270, W / em(display)), lineHeight: 1, color: "#FF9A5C" }}>{display}</div> : null}
+        {rows.map((r, i) => (
+          <div key={i} style={{ fontSize: size, lineHeight: 1.04, color: "#FFF9EC" }}>{r}</div>
+        ))}
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+/**
+ * A real photograph from the film: one subject, everything else in shadow, and few words or none.
+ * Dark around one bright thing is what still reads at the size of a stamp.
+ */
+const PhotoThumb: React.FC<{ image: string; words: string; display: string | null; focus: { x: number; y: number }; mark: "none" | "cross" | "circle"; seed: string }> = ({ image, words, display, focus, mark, seed }) => {
+  const type = Boolean(words.trim() || display);
+  const left = focus.x >= 0.5; // the type goes where the subject isn't
+  // With type beside it, the picture slides over so that the subject sits in the free part.
+  const z = type ? 1.3 : 1.12;
+  const want = type ? (left ? 0.7 : 0.3) : 0.5;
+  const dx = Math.max(-(z - 1) / 2, Math.min((z - 1) / 2, (want - 0.5) - (focus.x - 0.5) * z));
+  const dy = Math.max(-(z - 1) / 2, Math.min((z - 1) / 2, -(focus.y - 0.5) * z));
+  const sx = 0.5 + (focus.x - 0.5) * z + dx;
+  const sy = 0.5 + (focus.y - 0.5) * z + dy;
+  const all = words.split(/\s+/).filter(Boolean);
+  const W = 560;
+  const splits = all.map((_, i) => [all.slice(0, i + 1).join(" "), all.slice(i + 1).join(" ")].filter(Boolean));
+  const sizeOf = (rows: string[]) => Math.min(170, W / Math.max(1, ...rows.map(em)));
+  const rows = splits.reduce((a, b) => (sizeOf(b) > sizeOf(a) ? b : a), all.length ? [all.join(" ")] : []);
+  const size = sizeOf(rows);
+  return (
+    <AbsoluteFill style={{ background: "#0B0907", overflow: "hidden" }}>
+      <style>{WRAP_CSS}</style>
+      <Img src={staticFile(image)} style={{ position: "absolute", width: "100%", height: "100%", objectFit: "cover", transform: `translate(${dx * 100}%, ${dy * 100}%) scale(${z})`, filter: "contrast(1.16) saturate(1.18)" }} />
+      <AbsoluteFill style={{ background: `radial-gradient(ellipse 46% 68% at ${sx * 100}% ${sy * 100}%, transparent 45%, rgba(8,6,4,0.62) 100%)` }} />
+      {type ? <AbsoluteFill style={{ background: `linear-gradient(${left ? 90 : 270}deg, rgba(8,6,4,0.94) 0%, rgba(8,6,4,0.8) 34%, transparent 66%)` }} /> : null}
+      {mark === "circle" ? (
+        <svg width={1280} height={720} style={{ position: "absolute", inset: 0 }}>
+          <Ink make={(g) => g.ellipse(Math.max(210, Math.min(1070, sx * 1280)), Math.max(200, Math.min(520, sy * 720)), 380, 340, inkOpts(seedOf(seed), { stroke: "#F0321A", strokeWidth: 17, roughness: 1.6 }))} />
+        </svg>
+      ) : null}
+      {type ? (
+        <div style={{ position: "absolute", [left ? "left" : "right"]: 54, top: 0, bottom: 0, width: W, display: "flex", flexDirection: "column", justifyContent: "center", fontFamily: serif, fontWeight: 700, letterSpacing: "-0.02em", whiteSpace: "nowrap", textShadow: "0 4px 22px rgba(0,0,0,0.85)" }}>
+          {display ? <div style={{ fontSize: Math.min(230, W / em(display)), lineHeight: 1.06, color: "#FF6A3C" }}>{display}</div> : null}
+          {rows.map((r, i) => <div key={i} style={{ fontSize: size, lineHeight: 1.04, color: "#FFF9EC" }}>{r}</div>)}
+        </div>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+export const Thumbnail: React.FC<ThumbnailProps> = ({ words, display, style, image, seed, tool, thing, mark, focus }) => {
+  if (style === "photo" && image) return <PhotoThumb image={image} words={words} display={display} focus={focus ?? { x: 0.5, y: 0.45 }} mark={mark ?? "none"} seed={seed} />;
   if (style === "screen") return <ScreenThumb words={words} image={image} seed={seed} tool={tool ?? ""} />;
+  if (style === "object" && thing) return <ObjectThumb words={words} display={display} thing={thing} mark={mark ?? "none"} seed={seed} />;
   const s = seedOf(seed);
   const scene = style !== "number" && image;
   const big = display ? Math.min(380, 980 / em(display)) : 0;

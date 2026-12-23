@@ -135,13 +135,14 @@ export function makeVoiceStage(tts: () => TtsClient): Stage {
         total = await durationMs(ctx.store.path("voice/narration.wav"));
         check = null;
         if (parts.every((p) => p.coverage !== null)) {
-          check = { coverage: avg(parts.map((p) => p.coverage!)), gaps: parts.flatMap((p) => p.gaps.map((g) => ({ paragraph: p.id, text: g }))), method: "aligned per paragraph" };
+          check = { coverage: avg(parts.map((p) => p.coverage!)), gaps: parts.flatMap((p) => p.gaps.map((g) => ({ paragraph: p.id, text: g }))), suspects: parts.flatMap((p) => (p.suspects ?? []).map((s) => ({ paragraph: p.id, ...s }))), method: "aligned per paragraph" };
         } else if (vc.checkTranscript && !SCRATCH.has(client.name)) {
           check = await transcribeBack(ctx, script, "voice/narration.wav", total);
         }
         if (SCRATCH.has(client.name)) break;
         const auto = readTakes(path.join(dir, AUTO_TAKES));
-        const unclear = [...new Set((check?.gaps ?? []).filter((g) => g.text.split(/\s+/).length >= 6).map((g) => g.paragraph))].filter((id) => (auto[id] ?? 0) < vc.autoRetakes);
+        // A long gap, or a single word that changes the facts ("not", "3.3").
+        const unclear = [...new Set([...(check?.gaps ?? []).filter((g) => g.text.split(/\s+/).length >= 6), ...(check?.suspects ?? [])].map((g) => g.paragraph))].filter((id) => (auto[id] ?? 0) < vc.autoRetakes);
         if (!unclear.length) break;
         log.warn(`voice: ${unclear.join(", ")} can't be heard back clearly; reading ${unclear.length === 1 ? "it" : "them"} again`);
         for (const id of unclear) auto[id] = (auto[id] ?? 0) + 1;
@@ -187,6 +188,7 @@ export interface VoicePart {
   voice: string;
   coverage: number | null;
   gaps: string[];
+  suspects?: { text: string; heard: string }[];
 }
 
 /** Synthesizes each item (cached by the exact text sent and the voice settings), aligning words when the provider gives no timings. */
@@ -205,7 +207,7 @@ export async function voicePieces(ctx: StageContext, client: TtsClient, items: {
     const key = sha256(`${client.name}|${vc.sapiVoice}|${el}|${vc.fish.voiceId}|${vc.fish.model}|${vc.alignModel}|${spoken}${take}`).slice(0, 16);
     const base = path.join(dir, "paragraphs", key);
     const metaFile = `${base}.json`;
-    let meta: { durationMs: number; spans: SpokenSpan[]; voice: string; outFile: string; coverage?: number; gaps?: string[] };
+    let meta: { durationMs: number; spans: SpokenSpan[]; voice: string; outFile: string; coverage?: number; gaps?: string[]; suspects?: { text: string; heard: string }[] };
     if (fs.existsSync(metaFile) && fs.existsSync(`${base}.48k.wav`)) {
       meta = JSON.parse(fs.readFileSync(metaFile, "utf8"));
     } else {
@@ -220,11 +222,12 @@ export async function voicePieces(ctx: StageContext, client: TtsClient, items: {
         meta.spans = toks.map((t, k) => ({ charStart: t.start, charEnd: t.end, startMs: a.times[k]!.startMs, endMs: a.times[k]!.endMs }));
         meta.coverage = a.coverage;
         meta.gaps = a.gaps.map((g) => g.text);
+        meta.suspects = a.suspects.map((s) => ({ text: s.text, heard: s.heard }));
       }
       fs.writeFileSync(metaFile, JSON.stringify(meta));
     }
     const dur = await durationMs(`${base}.48k.wav`);
-    parts.push({ id: p.id, text: p.text, file48k: `${base}.48k.wav`, durationMs: dur, words: spansToWordTimes(p.text, meta.spans, dur), voice: meta.voice, coverage: meta.coverage ?? null, gaps: meta.gaps ?? [] });
+    parts.push({ id: p.id, text: p.text, file48k: `${base}.48k.wav`, durationMs: dur, words: spansToWordTimes(p.text, meta.spans, dur), voice: meta.voice, coverage: meta.coverage ?? null, gaps: meta.gaps ?? [], suspects: meta.suspects ?? [] });
   }
   return parts;
 }
@@ -293,6 +296,8 @@ export async function joinPieces(ctx: StageContext, parts: VoicePart[], gapMs: n
 export interface VoiceCheck {
   coverage: number;
   gaps: { paragraph: string; text: string }[];
+  /** Numbers and negations that came back different or not at all. */
+  suspects?: { paragraph: string; text: string; heard: string }[];
   method: string;
 }
 
@@ -302,7 +307,7 @@ async function transcribeBack(ctx: StageContext, script: Script, file: string, t
   const heard = await transcribeWords(ctx.store.path(file), ctx.dataRoot, ctx.config.voice.alignModel);
   const toks = script.paragraphs.flatMap((p) => tokenize(p.text).map((t) => ({ text: t.text, paragraph: p.id })));
   const a = alignWords(toks.map((t) => t.text), heard, totalMs);
-  return { coverage: a.coverage, gaps: a.gaps.map((g) => ({ paragraph: toks[g.from]!.paragraph, text: g.text })), method: "whole narration" };
+  return { coverage: a.coverage, gaps: a.gaps.map((g) => ({ paragraph: toks[g.from]!.paragraph, text: g.text })), suspects: a.suspects.map((s) => ({ paragraph: toks[s.at]!.paragraph, text: s.text, heard: s.heard })), method: "whole narration" };
 }
 
 /**
@@ -323,7 +328,7 @@ async function recordedVoice(ctx: StageContext, script: Script) {
   const heard = await transcribeWords(narration, ctx.dataRoot, ctx.config.voice.alignModel);
   const toks = script.paragraphs.flatMap((p) => tokenize(p.text).map((t) => ({ text: t.text, paragraph: p.id })));
   const a = alignWords(toks.map((t) => t.text), heard, total);
-  const check: VoiceCheck = { coverage: a.coverage, gaps: a.gaps.map((g) => ({ paragraph: toks[g.from]!.paragraph, text: g.text })), method: "your recording" };
+  const check: VoiceCheck = { coverage: a.coverage, gaps: a.gaps.map((g) => ({ paragraph: toks[g.from]!.paragraph, text: g.text })), suspects: a.suspects.map((s) => ({ paragraph: toks[s.at]!.paragraph, text: s.text, heard: s.heard })), method: "your recording" };
   ctx.store.writeJson("voice/check.json", check);
   if (a.coverage < 0.9) {
     return {

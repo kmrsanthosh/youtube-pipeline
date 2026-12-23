@@ -1,7 +1,7 @@
 # Channel bible: the documentary channel. Every stage reads it.
 # Fields marked TODO are yours to write in Phase 0; the pipeline runs with these defaults until then.
 
-name: "TODO: channel name"
+name: "Halfpenny"
 positioning: >
   Business and technology story documentaries for viewers in the US, UK, Canada and Australia.
   Every video rests on primary sources (filings, official statistics, court records, company
@@ -37,7 +37,7 @@ humor:
     Dry, observational, understated. The comedy comes from the facts themselves: absurd contrasts,
     deadpan understatement, a precise number that is funnier than any adjective, an honest aside.
     Think of a friend who reads annual reports for fun and finds them quietly ridiculous.
-  frequency: "A light moment roughly every 60-90 seconds of narration; never two in a row; none in the first sentence of the hook."
+  frequency: "Only when the evidence and the subject invite it; no minimum. Never two in a row; none in the first sentence of the hook."
   rules:
     - The joke must be true. It may only use facts already in the cited claims, or be clearly the narrator's opinion.
     - Punch up at companies, executives' decisions, bureaucracy and the narrator's own suffering reading filings; never at victims, employees who lost jobs, customers who lost money, or anyone's identity.
@@ -129,10 +129,12 @@ rotation:
   maxShareOfLast10: 0.3
 
 title_shapes:
+  - "Everyday thing in trouble, said plainly"      # Why Big Pizza Chains Are Struggling
   - "Decline plus a question"
-  - "Fraud plus a number"
+  - "Fraud, named plainly (its number goes on the thumbnail)"
   - "Hidden mechanism"
   - "Hunt or heist"
+  - "Rivalry: X vs. Y (only when the film gives both sides real time)"
 
 policy_rules:
   - No investment advice and no stock tips; add "not financial advice" on finance topics.

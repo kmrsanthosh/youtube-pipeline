@@ -3,6 +3,7 @@
 // The newsletter cites claims; code checks its numbers and turns the citations into source links.
 import fs from "node:fs";
 import path from "node:path";
+import { insightClaims } from "../checks/insight";
 import { untracedNumbers } from "../checks/numbers";
 import { sentences } from "../checks/style";
 import { log } from "../core/log";
@@ -56,12 +57,12 @@ export const ownedStage: Stage = {
 
     // Every number in the newsletter must trace to the claims its sentence cites.
     const byId = new Map(dossier.claims.map((c) => [c.id, c]));
-    const extra = [outline.computedInsight.result, Math.round(outline.computedInsight.result)];
+    const own = insightClaims(outline.computedInsight);
     const problems: string[] = [];
     for (const s of sentences(out.newsletter.body.replace(/\n+/g, " "))) {
       const ids = [...s.matchAll(/\[([c\d,\s]+)\]/g)].flatMap((m) => m[1]!.split(/[,\s]+/).filter(Boolean));
       const text = s.replace(/\[[c\d,\s]+\]/g, "");
-      const missing = untracedNumbers(text, ids.map((i) => byId.get(i)).filter((c) => c !== undefined), extra);
+      const missing = untracedNumbers(text, [...ids.map((i) => byId.get(i)).filter((c) => c !== undefined), ...own]);
       if (missing.length) problems.push(`"${text.trim().slice(0, 90)}…": ${missing.join(", ")} not in its cited claims`);
     }
     for (const p of problems) log.warn(`newsletter: ${p}`);

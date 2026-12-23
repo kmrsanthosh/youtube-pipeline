@@ -4,6 +4,7 @@
 // version is checked as written and never auto-repaired.
 import fs from "node:fs";
 import path from "node:path";
+import { insightClaims } from "../checks/insight";
 import { findPhrases, overlap, wordCount } from "../checks/lint";
 import { styleIssues } from "../checks/style";
 import { untracedNumbers, findNumbers } from "../checks/numbers";
@@ -51,7 +52,7 @@ export const factcheckStage: Stage = {
       checks = fc.checks;
       issues = [...code.issues, ...fc.issues, ...policy];
 
-      const fixable = issues.filter((i) => i.paragraph && i.type !== "word_count" && i.type !== "repeated_opener");
+      const fixable = issues.filter((i) => i.paragraph && i.type !== "word_count" && i.type !== "repeated_opener" && i.type !== "unchecked_claim");
       if (fixable.length === 0 || round >= maxRounds) break;
       round++;
       log.info(`factcheck round ${round}: repairing ${new Set(fixable.map((i) => i.paragraph)).size} paragraphs`);
@@ -82,16 +83,24 @@ export function codeChecks(
   const issues: Issue[] = [];
   const byId = new Map(dossier.claims.map((c) => [c.id, c]));
   const insight = outline.computedInsight;
-  const allowedExtra = [insight.result, Math.round(insight.result), ...insight.inputs.map((i) => i.value)];
-  for (const s of dossier.dataSeries) for (const p of s.points) allowedExtra.push(p.y);
+  const own = [...insightClaims(insight), ...insight.inputs.flatMap((i) => (i.claim && byId.has(i.claim) ? [byId.get(i.claim)!] : []))];
+  // A paragraph can't cite a data series by id, so its points count as sources of their own.
+  const points = dossier.dataSeries.flatMap((s) => s.points.map((p) => ({ text: `${s.title} ${p.x}`, quote: "", value: p.y, unit: s.unit, x: p.x })));
 
-  for (const p of script.paragraphs) {
+  for (const [at, p] of script.paragraphs.entries()) {
     const unknown = p.claims.filter((c) => !byId.has(c));
     if (unknown.length) {
       issues.push({ paragraph: p.id, source: "code", type: "unknown_claim", detail: `cites claims that don't exist: ${unknown.join(", ")}`, severity: "block" });
     }
     const cited = p.claims.map((c) => byId.get(c)).filter((c) => c !== undefined);
-    const missing = untracedNumbers(p.text, cited, allowedExtra);
+    const missing = untracedNumbers(p.text, [...cited, ...own, ...points]);
+    // A series value is only right beside its own date.
+    const near = `${script.paragraphs[at - 1]?.text ?? ""} ${p.text}`;
+    const dated = points.filter((q) => near.includes(/\d{4}/.exec(q.x)?.[0] ?? q.x));
+    const adrift = untracedNumbers(p.text, [...cited, ...own, ...dated]).filter((m) => !missing.includes(m));
+    if (adrift.length) {
+      issues.push({ paragraph: p.id, source: "code", type: "undated_number", detail: `from a data series, but its date isn't mentioned nearby: ${adrift.join(", ")}`, severity: "warn" });
+    }
     const years = new Set(findNumbers(p.text).filter((f) => f.isYear).map((f) => f.raw));
     const hard = missing.filter((m) => !years.has(m));
     const soft = missing.filter((m) => years.has(m));
@@ -176,15 +185,26 @@ async function claimCheck(ctx: StageContext, script: Script, dossier: Dossier, r
 
   const prompt = loadPrompt(ctx.root, "factcheck-claims", { items });
   // No channel brief and no writer context: the checker starts fresh.
-  const out = await ctx.llm.json({
-    role: "fact_checker",
-    label: `factcheck.claims r${round}`,
-    system: prompt.text,
-    input: [{ type: "text", text: "Check every paragraph." }],
-    output: { name: "claim_checks", schema: ClaimCheckLlm },
-  });
+  const ask = (label: string, text: string) =>
+    ctx.llm.json({ role: "fact_checker", label, system: prompt.text, input: [{ type: "text", text }], output: { name: "claim_checks", schema: ClaimCheckLlm } });
+  const out = await ask(`factcheck.claims r${round}`, "Check every paragraph.");
 
-  const issues: Issue[] = [];
+  // Silence is not approval: every citation needs a verdict of its own.
+  const id = (s: string) => /[a-z]+\d+/i.exec(s)?.[0] ?? s;
+  const pairs = script.paragraphs.flatMap((p) => p.claims.filter((c) => byId.has(c)).map((c) => `${p.id} ${c}`));
+  const unanswered = () => {
+    const have = new Set(out.checks.map((c) => `${id(c.paragraph)} ${id(c.claim)}`));
+    return [...new Set(pairs)].filter((x) => !have.has(x));
+  };
+  let left = unanswered();
+  if (left.length) {
+    log.warn(`factcheck: ${left.length} of ${pairs.length} citations got no verdict; asking again`);
+    const more = await ask(`factcheck.claims r${round} (missed)`, `Give one verdict for each of these paragraph and claim pairs, and nothing else: ${left.join("; ")}.`);
+    out.checks.push(...more.checks);
+    left = unanswered();
+  }
+
+  const issues: Issue[] = left.map((x) => ({ paragraph: x.split(" ")[0]!, source: "code" as const, type: "unchecked_claim", detail: `the fact checker gave no verdict on ${x.split(" ")[1]}`, severity: "block" as const }));
   for (const c of out.checks) {
     if (c.verdict === "supported") continue;
     issues.push({
@@ -222,6 +242,8 @@ async function repair(ctx: StageContext, script: Script, dossier: Dossier, issue
   const prompt = loadPrompt(ctx.root, "script-repair", {
     problems: issues.map((i) => `- [${i.paragraph}] ${i.type}: ${i.detail}`).join("\n"),
     paragraphs: JSON.stringify(targets, null, 2),
+    // What these paragraphs hold now, plus whatever the script still has free under its limit.
+    room: wordCount(targets.map((p) => p.text).join(" ")) + Math.max(0, ctx.config.script.maxWords - wordCount(script.paragraphs.map((p) => p.text).join(" "))),
   });
   const claimList = dossier.claims.map((c) => `${c.id} | ${c.kind} | ${c.value ?? ""} | ${c.text}`).join("\n");
   const out = await ctx.llm.json({

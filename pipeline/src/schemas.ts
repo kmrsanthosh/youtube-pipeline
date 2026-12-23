@@ -11,9 +11,14 @@ export const SlateLlm = z.object({
       lane: z.enum(["brand_decline", "fraud", "news_explainer", "hidden_mechanism", "tech_history", "business_model", "other"]),
       evergreen: z.boolean(),
       scores: z.object({
-        demand: z.number(),
+        demand: z.number().describe("How many people already watch videos on this subject"),
+        storyPull: z.number().describe("Is there someone who wants something, an obstacle, and a question you need answered?"),
+        everyday: z.number().describe("Do ordinary viewers buy, use, eat, drive or walk past this most weeks? 10 = nearly everyone does; 0 = known only inside an industry"),
+        trouble: z.number().describe("Is something visibly going wrong for it, or for its customers, now or in the story? 10 = collapse, shortage, scandal; 0 = all is well"),
         competition: z.number().describe("Higher means less crowded"),
-        tier1Appeal: z.number(),
+        tier1Appeal: z.number().describe("How much viewers in the US, UK, Canada and Australia care"),
+        advertiserValue: z.number().describe("How much advertisers pay to reach people interested in this subject"),
+        adSafety: z.number().describe("10 = any advertiser is happy beside it; 0 = YouTube would limit or remove ads"),
         sponsorFit: z.number(),
         durability: z.number(),
         primarySources: z.number(),
@@ -69,6 +74,7 @@ export const ClaimsLlm = z.object({
       value: z.number().nullable().describe("For number claims: the number, with percentages as fractions (-38% = -0.38)"),
       unit: z.string().nullable(),
       quote: z.string().describe("Word-for-word passage from the source that supports the claim; use ... to skip words"),
+      speaker: z.string().nullable().describe("Quote claims: who said or wrote the words, by full name with their role, as the source gives it; otherwise null").default(null),
     }),
   ),
 });
@@ -81,6 +87,7 @@ export const ClaimSchema = z.object({
   unit: z.string().nullable(),
   source: z.string(),
   quote: z.string(),
+  speaker: z.string().nullable().optional(),
   url: z.string(),
   retrieved: z.string(),
 });
@@ -126,7 +133,7 @@ export type Dossier = z.infer<typeof DossierSchema>;
 
 // ---------- Outline ----------
 export const OutlineLlm = z.object({
-  angles: z.array(z.object({ thesis: z.string(), hook: z.string(), whyItIsNew: z.string() })),
+  angles: z.array(z.object({ thesis: z.string(), hook: z.string(), whyItIsNew: z.string(), against: z.string().describe("The strongest fact in the dossier against this thesis, or the best rival explanation") })),
   chosenAngle: z.number().int().describe("Index into angles"),
   structure: z.string().describe("A structure id from the allowed list"),
   workingTitle: z.string(),
@@ -144,6 +151,7 @@ export const OutlineLlm = z.object({
     expression: z.string().describe("Arithmetic over the input names, e.g. (profit / fees) * 100"),
     resultUnit: z.string(),
     chartIdea: z.string(),
+    limits: z.string().describe("What the calculation does not show, in one sentence"),
   }),
   beats: z.array(
     z.object({
@@ -158,7 +166,9 @@ export const OutlineLlm = z.object({
 export type OutlineLlmT = z.infer<typeof OutlineLlm>;
 
 export const OutlineSchema = OutlineLlm.extend({
-  computedInsight: OutlineLlm.shape.computedInsight.extend({ result: z.number() }),
+  // The two "against" fields came later; outlines saved before them still load.
+  angles: z.array(OutlineLlm.shape.angles.element.extend({ against: z.string().default("") })),
+  computedInsight: OutlineLlm.shape.computedInsight.extend({ result: z.number(), limits: z.string().default("") }),
 });
 export type Outline = z.infer<typeof OutlineSchema>;
 
@@ -241,12 +251,20 @@ export type Factcheck = z.infer<typeof FactcheckSchema>;
 // ---------- Visual plan (stage 6) ----------
 // The model picks shot types and points at dossier data by id; numbers on screen always come from
 // the dossier, never from the model.
-export const SHOT_TYPES = ["chart", "document", "quote", "number", "timeline", "scene3d", "photo", "footage", "map", "flow", "statement", "insight", "share"] as const;
+export const SHOT_TYPES = ["chart", "document", "quote", "number", "timeline", "scene3d", "photo", "footage", "map", "flow", "statement", "insight", "share", "change", "cutout", "scene", "table", "pricetag", "zoom", "doodle"] as const;
 export const ShotType = z.enum(SHOT_TYPES);
 export type ShotType = z.infer<typeof ShotType>;
 /** Evidence visuals: built from the dossier's own data and documents. */
-export const EVIDENCE_TYPES: ShotType[] = ["chart", "document", "timeline", "scene3d", "insight", "share"];
+export const EVIDENCE_TYPES: ShotType[] = ["chart", "document", "timeline", "scene3d", "insight", "share", "change", "scene", "table"];
+/** Shots that move and explain, drawn by the pipeline. */
+export const ANIMATED_TYPES: ShotType[] = ["scene", "scene3d", "chart", "map", "flow", "timeline", "insight", "share", "change", "zoom"];
+export const SCENE_KINDS = ["split", "stacks", "subtract", "crowd", "gate", "aisle"] as const;
 export const AI_TYPES: ShotType[] = [];
+
+/** What the cut-out shot can put on the desk (drawn in render/shots/things.tsx). */
+export const THINGS = ["card", "member_card", "cart", "receipt", "price_tag", "store", "warehouse", "box", "truck", "ship", "plane", "car", "factory", "office", "bank", "house", "coins", "banknote", "phone", "laptop", "server", "calendar", "clock", "door", "key", "padlock", "document", "gavel", "person", "chair", "barrel", "pill", "burger", "shirt", "film", "disc", "lightbulb", "scales", "bag"] as const;
+
+export const POSES = ["stand", "shrug", "point", "cheer", "slump", "run"] as const;
 
 export const VisualPlanLlm = z.object({
   shots: z.array(
@@ -259,8 +277,8 @@ export const VisualPlanLlm = z.object({
       labels: z.array(z.string()).describe("For chart or scene3d shots built from claims: one short bar label per claim (e.g. 'FY2021'); otherwise empty"),
       series: z.array(z.string()).describe("Data series ids for chart or scene3d shots; otherwise empty"),
       timelineItems: z.array(z.number().int()).describe("Indexes into the dossier timeline for timeline shots; otherwise empty"),
-      highlight: z.string().nullable().describe("Claim id or x label to draw in the accent colour, or null"),
-      photoQuery: z.string().nullable().describe("For photo and footage shots: an archive search for a real picture (2-5 words); for a quote, the speaker's name to look for a portrait; otherwise null"),
+      highlight: z.string().nullable().describe("Claim id or x label to draw in the accent colour; in a quote shot, the few words of the quote to underline once it is read; or null"),
+      photoQuery: z.string().nullable().describe("For photo and footage shots: an archive search for a real picture (2-5 words); for number and statement shots: the real place or thing to set the type over; for pricetag, the product itself; for a quote, the speaker's name to look for a portrait; otherwise null"),
       caption: z.string().nullable().describe("Photo and footage: what the picture shows, at most 9 words. Share and insight: the line that says what the number is. Otherwise null"),
       text: z.string().nullable().describe("Statement shots: 3-14 consecutive words copied exactly from the paragraph; otherwise null"),
       emphasis: z.string().nullable().describe("Statement shots: the 1-4 words of the text to draw in the accent colour, or null"),
@@ -280,10 +298,78 @@ export const VisualPlanLlm = z.object({
         to: z.number().int(),
         label: z.string().nullable().describe("At most 3 words on the arrow, or null"),
       })).describe("Flow shots: arrows between cards, by index; otherwise empty"),
+      change: z.object({
+        from: z.string().describe("The old value as the claim states it, e.g. '$60'"),
+        to: z.string().describe("The new value, e.g. '$65'"),
+        when: z.string().describe("When it changed, e.g. 'September 2024'"),
+        since: z.string().nullable().describe("The year the old value dates from, if the claim gives it, or null"),
+      }).nullable().describe("Change shots: a price, rate or limit that moved from one value to another; otherwise null"),
+      things: z.array(z.object({
+        thing: z.enum(THINGS),
+        label: z.string().nullable().describe("At most 4 words under it, in the narration's own words, or null"),
+        claim: z.string().nullable().describe("Number claim id shown large beside it, or null"),
+        many: z.boolean().describe("true: they pile up into a lot of them"),
+        mark: z.enum(["none", "cross", "circle"]),
+      })).describe("Cutout shots: 1-3 objects in the order they are spoken; otherwise empty"),
+      scene: z.object({
+        kind: z.enum(SCENE_KINDS),
+        parts: z.array(z.object({
+          claim: z.string().describe("Number claim id"),
+          label: z.string().describe("At most 6 words, in the narration's own words"),
+          reads: z.enum(["takes", "leaves"]).nullable().describe("split only: takes = this percentage is a cost taken out; leaves = this percentage is what remains after it. Otherwise null"),
+        })).describe("The amounts, in the order they are spoken"),
+        rest: z.string().nullable().describe("split and subtract: at most 6 words for what is left over; otherwise null"),
+        of: z.string().nullable().describe("split only: what the percentages are a share of, 1 to 5 words, as the claims put it (net sales); otherwise null"),
+      }).nullable().describe("Scene shots: the animated 3D scene; otherwise null"),
+      table: z.object({
+        kind: z.enum(["compare", "ranking"]).describe("compare: a few companies or products side by side. ranking: the same things in order then and now, with a line from each old place to its new one"),
+        columns: z.array(z.string()).describe("compare: 1-3 column headings of at most 4 words, each saying what is counted and when. ranking: exactly two dates, earlier first"),
+        rows: z.array(z.object({
+          name: z.string().describe("Company, product or place, at most 4 words"),
+          claims: z.array(z.string()).describe("One number claim id per column, in column order"),
+        })).describe("compare: 2-6 rows. ranking: 3-6 rows. In the order they are spoken"),
+      }).nullable().describe("Table shots; otherwise null"),
+      tags: z.array(z.object({
+        claim: z.string().describe("Number claim id: the figure on the tag"),
+        label: z.string().describe("What the figure is, at most 5 words"),
+      })).describe("Pricetag shots: 1-3 figures pinned to the photographed product, in spoken order; otherwise empty"),
+      site: z.object({
+        name: z.string().describe("The business or public building as a map would list it, or its street address"),
+        town: z.string(),
+        region: z.string().nullable().describe("US state or province, or null"),
+        country: z.string().describe("Country in English"),
+        label: z.string().describe("What this place is to the story, at most 6 words"),
+      }).nullable().describe("Zoom shots: the one site the camera falls towards; otherwise null"),
+      doodle: z.object({
+        figures: z.array(z.object({
+          who: z.enum(["person", ...THINGS]),
+          pose: z.enum(POSES).describe("How a person stands; ignored for things"),
+          holds: z.enum(THINGS).nullable().describe("What a person is holding, or null"),
+          label: z.string().nullable().describe("At most 3 words under it, or null. A person is a type (a shopper), never a real name"),
+          says: z.string().nullable().describe("A speech bubble of at most 7 words, or null. At most one figure speaks"),
+        })).describe("1-3 figures, left to right"),
+        caption: z.string().describe("The joke, at most 12 words, under the drawing"),
+      }).nullable().describe("Doodle shots: the film's one drawn joke; otherwise null"),
       note: z.string().nullable().describe("Optional handwritten margin note: a wry aside or a pointer, at most 7 words; no new facts"),
     }),
   ),
 });
+
+/** Widths are in metres across the frame; the outline is in fractions of the closest picture's width, from its centre. */
+export const AerialSchema = z.object({
+  layers: z.array(z.object({ file: z.string(), width: z.number() })),
+  /** How wide the view is when the town, and then the site, is reached. */
+  town: z.number(),
+  site: z.number(),
+  outline: z.array(z.tuple([z.number(), z.number()])).nullable(),
+  /** Where it is; null in plans made before Google Earth shots existed. */
+  lat: z.number().nullable().default(null),
+  lon: z.number().nullable().default(null),
+  /** False where open imagery only shows the town: the spot is ringed, not the building. */
+  close: z.boolean(),
+  credit: z.string(),
+});
+export type Aerial = z.infer<typeof AerialSchema>;
 
 export const ShotSchema = VisualPlanLlm.shape.shots.element.extend({
   id: z.string(),
@@ -294,6 +380,8 @@ export const ShotSchema = VisualPlanLlm.shape.shots.element.extend({
   /** What matters in the picture (0..1), and its shape; set when the photo is chosen. */
   focus: z.object({ x: z.number(), y: z.number() }).optional(),
   aspect: z.number().optional(),
+  /** A photograph of the source page, and where the quoted lines are on it (document shots). */
+  page: z.object({ width: z.number(), height: z.number(), lines: z.array(z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() })) }).optional(),
   /** Large enough to fill a 4K frame; smaller pictures are shown as prints on the desk. */
   fillsFrame: z.boolean().optional(),
   // Added later than the rest, so plans saved before them still load.
@@ -304,6 +392,17 @@ export const ShotSchema = VisualPlanLlm.shape.shots.element.extend({
   route: VisualPlanLlm.shape.shots.element.shape.route.default(false),
   nodes: VisualPlanLlm.shape.shots.element.shape.nodes.default([]),
   links: VisualPlanLlm.shape.shots.element.shape.links.default([]),
+  change: VisualPlanLlm.shape.shots.element.shape.change.default(null),
+  things: VisualPlanLlm.shape.shots.element.shape.things.default([]),
+  scene: VisualPlanLlm.shape.shots.element.shape.scene.unwrap().extend({ of: z.string().nullable().default(null) }).nullable().default(null),
+  table: VisualPlanLlm.shape.shots.element.shape.table.default(null),
+  tags: VisualPlanLlm.shape.shots.element.shape.tags.default([]),
+  site: VisualPlanLlm.shape.shots.element.shape.site.default(null),
+  doodle: VisualPlanLlm.shape.shots.element.shape.doodle.default(null),
+  /** Pictures from the air for a zoom, widest first, all centred on the site (set when they are fetched). */
+  aerial: AerialSchema.optional(),
+  /** How much film there is, for footage. */
+  clipSeconds: z.number().optional(),
 });
 export type Shot = z.infer<typeof ShotSchema>;
 
@@ -317,7 +416,7 @@ export type VisualPlan = z.infer<typeof VisualPlanSchema>;
 // ---------- License ledger (stage 7) ----------
 export const LedgerEntrySchema = z.object({
   id: z.string(),
-  kind: z.enum(["own_work", "photo", "stock", "ai_image", "ai_video", "music", "voice", "model3d"]),
+  kind: z.enum(["own_work", "photo", "stock", "ai_image", "ai_video", "music", "voice", "model3d", "page", "aerial"]),
   file: z.string().nullable().describe("Path inside the video folder, or null for rendered visuals"),
   source: z.string(),
   sourceUrl: z.string().nullable(),
@@ -373,14 +472,27 @@ export const LocalizationLlm = z.object({
 });
 
 export const PackageLlm = z.object({
-  titles: z.array(z.object({ title: z.string(), shape: z.string(), why: z.string() })).describe("Ten candidates"),
+  titles: z
+    .array(
+      z.object({
+        title: z.string(),
+        shape: z.string(),
+        why: z.string(),
+        keptBy: z.string().describe("5 to 15 words copied exactly from the opening of the script that begin to keep this title's promise").default(""),
+        thumbnail: z.number().int().describe("Which thumbnail idea (1 to 3) this title belongs with").default(1),
+      }),
+    )
+    .describe("Ten candidates"),
   hook: z.string().describe("The description's opening paragraph: two or three sentences that make someone want to watch"),
   thumbnails: z
     .array(
       z.object({
-        words: z.string().describe("Two to four words, large on the thumbnail"),
+        words: z.string().describe("Two to four words, large on the thumbnail; empty for a photo that says it alone"),
         claim: z.string().nullable().describe("Number claim id for the big number, or null"),
-        style: z.enum(["number", "quote_scrap", "object"]),
+        style: z.enum(["photo", "number", "quote_scrap", "object"]),
+        photo: z.string().nullable().describe("Photo style: the id of one of the film's photographs, from the list").default(null),
+        thing: z.enum(THINGS).nullable().describe("Object style: the one object that stands for the story, or null for the video's 3D scene").default(null),
+        mark: z.enum(["none", "cross", "circle"]).describe("Object style: crossed out, circled, or neither").default("none"),
       }),
     )
     .describe("Three thumbnail ideas, different from each other"),
@@ -391,6 +503,14 @@ export const PackageLlm = z.object({
   pinnedComment: z.string().describe("A comment for you to pin: one specific question viewers can answer from their own experience"),
   financeTopic: z.boolean().describe("True if the video discusses stocks, investing or personal finance decisions"),
   series: z.string().nullable().describe("Which of the channel's series this belongs to (exact name), or null"),
+});
+
+/** videos/<id>/sponsor.json, written by you when a brand paid for the video. */
+export const SponsorSchema = z.object({
+  name: z.string().min(1),
+  /** The line in the description, e.g. "Try Odoo's first app free". The link and "(ad)" are added. */
+  line: z.string().min(1),
+  url: z.url(),
 });
 
 export const PackageSchema = z.object({
@@ -410,6 +530,8 @@ export const PackageSchema = z.object({
   playlistId: z.string().nullable(),
   /** Discovery: the phrase the video targets, its hashtags, a comment to pin, and the search list used. */
   searchPhrase: z.string().default(""),
+  /** For each chosen title, the thumbnail (1 to 3) it is tested with. */
+  pairs: z.array(z.number().int()).default([]),
   hashtags: z.array(z.string()).default([]),
   pinnedComment: z.string().default(""),
   /** Translated title and description per language code, for viewers searching in other languages. */

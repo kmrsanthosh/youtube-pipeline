@@ -6,6 +6,9 @@ import path from "node:path";
 import { z } from "zod";
 import { ffmpeg } from "../core/media";
 import { loadPrompt } from "../core/prompts";
+import { sha256 } from "../core/store";
+import { cached } from "../core/util";
+import { log } from "../core/log";
 import type { StageContext } from "../core/runner";
 
 export const FrameReviewLlm = z.object({
@@ -70,7 +73,7 @@ export async function reviewPicture(
   fps: number,
   words: Word[],
   where = "qa",
-): Promise<{ problems: PictureProblem[]; looked: number }> {
+): Promise<{ problems: PictureProblem[]; looked: number; missed: string[] }> {
   const dir = ctx.store.path(`${where}/frames`);
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
@@ -89,27 +92,40 @@ export async function reviewPicture(
 
   const prompt = loadPrompt(ctx.root, "qa-vision");
   const problems: PictureProblem[] = [];
-  for (let k = 0; k < items.length; k += PER_CALL) {
-    const batch = items.slice(k, k + PER_CALL);
-    const input = batch.flatMap((it, j) => [
-      { type: "text" as const, text: describe(k + j + 1, it) },
-      { type: "image" as const, mediaType: "image/png" as const, base64: fs.readFileSync(it.file).toString("base64") },
-    ]);
-    const out = await ctx.llm.json({
-      role: "qa_vision",
-      label: `${where}.picture ${k + 1}-${k + batch.length}`,
-      system: prompt.text,
-      input: [...input, { type: "text", text: `Review frames ${k + 1} to ${k + batch.length}. Return one entry per frame.` }],
-      output: { name: "frame_review", schema: FrameReviewLlm },
-    });
+  const seen = new Set<number>();
+  const ask = async (numbers: number[], again: boolean) => {
+    const images = numbers.map((n) => fs.readFileSync(items[n - 1]!.file));
+    const texts = numbers.map((n) => describe(n, items[n - 1]!));
+    // Each batch is kept, so a run that stops halfway carries on from there.
+    const out = await cached(ctx.store, `${where}/review/${numbers[0]}-${numbers.at(-1)}${again ? "-again" : ""}.json`, [prompt.text, texts, images.map((b) => sha256(b))], () =>
+      ctx.llm.json({
+        role: "qa_vision",
+        label: `${where}.picture ${numbers.join(",")}${again ? " (missed the first time)" : ""}`,
+        system: prompt.text,
+        input: [
+          ...numbers.flatMap((_, j) => [{ type: "text" as const, text: texts[j]! }, { type: "image" as const, mediaType: "image/png" as const, base64: images[j]!.toString("base64") }]),
+          { type: "text", text: `Review frames ${numbers.join(", ")}. Return exactly one entry for each of them.` },
+        ],
+        output: { name: "frame_review", schema: FrameReviewLlm },
+      }),
+    );
     for (const f of out.frames) {
       const it = items[f.frame - 1];
-      if (!it || !batch.includes(it)) continue;
+      if (!it || !numbers.includes(f.frame) || seen.has(f.frame)) continue;
+      seen.add(f.frame);
       for (const p of f.problems) problems.push({ shot: it.s.id, atMs: it.atMs, type: it.s.data.type, severity: p.severity, problem: p.problem, fix: p.fix ?? "none", heading: p.heading ?? null, frame: path.relative(ctx.store.dir, it.file).replace(/\\/g, "/") });
     }
   }
-  ctx.store.writeJson(`${where}/picture.json`, { looked: items.length, problems });
-  return { problems, looked: items.length };
+  const all = items.map((_, i) => i + 1);
+  for (let k = 0; k < all.length; k += PER_CALL) await ask(all.slice(k, k + PER_CALL), false);
+  // A frame the model skipped was not approved; it is asked about once more.
+  const left = all.filter((n) => !seen.has(n));
+  for (let k = 0; k < left.length; k += PER_CALL) await ask(left.slice(k, k + PER_CALL), true);
+  const missed = all.filter((n) => !seen.has(n)).map((n) => items[n - 1]!.s.id);
+  if (missed.length) log.warn(`${where}: no answer about ${missed.join(", ")}`);
+  problems.sort((a, b) => a.atMs - b.atMs);
+  ctx.store.writeJson(`${where}/picture.json`, { looked: seen.size, missed, problems });
+  return { problems, looked: seen.size, missed };
 }
 
 function describe(n: number, it: { s: PropsShot; atMs: number; narration: string }): string {
@@ -120,7 +136,7 @@ function describe(n: number, it: { s: PropsShot; atMs: number; narration: string
     s.heading ? `Heading: "${s.heading}".` : "",
     s.note ? `Handwritten margin note: "${s.note}".` : "",
     s.sourceTag ? `Source tag: "${s.sourceTag}".` : "",
-    `Shot data: ${data.length > 1500 ? `${data.slice(0, 1500)}…` : data}`,
+    `Shot data: ${data.length > 5000 ? `${data.slice(0, 5000)}…` : data}`,
     `Narration while it's on screen: "${it.narration || "(none)"}"`,
   ]
     .filter(Boolean)

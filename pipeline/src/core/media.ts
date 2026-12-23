@@ -40,6 +40,13 @@ export function exec(cmd: string, args: string[], opts: { timeoutMs?: number } =
 
 export const ffmpeg = (args: string[]) => exec(ffmpegPath(), ["-hide_banner", "-y", ...args], { timeoutMs: 60 * 60 * 1000 });
 
+/** The size and length of a video file. */
+export async function probeVideo(file: string): Promise<{ width: number; height: number; seconds: number }> {
+  const { stdout } = await exec(ffprobePath(), ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", "-of", "json", file]);
+  const j = JSON.parse(stdout) as { streams?: { width: number; height: number }[]; format?: { duration?: string } };
+  return { width: j.streams?.[0]?.width ?? 0, height: j.streams?.[0]?.height ?? 0, seconds: Number(j.format?.duration ?? 0) };
+}
+
 export async function durationMs(file: string): Promise<number> {
   const { stdout } = await exec(ffprobePath(), ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file]);
   const s = Number(stdout.trim());

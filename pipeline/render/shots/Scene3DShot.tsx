@@ -4,14 +4,13 @@
 import { useThree } from "@react-three/fiber";
 import { ThreeCanvas } from "@remotion/three";
 import React from "react";
-import { AbsoluteFill, OffthreadVideo, staticFile, useVideoConfig } from "remotion";
+import { AbsoluteFill, OffthreadVideo, staticFile } from "remotion";
 import { PerspectiveCamera, Vector3 } from "three";
 import { MarginNote, seedOf } from "../hand";
 import { Cam, ease, useShot } from "../stage";
 import { C, sans, serif } from "../theme";
 import { GROW } from "../timing";
 import type { Bar, ShotData } from "../types";
-import { countUp } from "./NumberShot";
 
 type S = Extract<ShotData, { type: "scene3d" }>;
 const SPACING = 1.75;
@@ -23,11 +22,14 @@ const Labels: React.FC<{ bars: Bar[]; at: [number, number][] }> = ({ bars, at })
   return (
     <>
       {bars.map((b, i) => {
-        const o = ease(f, cue(i) + 2, cue(i) + 14);
+        const o = ease(f, cue(i) - 2, cue(i) + 6);
         return (
-          <div key={i} style={{ position: "absolute", left: at[i]![0] - w / 2, top: Math.min(870, at[i]![1] + 26), width: w, textAlign: "center", opacity: o, transform: `translateY(${(1 - o) * 14}px)` }}>
-            <div style={{ fontFamily: serif, fontWeight: 600, fontSize: b.highlight ? 82 : 64, lineHeight: 1, color: b.highlight ? C.signal : C.ink, fontVariantNumeric: "tabular-nums" }}>{countUp(b.display, ease(f, cue(i), cue(i) + GROW))}</div>
-            <div style={{ fontFamily: sans, fontWeight: 500, fontSize: 34, lineHeight: 1.15, color: "#3E3930", marginTop: 6 }}>{b.label}</div>
+          <div key={i} style={{ position: "absolute", left: at[i]![0] - w / 2, top: Math.min(776, at[i]![1] + 26), width: w, textAlign: "center", opacity: o, transform: `translateY(${(1 - o) * 14}px)` }}>
+            {/* One slip for both, so neither ever lies half on paper and half on the desk. */}
+            <div style={{ display: "inline-block", minWidth: 200, maxWidth: w, background: "#FFFDF8", boxShadow: "0 8px 22px rgba(58,42,20,0.28)", padding: "20px 24px 16px" }}>
+              <div style={{ fontFamily: serif, fontWeight: 600, fontSize: Math.min(94, (w - 50) / (b.display.length * 0.52)), lineHeight: 1, color: b.highlight ? C.signal : C.ink, fontVariantNumeric: "tabular-nums" }}>{b.display}</div>
+              <div style={{ fontFamily: sans, fontWeight: 500, fontSize: w > 330 ? 42 : 34, lineHeight: 1.1, color: C.ink, marginTop: 6 }}>{b.label}</div>
+            </div>
           </div>
         );
       })}
@@ -45,7 +47,7 @@ const NoteToValue: React.FC<{ note: string; bars: Bar[]; at: [number, number][] 
   const hi = Math.max(0, bars.findIndex((b) => b.highlight));
   const [x, y] = at[hi]!;
   const side = x <= 960 ? -1 : 1;
-  return <MarginNote text={note} seed={seedOf(id)} x={Math.max(250, Math.min(1670, x + side * 440))} y={Math.min(900, y + 40)} tx={x + side * 150} ty={Math.min(910, y + 66)} w={330} />;
+  return <MarginNote text={note} seed={seedOf(id)} x={Math.max(250, Math.min(1670, x + side * 440))} y={Math.min(830, y + 40)} tx={x + side * 150} ty={Math.min(840, y + 66)} w={330} />;
 };
 
 export const Scene3DShot: React.FC<{ data: S; heading: string | null; note: string | null }> = ({ data, heading, note }) => {
@@ -69,14 +71,13 @@ export const Scene3DShot: React.FC<{ data: S; heading: string | null; note: stri
 
 const ThreeScene: React.FC<{ data: S; heading: string | null; note: string | null }> = ({ data, heading, note }) => {
   const { f, dur, cue } = useShot();
-  const { width, height } = useVideoConfig();
   const n = data.bars.length;
   const max = Math.max(...data.bars.map((b) => Math.abs(b.value)), 1e-9);
   const u = f / Math.max(1, dur);
   const angle = -0.42 + 0.34 * u;
   const dist = (7.2 + n * 1.1) * (1 - 0.1 * u);
   const cam: [number, number, number] = [Math.sin(angle) * dist, 3.3, Math.cos(angle) * dist];
-  const aim: [number, number, number] = [0, 1.25, 0];
+  const aim: [number, number, number] = [0, 0.85, 0];
   const xOf = (i: number) => (i - (n - 1) / 2) * SPACING;
   const probe = new PerspectiveCamera(36, 16 / 9, 0.1, 100);
   probe.position.set(...cam);
@@ -89,7 +90,7 @@ const ThreeScene: React.FC<{ data: S; heading: string | null; note: string | nul
   return (
     <Cam push={0.4}>
       <div style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080 }}>
-        <ThreeCanvas width={width} height={height} camera={{ position: cam, fov: 36 }} shadows flat>
+        <ThreeCanvas width={1920} height={1080} camera={{ position: cam, fov: 36 }} shadows flat>
           <Aim position={cam} at={aim} />
           <ambientLight intensity={1.15} color="#FFF3E0" />
           <directionalLight position={[-5, 9, 6]} intensity={2.1} color="#FFF1DA" castShadow shadow-mapSize-width={4096} shadow-mapSize-height={4096} shadow-radius={7} shadow-camera-left={-9} shadow-camera-right={9} shadow-camera-top={9} shadow-camera-bottom={-9} />
@@ -99,7 +100,7 @@ const ThreeScene: React.FC<{ data: S; heading: string | null; note: string | nul
           </mesh>
           {data.bars.map((b, i) => {
             const h = Math.max(0.02, (Math.abs(b.value) / max) * 2.6 * ease(f, cue(i), cue(i) + GROW + 6));
-            return (
+            return f < cue(i) ? null : (
               <mesh key={i} position={[xOf(i), h / 2, 0]} rotation={[0, ((i % 2 ? 1 : -1) * Math.PI) / 70, 0]} castShadow receiveShadow>
                 <boxGeometry args={[1.05, h, 1.05]} />
                 <meshStandardMaterial color={b.highlight ? "#E2571C" : "#8796A3"} roughness={0.92} metalness={0} />

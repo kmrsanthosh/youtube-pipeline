@@ -13,6 +13,7 @@ import { sha256 } from "../core/store";
 import { planSfx } from "../direct";
 import { LedgerSchema, TimingsSchema, type LedgerEntry } from "../schemas";
 import { seedOf } from "../../render/seed";
+import type { RenderShot } from "../../render/types";
 import { buildRenderProps, directionHash } from "./render";
 
 const AUDIO = ["dsp.ts", "mix.ts", "score.ts", "sfx.ts"];
@@ -24,6 +25,41 @@ export function speechSpans(words: { startMs: number; endMs: number }[], minGapM
     const last = out.at(-1);
     if (last && w.startMs / 1000 - last[1] < minGapMs / 1000) last[1] = Math.max(last[1], w.endMs / 1000);
     else out.push([w.startMs / 1000, w.endMs / 1000]);
+  }
+  return out;
+}
+
+/**
+ * Where the music falls away and leaves the voice alone: just before the film's own answer, before a
+ * long-held value finally moves, and before the last line set in type. Never two close together.
+ */
+export function musicDrops(shots: RenderShot[], fps: number): number[] {
+  const at = (s: RenderShot, k: number) => (s.startFrame + (s.cues?.at(k) ?? 0)) / fps;
+  const last = shots.filter((s) => s.data.type === "statement").at(-1);
+  const wanted = shots.flatMap((s) => (s.data.type === "insight" ? [{ t: at(s, -1), main: true }] : s.data.type === "change" ? [{ t: at(s, 1), main: false }] : s === last ? [{ t: at(s, 0), main: false }] : []));
+  const main = wanted.filter((w) => w.main).map((w) => w.t);
+  const out = [...main];
+  for (const w of wanted.filter((x) => !x.main)) if (out.every((t) => Math.abs(t - w.t) > 12)) out.push(w.t);
+  return out.sort((a, b) => a - b);
+}
+
+/**
+ * Where there is music at all: under the opening question, over each turn of the story, up to the film's
+ * own answer, and through the last lines. In between the narrator is alone, which is what makes the
+ * music mean something when it returns.
+ */
+export function musicSpans(openEnd: number, turns: number[], reveals: number[], totalSec: number): [number, number][] {
+  const want: [number, number][] = [
+    [0, Math.max(10, Math.min(openEnd + 3, 40))],
+    ...turns.map((t): [number, number] => [t - 3, t + 11]),
+    ...reveals.map((t): [number, number] => [t - 9, t + 7]),
+    [totalSec - Math.min(24, totalSec * 0.18), totalSec + 5],
+  ];
+  const out: [number, number][] = [];
+  for (const [a, b] of want.sort((x, y) => x[0] - y[0])) {
+    const last = out.at(-1);
+    if (last && a - last[1] < 8) last[1] = Math.max(last[1], b);
+    else out.push([Math.max(0, a), b]);
   }
   return out;
 }
@@ -94,7 +130,9 @@ export const soundStage: Stage = {
       log.warn("sound: sound.music is library, but library/music/ has no usable track");
     }
 
-    const drops = props.shots.flatMap((s) => (s.data.type === "insight" && s.cues?.length ? [(s.startFrame + s.cues.at(-1)!) / props.fps] : []));
+    const drops = musicDrops(props.shots, props.fps);
+    const reveals = props.shots.filter((s) => s.data.type === "insight").map((s) => (s.startFrame + (s.cues?.at(-1) ?? 0)) / props.fps);
+    const spans = sc.musicWhere === "moments" ? musicSpans((timings.paragraphs[0]?.endMs ?? 20_000) / 1000, bounds.slice(1), reveals, totalSec) : undefined;
     const sfx = sc.sfx ? planSfx(props.shots, props.fps) : [];
     const { audio, report } = mixdown({
       voice,
@@ -108,6 +146,7 @@ export const soundStage: Stage = {
       sfxGainDb: sc.sfxGainDb,
       seed,
       drops,
+      spans,
     });
     writeWav(store.path("sound/mix.wav"), audio);
 
@@ -115,7 +154,7 @@ export const soundStage: Stage = {
     store.writeJson("sound/ledger.json", {
       entries: [...(music && !musicName.startsWith("music:") ? [own("score", "Original score, composed and synthesized by the pipeline's own code (src/audio/score.ts)")] : []), ...(sfx.length ? [own("sfx", "Sound effects synthesized by the pipeline's own code (src/audio/sfx.ts)")] : [])],
     });
-    store.writeJson("sound/report.json", { ...report, music: musicName, bounds, drops, events: sfx });
+    store.writeJson("sound/report.json", { ...report, music: musicName, bounds, drops, spans: spans ?? null, events: sfx });
     return { status: "done", message: `${musicName}; ${sfx.length} desk sounds; ${report.lufs.toFixed(1)} LUFS, peak ${report.truePeak.toFixed(1)} dBTP` };
   },
 };

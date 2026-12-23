@@ -5,7 +5,7 @@ import { ClaudeCodeLlm } from "./adapters/claude-code";
 import { CodexLlm } from "./adapters/codex";
 import { EdgarConnector } from "./adapters/edgar";
 import { HttpFetcher } from "./adapters/http-fetcher";
-import { loadBible, loadConfig, type Bible, type Config } from "./core/config";
+import { loadBible, loadConfig, pipelineRoot, type Bible, type Config } from "./core/config";
 import { appendHistory, readHistory } from "./core/history";
 import { Llm } from "./core/llm-call";
 import { FileCostSink, runStages, type Stage, type StageContext } from "./core/runner";
@@ -14,10 +14,17 @@ import type { DataConnector, Fetcher } from "./ports/fetcher";
 import type { LlmClient } from "./ports/llm";
 import { ElevenLabsTts } from "./adapters/elevenlabs";
 import { FishTts } from "./adapters/fish";
+import { CombinedFootage, PrelingerFootage } from "./adapters/internet-archive";
+import { rememberSearches } from "./adapters/search-cache";
+import { PexelsPhotos, PixabayPhotos } from "./adapters/stock-photo";
+import { OwnFootage, PexelsFootage, PixabayFootage } from "./adapters/stock-video";
+import { KokoroTts } from "./adapters/kokoro";
+import { OpenAerial, type AerialCamera } from "./adapters/aerial";
+import { BrowserPageCamera } from "./adapters/page-camera";
 import { SapiTts } from "./adapters/sapi-tts";
 import { CombinedSearch, OpenverseSearch } from "./adapters/openverse";
 import { WikimediaFootage, WikimediaSearch } from "./adapters/wikimedia";
-import type { FootageSearch, ImageSearch } from "./ports/assets";
+import type { FootageSearch, ImageSearch, PageCamera } from "./ports/assets";
 import type { TtsClient } from "./ports/tts";
 import { makeAssetsStage } from "./stages/assets";
 import { editorStage } from "./stages/editor";
@@ -27,16 +34,19 @@ import { exportStage } from "./stages/export";
 import { finalStage, qaStage } from "./stages/qa";
 import { ownedStage } from "./stages/owned";
 import { makePackageStage } from "./stages/package";
+import { YouTubeSearchField, type SearchField } from "./adapters/search-gap";
 import { YouTubeSuggest, type SearchSuggest } from "./adapters/search-demand";
 import { renderStage } from "./stages/render";
 import { soundStage } from "./stages/sound";
 import { storyboardStage } from "./stages/storyboard";
+import { EarthStudio, type EarthRenderer } from "./adapters/earth-studio";
+import { makeEarthStage } from "./stages/earth";
 import { scenes3dStage } from "./stages/scenes3d";
 import { makeShortsStage } from "./stages/shorts";
-import { visualPlanStage } from "./stages/visualplan";
+import { makeVisualPlanStage } from "./stages/visualplan";
 import { makeVoiceStage } from "./stages/voice";
 import { factcheckStage } from "./stages/factcheck";
-import { outlineStage } from "./stages/outline";
+import { makeOutlineStage } from "./stages/outline";
 import { researchStage } from "./stages/research";
 import { reviewStage } from "./stages/review";
 import { scriptStage } from "./stages/script";
@@ -45,27 +55,28 @@ import { scriptStage } from "./stages/script";
  * Phase 1, the script factory: research → checkpoint B → hand-off files.
  * Phase 2, the video factory: visual plan → assets → voice → render → QA → checkpoint C.
  */
-export const STAGE_NAMES = ["research", "outline", "script", "editor", "factcheck", "review", "export", "visualplan", "assets", "voice", "scenes3d", "storyboard", "sound", "render", "qa", "final", "package", "owned", "shorts"] as const;
+export const STAGE_NAMES = ["research", "outline", "script", "editor", "factcheck", "review", "export", "visualplan", "assets", "voice", "earth", "scenes3d", "storyboard", "sound", "render", "qa", "final", "package", "owned", "shorts"] as const;
 
 export function documentaryStages(adapters: Adapters): Stage[] {
   const stages = [
     researchStage,
-    outlineStage,
+    makeOutlineStage(adapters.suggest ?? null, adapters.field ?? null),
     scriptStage,
     editorStage,
     factcheckStage,
     reviewStage,
     exportStage,
-    visualPlanStage,
-    makeAssetsStage(adapters.images, adapters.footage ?? (() => null)),
+    makeVisualPlanStage(adapters.images, adapters.footage ?? (() => null)),
+    makeAssetsStage(adapters.images, adapters.footage ?? (() => null), adapters.pages ?? (() => null), adapters.aerial ?? (() => null)),
     makeVoiceStage(adapters.tts),
+    makeEarthStage(adapters.earth ?? (() => null)),
     scenes3dStage,
     storyboardStage,
     soundStage,
     renderStage,
     qaStage,
     finalStage,
-    makePackageStage(adapters.suggest ?? null),
+    makePackageStage(adapters.suggest ?? null, adapters.field ?? null),
     ownedStage,
     makeShortsStage(adapters.tts),
   ];
@@ -94,7 +105,7 @@ export function tutorialStages(adapters: Adapters, config: Config): Stage[] {
     tutorialRenderStage,
     qaStage,
     finalStage,
-    makePackageStage(adapters.suggest ?? null),
+    makePackageStage(adapters.suggest ?? null, adapters.field ?? null),
     ownedStage,
   ];
   if (stages.map((s) => s.name).join() !== TUTORIAL_STAGE_NAMES.join()) throw new Error("tutorial stage list and names disagree");
@@ -109,9 +120,17 @@ export interface Adapters {
   images: () => ImageSearch | null;
   /** Archival footage; missing in the demo and tests. */
   footage?: () => FootageSearch | null;
+  /** Photographs source pages; missing in the demo and tests, where the page is typeset instead. */
+  pages?: () => PageCamera | null;
+  /** Satellite and aerial pictures for zooms; missing in the demo and tests, where a printed map is shown. */
+  aerial?: () => AerialCamera | null;
+  /** Makes zooms in Google Earth Studio; missing in the demo and tests. */
+  earth?: () => EarthRenderer | null;
   tts: () => TtsClient;
   /** YouTube search suggestions for packaging; null in the demo and tests. */
   suggest?: SearchSuggest | null;
+  /** Who ranks for a search now; needs YOUTUBE_API_KEY. */
+  field?: SearchField | null;
 }
 
 export function ttsFor(config: Config): TtsClient {
@@ -122,6 +141,8 @@ export function ttsFor(config: Config): TtsClient {
       return new FishTts(config.voice.fish.voiceId, config.voice.fish.model);
     case "recorded":
       throw new Error("the recorded voice has no synthesizer; the voice stage uses your recording");
+    case "kokoro":
+      return new KokoroTts(config.voice.kokoro.voice, config.voice.kokoro.speed);
     default:
       return new SapiTts(config.voice.sapiVoice);
   }
@@ -162,17 +183,36 @@ export class RoutingLlm implements LlmClient {
   }
 }
 
+/** Archives: a week. Stock sites ask for a day, and their addresses expire after one. */
+const WEEK = 24 * 7;
+const DAY = 23;
+
 export function realAdapters(config: Config): Adapters {
+  const { PEXELS_API_KEY: pexels, PIXABAY_API_KEY: pixabay, OPENVERSE_CLIENT_ID: ovId, OPENVERSE_CLIENT_SECRET: ovSecret } = process.env;
+  const answers = path.join(pipelineRoot(), "data", "archive-searches");
+  const ua = config.assets.wikimediaUserAgent;
   return {
     llm: new RoutingLlm(config),
     fetcher: new HttpFetcher(),
     data: config.research.secUserAgent.trim() ? new EdgarConnector(config.research.secUserAgent) : null,
     images: () => {
-      const ua = config.assets.wikimediaUserAgent;
-      return new CombinedSearch([new WikimediaSearch(ua), ...(config.assets.openverse ? [new OpenverseSearch(ua)] : [])]);
+      return new CombinedSearch([
+        rememberSearches(new WikimediaSearch(ua), answers, WEEK),
+        ...(config.assets.openverse ? [rememberSearches(new OpenverseSearch(ua, ovId && ovSecret ? { id: ovId, secret: ovSecret } : undefined), answers, WEEK)] : []),
+        ...(pexels ? [rememberSearches(new PexelsPhotos(pexels), answers, DAY)] : []),
+        ...(pixabay ? [rememberSearches(new PixabayPhotos(pixabay), answers, DAY)] : []),
+      ]);
     },
-    footage: () => new WikimediaFootage(config.assets.wikimediaUserAgent),
+    footage: () => new CombinedFootage([
+      new OwnFootage(path.join(pipelineRoot(), config.assets.footageDir)),
+      ...(pexels ? [rememberSearches(new PexelsFootage(pexels), answers, DAY)] : []),
+      ...(pixabay ? [rememberSearches(new PixabayFootage(pixabay), answers, DAY)] : []),
+      rememberSearches(new WikimediaFootage(ua), answers, WEEK), rememberSearches(new PrelingerFootage(ua), answers, WEEK)]),
+    pages: () => (config.assets.pageShots ? new BrowserPageCamera() : null),
+    aerial: () => (config.assets.aerial ? new OpenAerial(config.assets.wikimediaUserAgent) : null),
+    earth: () => new EarthStudio(path.join(pipelineRoot(), "data", "browser", "earth-studio")),
     tts: () => ttsFor(config),
+    field: process.env.YOUTUBE_API_KEY ? new YouTubeSearchField(process.env.YOUTUBE_API_KEY, { language: config.publish.defaultLanguage }) : null,
     suggest: new YouTubeSuggest({ language: config.publish.defaultLanguage }),
   };
 }

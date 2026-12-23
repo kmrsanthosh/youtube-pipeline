@@ -15,6 +15,10 @@ describe("screen formatting", () => {
     expect(formatValue(65, "USD")).toBe("$65");
     expect(formatValue(2.4, "visits per month")).toBe("2.4");
     expect(formatValue(125000, "units")).toBe("125,000");
+    expect(formatValue(2039, "restaurants")).toBe("2,039"); // not the year 2039
+    expect(formatValue(2039, null)).toBe("2039");
+    expect(formatValue(2039, "year")).toBe("2039");
+    expect(formatValue(1234.5, "USD")).toBe("$1,234.50");
   });
   it("finds a quote's exact span in the original text", () => {
     const src = "Intro text. Membership fee income was $3.3\u00a0billion in fiscal 2025, compared with $3.0 billion.";

@@ -1,0 +1,139 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import zlib from "node:zlib";
+import { describe, expect, it } from "vitest";
+import { pennies } from "../render/shots/SceneShots";
+import { OwnFootage, bestFile } from "../src/adapters/stock-video";
+import { presence } from "../src/audio/mix";
+import { keyStatus, loadKeys, saveKey } from "../src/core/env";
+import { ffmpeg } from "../src/core/media";
+import { applySettings, demoWouldOverwrite } from "../src/core/settings";
+import { planCues } from "../src/direct";
+import { tenths } from "../src/stages/render";
+import { musicSpans } from "../src/stages/sound";
+import { sceneProblem, splitParts } from "../src/stages/visualplan";
+
+const claim = (id: string, value: number | null, unit: string | null) => ({ id, value, unit, text: id, kind: "number", source: "S1", quote: "q" });
+const dossier = { claims: [claim("gross", 0.1109, "fraction of net sales"), claim("costs", 0.0915, "fraction of net sales"), claim("income", 11685, "USD millions"), claim("fees", 5907, "USD millions"), claim("renew", 0.923, "share"), claim("none", null, null)] } as never;
+const part = (c: string, reads: "takes" | "leaves" | null = null, label = "A label") => ({ claim: c, label, reads });
+
+/** A plain grey PNG: the bundled ffmpeg has no test pattern to film. */
+function png(w: number, h: number): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(zlib.crc32(body), body.length + 4);
+    return out;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(w, 0);
+  head.writeUInt32BE(h, 4);
+  head[8] = 8; // 8-bit greyscale
+  return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", head), chunk("IDAT", zlib.deflateSync(Buffer.alloc((w + 1) * h, 90))), chunk("IEND", Buffer.alloc(0))]);
+}
+
+describe("animated scenes", () => {
+  it("takes a dollar apart from published percentages, and the cents shown add up", () => {
+    const s = splitParts([{ reads: "leaves", share: 0.1109 }, { reads: "takes", share: 0.0915 }])!;
+    expect(s.taken[0]).toBeCloseTo(88.91);
+    expect(s.rest).toBeCloseTo(1.94);
+    const shown = tenths([...s.taken, s.rest]);
+    expect(shown.reduce((n, x) => n + x, 0)).toBeCloseTo(100, 9);
+    const coins = pennies([...s.taken, s.rest]);
+    expect(coins.reduce((n, x) => n + x, 0)).toBe(100);
+    expect(coins).toEqual([89, 9, 2]);
+    expect(splitParts([{ reads: "takes", share: 0.7 }, { reads: "takes", share: 0.6 }])).toBeNull();
+  });
+  it("refuses a scene its claims can't carry", () => {
+    const p = (kind: string, parts: unknown[], rest: string | null = null) => sceneProblem({ kind, parts, rest, of: "net sales" } as never, dossier);
+    expect(p("split", [part("gross", "leaves"), part("costs", "takes")], "What it keeps")).toBeNull();
+    expect(p("split", [part("gross", "leaves")])).toMatch(/rest/);
+    expect(p("subtract", [part("income"), part("fees")], "Everything else")).toBeNull();
+    expect(p("subtract", [part("fees"), part("income")], "Everything else")).toMatch(/larger/);
+    expect(p("stacks", [part("income"), part("renew")])).toMatch(/compare/);
+    expect(p("crowd", [part("income")])).toMatch(/percentage/);
+    expect(p("gate", [part("none")])).toMatch(/number claim/);
+    expect(p("aisle", [])).toBeNull();
+  });
+  it("moves each pile as it is named, with time to travel", () => {
+    const x = (label: string, display: string, value: number) => ({ label, display, value, highlight: false });
+    const words = "After paying for the goods and the running costs it kept under two cents".split(" ").map((text, i) => ({ text, frame: i * 9 }));
+    const c = planCues({ type: "scene", kind: "split", items: [x("Paying for the goods", "88.9¢", 88.9), x("Running costs", "9.2¢", 9.2)], rest: x("What it kept", "1.9¢", 1.9) }, words, 240);
+    expect(c).toHaveLength(3);
+    expect(c[1]! - c[0]!).toBeGreaterThanOrEqual(24);
+    expect(c[2]! - c[1]!).toBeGreaterThanOrEqual(24);
+    expect(c[2]).toBeLessThanOrEqual(198);
+  });
+});
+
+describe("music that knows when to stop", () => {
+  it("plays under the opening, the turns, the reveal and the end, and rests in between", () => {
+    const s = musicSpans(18, [120], [200], 400);
+    expect(s).toEqual([[0, 21], [117, 131], [191, 207], [376, 405]]);
+    const p = presence(s, 40_100, 0.01);
+    expect(p[500]).toBe(1);
+    expect(p[6000]).toBe(0);
+    expect(p[12_300]).toBeGreaterThan(0.9);
+    expect(musicSpans(18, [30], [], 400)[0]).toEqual([0, 41]); // two moments close together are one
+  });
+});
+
+describe("stock film", () => {
+  it("reads keys from .env, and lets the terminal win", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "env-"));
+    const file = path.join(dir, ".env");
+    fs.writeFileSync(file, "HP_TEST_A=file\nHP_TEST_B=file\n");
+    process.env.HP_TEST_B = "terminal";
+    loadKeys(file);
+    expect([process.env.HP_TEST_A, process.env.HP_TEST_B]).toEqual(["file", "terminal"]);
+    delete process.env.HP_TEST_A;
+    delete process.env.HP_TEST_B;
+    expect(() => loadKeys(path.join(dir, "missing"))).not.toThrow();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  it("fetches the smallest version that fills the frame", () => {
+    const v = (width: number, height: number) => ({ width, height });
+    expect(bestFile([v(3840, 2160), v(1280, 720), v(1920, 1080), v(1080, 1920)])).toEqual(v(1920, 1080));
+    expect(bestFile([v(1280, 720), v(960, 540)])).toEqual(v(1280, 720));
+  });
+  it("saves one key, keeps the rest of the file, and refuses anything that isn't a key", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "env-"));
+    const file = path.join(dir, ".env");
+    fs.writeFileSync(file, "# mine\r\nPEXELS_API_KEY=old-old-old\r\nOTHER=kept\r\n");
+    saveKey("PEXELS_API_KEY", " new-new-new ", file);
+    expect(fs.readFileSync(file, "utf8")).toBe("# mine\nPEXELS_API_KEY=new-new-new\nOTHER=kept\n");
+    expect(keyStatus(file).PEXELS_API_KEY).toBe(true);
+    expect(() => saveKey("PEXELS_API_KEY", "bad\nPATH=evil", file)).toThrow(/look like a key/);
+    expect(() => saveKey("PATH", "something-long", file)).toThrow(/unknown/);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  it("finds your own clips by what their names say", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "own-"));
+    const still = path.join(dir, "frame.png");
+    fs.writeFileSync(still, png(640, 360));
+    await ffmpeg(["-loop", "1", "-framerate", "10", "-t", "1", "-i", still, "-pix_fmt", "yuv420p", path.join(dir, "shoppers-pushing-carts.mp4")]);
+    const own = new OwnFootage(dir);
+    const [hit] = await own.search("shopper pushing cart");
+    expect(hit).toMatchObject({ title: "shoppers pushing carts", width: 640, previewUrl: expect.stringMatching(/^data:image\/png/), fingerprint: "own:shoppers-pushing-carts.mp4" });
+    expect(await own.search("oil tanker")).toEqual([]);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("control panel settings", () => {
+  const config = "budgets:\n  perVideoUsd: 20        # stops here\nsound:\n  music: auto\n  musicWhere: moments\n  musicUnderLu: -25   # quiet\n  sfx: true\n";
+  it("changes only the value asked for, and only to something sensible", () => {
+    expect(applySettings(config, { musicUnderLu: -30, sfx: true })).toBe(config.replace("-25 ", "-30 "));
+    expect(applySettings(config, { perVideoUsd: 30 })).toBe(config.replace("20 ", "30 "));
+    for (const bad of [{ perVideoUsd: 9999 }, { music: "loud" }, { constructor: 1 }, { sfx: "yes" }]) expect(() => applySettings(config, bad)).toThrow(/isn't allowed/);
+  });
+  it("never lets demo mode write over work done by a real model", () => {
+    expect(demoWouldOverwrite("run", true, [{ usd: 0 }, { usd: 0.4 }])).toBe(true);
+    expect(demoWouldOverwrite("run", true, [{ usd: 0 }])).toBe(false);
+    expect(demoWouldOverwrite("run", false, [{ usd: 0.4 }])).toBe(false);
+    expect(demoWouldOverwrite("status", true, [{ usd: 0.4 }])).toBe(false);
+  });
+});

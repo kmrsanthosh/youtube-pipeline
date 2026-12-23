@@ -11,8 +11,8 @@ export interface LlmCapabilities {
   pdfInput: boolean;
   batch: boolean; // discounted asynchronous batches
   promptCaching: boolean;
-  samplingParams: boolean; // Claude Opus 5.5 rejects them
-  forcedToolChoice: boolean; // Claude Opus 5.5 rejects it
+  samplingParams: boolean; // Claude Opus 5.6 rejects them
+  forcedToolChoice: boolean; // Claude Opus 5.6 rejects it
 }
 
 export type ContentPart =
@@ -87,5 +87,11 @@ export class LlmRefusalError extends Error {
 export class LlmTruncatedError extends Error {
   constructor(readonly label: string) {
     super(`Model output for "${label}" hit max_tokens and was cut off`);
+  }
+}
+
+export class LlmSchemaStopError extends Error {
+  constructor(readonly label: string) {
+    super(`Model output for "${label}" never matched the required schema, even when asked again`);
   }
 }
