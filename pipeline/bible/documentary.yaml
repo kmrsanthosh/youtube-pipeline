@@ -148,8 +148,8 @@ visual_style: "paper_desk"   # paper_desk (recommended) or drafting_table; decid
 # AI disclosure lines, per platform (plan: Compliance). Edit them to be true for your setup.
 # The narrator is an AI voice designed for this channel (ElevenLabs), not a clone of a real person.
 disclosure:
-  youtube_profile: "Researched, written and fact-checked by a human. Narrated with an AI voice."
-  description: "Researched, written and fact-checked by a human, with AI tools for research and production. The narration is an AI voice."
+  youtube_profile: "Researched, written and narrated with AI tools; reviewed and approved by a human."
+  description: "Researched, written and narrated with AI tools; reviewed and approved by a human."
   facebook: "Made with AI tools; narrated with an AI voice."
-  newsletter_footer: "Researched and written by a human, with AI tools for research and drafting."
+  newsletter_footer: "Researched and written with AI tools; reviewed and approved by a human."
   podcast: "This episode is narrated with an AI-generated voice."

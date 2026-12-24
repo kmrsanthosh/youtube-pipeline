@@ -135,7 +135,7 @@ voice:
   kokoro: { voice: af_heart, speed: 0.96 }
   sapiVoice: ""            # empty = the system default voice
   fish: { voiceId: "", model: drama-3, directions: true }
-  elevenlabs: { voiceId: "", modelId: eleven_v4, stability: null, directions: false, outputFormat: mp3_44100_192 }
+  elevenlabs: { voiceId: eHVVxJplGaHUIivsHWTR, modelId: eleven_v4, stability: null, directions: false, outputFormat: mp3_44100_192 }
   # outputFormat: mp3_44100_192 needs the Creator plan (falls back to 128 kbps on Starter);
   # pcm_44100 (uncompressed, best) needs Pro.
   alignModel: base.en      # whisper.cpp model for word alignment (downloads once, about 150 MB)
