@@ -23,6 +23,7 @@ import {
   type Script,
   type Shot,
   type VisualPlan,
+  MODELS,
   THINGS,
 } from "../schemas";
 import type { FootageSearch, ImageSearch } from "../ports/assets";
@@ -262,7 +263,9 @@ export function buildPlan(
         if (!sc) return bad("needs scene (kind, parts, rest)");
         const why = sceneProblem(sc, dossier);
         if (why) return bad(why);
-        if (shots.filter((s) => s.type === "scene" && s.scene?.kind === sc.kind).length >= (sc.kind === "stacks" ? 2 : 1)) return bad(`the ${sc.kind} scene is already used: show this another way`);
+        const before = shots.flatMap((s) => (s.type === "scene" && s.scene?.kind === sc.kind ? [s.scene] : []));
+        if (sc.kind === "model" && before.some((s) => s.subject !== sc.subject)) return bad(`the film's model is a ${before[0]!.subject}: keep to it`);
+        if (before.length >= (sc.kind === "model" ? 3 : sc.kind === "stacks" ? 2 : 1)) return bad(`the ${sc.kind} scene is already used: show this another way`);
         break;
       }
       case "table": {
@@ -356,6 +359,7 @@ export function flowProblem(d: Pick<Shot, "nodes" | "links">, dossier: Dossier):
 /** Why a 3D scene can't be drawn honestly from its claims, or null. */
 export function sceneProblem(sc: NonNullable<Shot["scene"]>, dossier: Dossier): string | null {
   const cs = sc.parts.map((p) => dossier.claims.find((c) => c.id === p.claim));
+  if (sc.kind === "model") return modelProblem(sc, cs);
   if (cs.some((c) => !c || c.value === null)) return "every part needs a number claim";
   const claims = cs as Dossier["claims"];
   if (sc.parts.some((p) => !p.label.trim() || p.label.split(/\s+/).length > 7) || (sc.rest ?? "").split(/\s+/).length > 7) return "labels must be 1 to 6 words";
@@ -380,6 +384,20 @@ export function sceneProblem(sc: NonNullable<Shot["scene"]>, dossier: Dossier): 
     default:
       return count(0, 1);
   }
+}
+
+/** A model names one to four pieces its subject really has, each once and each stated by a claim. */
+function modelProblem(sc: NonNullable<Shot["scene"]>, cs: (Dossier["claims"][number] | undefined)[]): string | null {
+  if (!sc.subject) return `model needs subject: ${Object.keys(MODELS).join(", ")}`;
+  if (sc.parts.length < 1 || sc.parts.length > 4) return "model needs 1 to 4 parts";
+  if (cs.some((c) => !c)) return "every part needs a claim that states it";
+  if (sc.parts.some((p) => !p.label.trim() || p.label.trim().split(/\s+/).length > 6)) return "labels must be 1 to 6 words";
+  const has: readonly string[] = MODELS[sc.subject];
+  if (sc.parts.some((p) => !p.piece || !has.includes(p.piece))) return `every part of a ${sc.subject} needs a piece: ${has.join(", ")}`;
+  if (new Set(sc.parts.map((p) => p.piece)).size !== sc.parts.length) return "name each piece once";
+  // Pounds for one restaurant beside dollars for the whole chain would read as parts of one bill.
+  const money = cs.flatMap((c) => (c!.kind === "number" && c!.value !== null && parseUnit(c!.unit).kind === "money" ? [c!.unit] : []));
+  return money.every((u) => comparable(u, money[0])) ? null : "the amounts on one model must be in the same currency and measure the same thing";
 }
 
 /** What each step takes out of a dollar, in percent, and what is left: null if it doesn't work out. */

@@ -207,7 +207,7 @@ What each stage does:
   - a visible cursor and click ripples;
   - personal data blurred (`tutorial.maskSelectors` and `maskPatterns`: emails, keys, card numbers);
   - a screenshot per step.
-- **verify** runs the end-state checks in code, then an image check on each step's screenshot looks for readable personal data and confirms the final result. Image input works on the subscription too, through Claude Code's Read tool.
+- **verify** runs the end-state checks in code, then an image check on each step's screenshot looks for readable personal data and confirms the final result. Image input works on the subscription too: pictures are sent inside the message.
 - **render** uses the Drafting table frame:
   - the real recording on a blueprint grid, zooming toward each click;
   - a step list, and a title block with the tool, version, test date and current step;
@@ -289,7 +289,7 @@ Tokens stay in `data/secrets/`, which git ignores. Custom thumbnails need a phon
 ## Phase 2 in detail
 
 - **Shot types:**
-  - scene: animated 3D on a black stage, drawn from claims (`render/shots/SceneShots.tsx`): a dollar split into a hundred pennies, stacks of coins to scale, one amount lifted out of another, a crowd of a hundred, people paying at a gate, a warehouse aisle;
+  - scene: animated 3D on a black stage, drawn from claims (`render/shots/SceneShots.tsx`): a dollar split into a hundred pennies, stacks of coins to scale, one amount lifted out of another, a crowd of a hundred, people paying at a gate, a warehouse aisle, and a model of the business itself (`ModelScene.tsx`: a restaurant, store, warehouse or factory on its land) that opens up and lights each piece as it is named, up to three times in a film;
   - proof: chart, document, insight (the film's own sum; one amount over another is drawn to scale with the answer marked on it), share (a hundred squares), change (a price or rate that stood still, then moved), timeline (spaced by real dates), 3D scene, number;
   - things: cutout, one to three paper objects laid on the desk as they are named, crossed out or circled when the story calls for it (38 objects in `render/shots/things.tsx`);
   - side by side: table, two to six companies with up to three figures each, or a ranking then and now with a line from each old place to the new one. A claim that names another row's company is refused in that row;

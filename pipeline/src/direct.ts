@@ -106,7 +106,7 @@ export function planCues(d: ShotData, words: SpokenWord[], duration: number): nu
       at = d.bars.map((b) => first(() => numberAt(b.display, words, used), () => labelAt(b.label, words, used)));
       break;
     case "scene":
-      at = [...d.items, ...(d.rest ? [d.rest] : [])].map((x) => first(() => numberAt(x.display, words, used), () => labelAt(x.label, words, used)));
+      at = [...d.items, ...(d.rest ? [d.rest] : [])].map((x) => first(() => (x.display ? numberAt(x.display, words, used) : -1), () => labelAt(x.label, words, used)));
       if (!at.length) return [8];
       break;
     case "number":
@@ -189,7 +189,7 @@ export function planCues(d: ShotData, words: SpokenWord[], duration: number): nu
     return [...out.slice(0, -1).map((x) => clamp(x, 4, Math.max(4, answer - 30))), answer];
   }
   // Coins need time to travel before the next pile moves.
-  if (d.type === "scene" && ["split", "subtract"].includes(d.kind)) {
+  if (d.type === "scene" && ["split", "subtract", "model"].includes(d.kind)) {
     const gap = Math.min(d.kind === "split" ? 24 : 34, Math.floor((latest - 6) / n));
     for (let i = 0; i < n; i++) out[i] = clamp(Math.max(out[i]!, i ? out[i - 1]! + gap : 6), 4, latest - (n - 1 - i) * gap);
     return out;

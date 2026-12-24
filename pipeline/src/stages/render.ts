@@ -219,6 +219,11 @@ export function shotData(ctx: Pick<StageContext, "store">, shot: Shot, d: Dossie
       if (!sc) throw new Error(`${shot.id}: no scene to draw`);
       const cs = sc.parts.map((p) => claim(p.claim));
       const item = (label: string, value: number, display: string, highlight: boolean) => ({ label, value, display, highlight });
+      if (sc.kind === "model") {
+        // A piece may be named by a claim without a figure ("McDonald's owns the land"): then its label stands alone.
+        const items = sc.parts.map((p, i) => ({ ...item(p.label, cs[i]!.value ?? 0, cs[i]!.kind === "number" && cs[i]!.value !== null ? formatValue(cs[i]!.value!, cs[i]!.unit) : "", false), piece: p.piece! }));
+        return { type: "scene", kind: "model", items, rest: null, subject: sc.subject! };
+      }
       const rest = sc.rest?.trim() ?? "";
       if (sc.kind === "split") {
         const s = splitParts(sc.parts.map((p, i) => ({ reads: p.reads ?? "takes", share: cs[i]!.value })));

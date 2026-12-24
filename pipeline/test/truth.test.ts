@@ -10,7 +10,7 @@ import { timelineX } from "../render/shots/TimelineShot";
 import { alignSeries, chartProblem, labelledClaims } from "../src/checks/chart-data";
 import { formatInsight, formatValue } from "../src/checks/format";
 import { computeInsight, insightClaims } from "../src/checks/insight";
-import { asFraction, findNumbers, signed, untracedNumbers } from "../src/checks/numbers";
+import { asFraction, findNumbers, namePercentage, signed, untracedNumbers, valueAppearsIn } from "../src/checks/numbers";
 import { comparable, parseUnit, toBase } from "../src/checks/units";
 import { alignWords } from "../src/core/align";
 import { BudgetExceededError, ModelUnavailableError, stopsTheRun } from "../src/core/llm-call";
@@ -54,6 +54,28 @@ describe("units", () => {
     expect(asFraction(38, "percent", "fell 38% in the year")).toBe(0.38);
     expect(asFraction(0.38, "percent", "fell 38% in the year")).toBe(0.38);
     expect(asFraction(0.5, "percent", "rose 0.5% in the year")).toBeCloseTo(0.005);
+  });
+});
+
+describe("percentages named only by what they measure", () => {
+  const named = (v: number, unit: string | null, quote: string) => {
+    const u = namePercentage(v, unit, quote);
+    return { ok: valueAppearsIn(v, quote, u), shown: formatValue(asFraction(v, u, quote), u) };
+  };
+  it("keeps them and shows them as percentages", () => {
+    expect(named(0.07, "year-over-year change", "sales for the full year increased 7% (5% in constant currencies)")).toEqual({ ok: true, shown: "7%" });
+    expect(named(0.404, "operating margin", "Operating margin 40.4 % 44.6 %")).toEqual({ ok: true, shown: "40.4%" });
+    expect(named(-0.15, "change year over year", "restaurants U.S. $ 226 $ 266 (15) %")).toEqual({ ok: true, shown: "−15%" });
+    expect(named(0.03, "growth per year", "grew 3% a year")).toEqual({ ok: true, shown: "3%" });
+    expect(named(0.2, null, "a return of 20%")).toEqual({ ok: true, shown: "20%" });
+  });
+  it("still turns away a figure the quote doesn't give, and leaves other units alone", () => {
+    expect(named(0.08, "year-over-year change", "sales increased 7%").ok).toBe(false);
+    expect(named(0.7, "year-over-year change", "sales increased 7%").ok).toBe(false);
+    expect(namePercentage(0.07, "USD", "a 7% fee")).toBe("USD");
+    expect(namePercentage(7, "restaurants", "7 restaurants, up 700%")).toBe("restaurants");
+    expect(namePercentage(0.5, "miles", "0.5 miles, or 50% of the way")).toBe("miles");
+    expect(namePercentage(0.07, "percent", "up 7%")).toBe("percent");
   });
 });
 

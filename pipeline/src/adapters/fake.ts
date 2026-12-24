@@ -511,7 +511,7 @@ function shot(paragraph: string, anchor: string, type: string, o: { scene?: { ki
     nodes: (o.nodes ?? []).map(([label, claim]) => ({ label, claim })),
     links: (o.links ?? []).map(([from, to, label]) => ({ from, to, label })),
     change: o.change ?? null,
-    scene: o.scene ? { of: null, ...o.scene } : null,
+    scene: o.scene ? { of: null, subject: null, ...o.scene, parts: o.scene.parts.map((p) => ({ piece: null, ...p })) } : null,
     things: (o.things ?? []).map(([thing, label, claim, mark, many]) => ({ thing, label, claim: claim ?? null, mark: mark ?? "none", many: many ?? false })),
   };
 }

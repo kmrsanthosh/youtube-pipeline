@@ -7,7 +7,7 @@ import type { Stage, StageContext } from "../core/runner";
 import { sha256 } from "../core/store";
 import { cached, extractUrls, mapLimit, normalizeUrl } from "../core/util";
 import { checkQuote, normalizeForMatch } from "../checks/quotes";
-import { asFraction, untracedNumbers, valueAppearsIn } from "../checks/numbers";
+import { asFraction, namePercentage, untracedNumbers, valueAppearsIn } from "../checks/numbers";
 import {
   ClaimsLlm,
   DossierLlm,
@@ -177,7 +177,8 @@ export function makeResearchStage(opts: ResearchOptions): Stage {
     const rejected: RejectedClaim[] = [];
     for (const { src, text, claims: raw } of perSource) {
       const norm = normalizeForMatch(text);
-      for (const c of raw) {
+      for (const found of raw) {
+        const c = found.kind === "number" && found.value !== null ? { ...found, unit: namePercentage(found.value, found.unit, found.quote) } : found;
         const base = { text: c.text, kind: c.kind, value: c.value, unit: c.unit, source: src.id, quote: c.quote, ...(c.speaker ? { speaker: c.speaker } : {}), url: src.url, retrieved: src.retrieved };
         const q = checkQuote(c.quote, text, norm);
         let reason = q.ok ? null : `quote check: ${q.reason}`;

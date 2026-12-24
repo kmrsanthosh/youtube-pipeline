@@ -2,7 +2,7 @@
 // schema validation with one repair attempt.
 import type { z } from "zod";
 import type { LlmClient, LlmRequest, LlmResult, LlmUsage } from "../ports/llm";
-import { priceFor, routeFor, type Config } from "./config";
+import { priceFor, routeFor, type Config, type Effort } from "./config";
 import { log } from "./log";
 
 export interface CostRow {
@@ -10,6 +10,8 @@ export interface CostRow {
   label: string;
   role: string;
   model: string;
+  /** Missing in rows written before December 23, 2026. */
+  effort?: Effort;
   usage: LlmUsage;
   usd: number;
   servedByFallback: boolean;
@@ -115,6 +117,7 @@ export class Llm {
       label: req.label,
       role: req.role,
       model: result.model,
+      effort,
       usage: result.usage,
       usd,
       servedByFallback: result.servedByFallback,

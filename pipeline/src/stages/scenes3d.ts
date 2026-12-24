@@ -8,6 +8,7 @@ import { findBlender, runBlender, TEMPLATE_SCRIPT, type BlenderSettings } from "
 import { log } from "../core/log";
 import { ffmpeg } from "../core/media";
 import type { Stage } from "../core/runner";
+import { parseUnit } from "../checks/units";
 import { sha256 } from "../core/store";
 import type { LedgerEntry } from "../schemas";
 import { cuesOf, lead } from "../../render/timing";
@@ -51,7 +52,8 @@ export const scenes3dStage: Stage = {
       if (data.type !== "scene3d") continue;
       const pre = lead(shot.enter);
       const frames = pre + shot.durationInFrames + (next ? next.frames - lead(next) : 0) + 6;
-      const money = /usd|\$|dollar|revenue|income|fee/i.test(data.unit);
+      // "growth in revenue" is a percentage, not a pile of money.
+      const money = !["percent", "points"].includes(parseUnit(data.unit).kind) && /usd|\$|dollar|revenue|income|fee/i.test(data.unit);
       const base: Omit<BlenderSettings, "out_dir"> = {
         template: money ? "paper_stacks" : "desk_bars",
         bars: data.bars.map((b) => ({ label: b.label, value: b.value, highlight: b.highlight })),

@@ -5,7 +5,11 @@
 // Differences from the API adapter:
 // - Web search goes through Claude Code's WebSearch tool, which returns no hit list, so stages
 //   take source URLs from the model's answer.
-// - No PDFs or images yet (documents are passed as text in the prompt).
+// - No PDFs yet (documents are passed as text in the prompt). Pictures go inside the message, at full
+//   size, so the model sees them all at once and spends no turns on opening files.
+// - Prompt caching is off for calls that take one turn. Claude Code would store each prompt for an hour
+//   at twice the input price, and these prompts are almost never sent twice. Calls that search the web
+//   take several turns and keep a five-minute cache. Neither changes what the model is sent or answers.
 // - Calls are slower to start, so run fewer at once.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -16,6 +20,8 @@ import type { Effort } from "../core/config";
 import type { ContentPart, LlmCapabilities, LlmClient, LlmRequest, LlmResult } from "../ports/llm";
 
 const TIMEOUT_MS = 30 * 60 * 1000;
+/** Well under the API's request limit (128 MB). Beyond this many characters of pictures, the model opens them as files instead. */
+const MAX_INLINE_CHARS = 24_000_000;
 
 const ResultSchema = z.object({
   type: z.literal("result"),
@@ -52,7 +58,7 @@ export class ClaudeCodeLlm implements LlmClient {
     serverWebFetch: true,
     citations: false,
     structuredOutput: true,
-    vision: true, // images go through Claude Code's Read tool
+    vision: true,
     pdfInput: false,
     batch: false,
     promptCaching: true,
@@ -72,10 +78,12 @@ export class ClaudeCodeLlm implements LlmClient {
     for (const p of req.input) {
       if (p.type === "pdf") throw new Error(`The claude-code adapter can't send PDF input yet ("${req.label}")`);
     }
-    // Images: saved beside the session; the model opens them with Claude Code's Read tool.
+    const pictures = req.input.reduce((n, p) => n + (p.type === "image" ? p.base64.length : 0), 0);
+    const inline = pictures > 0 && pictures <= MAX_INLINE_CHARS;
+    // Too many to send in one message: saved beside the session and opened with Claude Code's Read tool.
     const imageFiles: string[] = [];
     const input = req.input.map((p) => {
-      if (p.type !== "image") return p;
+      if (p.type !== "image" || inline) return p;
       const ext = p.mediaType.split("/")[1] ?? "png";
       const f = path.join(this.cwd, `image-${process.pid}-${Date.now()}-${imageFiles.length}.${ext}`);
       fs.writeFileSync(f, Buffer.from(p.base64, "base64"));
@@ -90,7 +98,8 @@ export class ClaudeCodeLlm implements LlmClient {
     if (imageFiles.length) tools.push("Read");
     const args = [
       "-p",
-      "--output-format", "json",
+      // Pictures can only be sent inside a message in the streaming format, which needs --verbose.
+      ...(inline ? ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"] : ["--output-format", "json"]),
       "--model", route.model,
       "--effort", route.effort,
       "--no-session-persistence",
@@ -104,11 +113,15 @@ export class ClaudeCodeLlm implements LlmClient {
       args.push("--json-schema", JSON.stringify(schema));
     }
     const searchBudget = req.tools?.find((t) => t.kind === "web_search")?.maxUses;
-    const prompt = renderInput(input) + (searchBudget ? `\n\n(Use at most ${searchBudget} web searches.)` : "");
+    const budgetNote = searchBudget ? `\n\n(Use at most ${searchBudget} web searches.)` : "";
+    const prompt = inline ? messageLine(input, budgetNote) : renderInput(input) + budgetNote;
+    const env = { ...process.env };
+    if (tools.length) env.CLAUDE_CODE_PROMPT_CACHE_TTL = "5m";
+    else env.DISABLE_PROMPT_CACHING = "1";
 
     try {
-      const stdout = await this.exec(args, prompt, req.label);
-      const parsed = ResultSchema.safeParse(JSON.parse(lastJsonLine(stdout)));
+      const stdout = await this.exec(args, prompt, req.label, env);
+      const parsed = ResultSchema.safeParse(JSON.parse(resultLine(stdout)));
       if (!parsed.success) throw new Error(`Unexpected output from claude -p for "${req.label}": ${stdout.slice(0, 400)}`);
       const r = parsed.data;
       if (r.is_error || r.subtype !== "success") {
@@ -136,17 +149,18 @@ export class ClaudeCodeLlm implements LlmClient {
     }
   }
 
-  private exec(args: string[], stdin: string, label: string): Promise<string> {
+  private exec(args: string[], stdin: string, label: string, env: NodeJS.ProcessEnv): Promise<string> {
     return new Promise((resolve, reject) => {
-      const child = spawn(this.command, args, { cwd: this.cwd, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+      const child = spawn(this.command, args, { cwd: this.cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
       let out = "";
       let err = "";
       const timer = setTimeout(() => {
         child.kill();
         reject(new Error(`claude -p timed out after ${TIMEOUT_MS / 60000} minutes ("${label}")`));
       }, TIMEOUT_MS);
-      child.stdout.on("data", (d: Buffer) => (out += d.toString("utf8")));
-      child.stderr.on("data", (d: Buffer) => (err += d.toString("utf8")));
+      // Decoded as a stream, so a "£" or "é" that falls across two chunks stays whole.
+      child.stdout.setEncoding("utf8").on("data", (d: string) => (out += d));
+      child.stderr.setEncoding("utf8").on("data", (d: string) => (err += d));
       child.on("error", (e) => {
         clearTimeout(timer);
         reject(new Error(`Couldn't start Claude Code (${this.command}): ${e.message}. Is it installed and signed in?`));
@@ -172,9 +186,24 @@ function renderInput(parts: ContentPart[]): string {
     .join("\n\n");
 }
 
-function lastJsonLine(stdout: string): string {
-  const t = stdout.trim();
-  if (t.startsWith("{")) return t;
-  const lines = t.split("\n").filter((l) => l.trim().startsWith("{"));
-  return lines.at(-1) ?? t;
+/** One user message for the streaming input format, with the pictures where the stage put them. */
+function messageLine(parts: ContentPart[], note: string): string {
+  const content = parts.map((p) =>
+    p.type === "image" ? { type: "image", source: { type: "base64", media_type: p.mediaType, data: p.base64 } } : { type: "text", text: renderInput([p]) },
+  );
+  if (note) content.push({ type: "text", text: note.trim() });
+  return JSON.stringify({ type: "user", message: { role: "user", content } }) + "\n";
+}
+
+/** The final result: the whole output in the json format, the last "result" line in the streaming one. */
+export function resultLine(stdout: string): string {
+  const lines = stdout.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("{"));
+  for (const l of lines.toReversed()) {
+    try {
+      if ((JSON.parse(l) as { type?: string }).type === "result") return l;
+    } catch {
+      // not a whole JSON line
+    }
+  }
+  return lines.at(-1) ?? stdout.trim();
 }

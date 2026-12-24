@@ -31,12 +31,17 @@ export interface Backdrop {
   focus: { x: number; y: number };
 }
 
-export type SceneKind = "split" | "stacks" | "subtract" | "crowd" | "gate" | "aisle";
+export type SceneKind = "split" | "stacks" | "subtract" | "crowd" | "gate" | "aisle" | "model";
+/** What a model can be of, and the pieces it comes apart into (render/shots/ModelScene.tsx). */
+export type ModelSubject = "restaurant" | "store" | "warehouse" | "factory";
+export type ModelPiece = "land" | "building" | "equipment" | "stock" | "sign" | "people";
 export interface SceneItem {
   label: string;
   display: string;
   value: number;
   highlight: boolean;
+  /** model only: the piece it names. */
+  piece?: ModelPiece;
 }
 
 export type Pose = "stand" | "shrug" | "point" | "cheer" | "slump" | "run";
@@ -57,8 +62,8 @@ export type ShotData =
   | { type: "map"; us: boolean; places: Place[]; route: boolean }
   /** `track`: where each bar's foot is on screen (0..1) at each frame of the Blender clip. */
   | { type: "scene3d"; unit: string; bars: Bar[]; clip: string | null; track?: [number, number][][] | null }
-  /** An animated 3D scene. `value` is a percentage for split, 0..1 for crowd, the amount itself for stacks and subtract. `whole` says what a split takes apart. */
-  | { type: "scene"; kind: SceneKind; items: SceneItem[]; rest: SceneItem | null; whole?: string | null }
+  /** An animated 3D scene. `value` is a percentage for split, 0..1 for crowd, the amount itself for stacks and subtract. `whole` says what a split takes apart; `subject` is what a model is of, and its items may carry no figure. */
+  | { type: "scene"; kind: SceneKind; items: SceneItem[]; rest: SceneItem | null; whole?: string | null; subject?: ModelSubject }
   /** Companies side by side, or the same ones in order then and now (cells hold the value, for the order). */
   | { type: "table"; kind: "compare" | "ranking"; columns: string[]; rows: { name: string; cells: { display: string; value: number }[]; highlight: boolean }[] }
   /** Figures hung on a photograph of the product; without a photograph the tags lie on the desk. */

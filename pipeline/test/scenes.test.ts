@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { describe, expect, it } from "vitest";
+import { labelSlots } from "../render/shots/ModelScene";
 import { pennies } from "../render/shots/SceneShots";
 import { OwnFootage, bestFile } from "../src/adapters/stock-video";
 import { presence } from "../src/audio/mix";
@@ -57,6 +58,38 @@ describe("animated scenes", () => {
     expect(p("crowd", [part("income")])).toMatch(/percentage/);
     expect(p("gate", [part("none")])).toMatch(/number claim/);
     expect(p("aisle", [])).toBeNull();
+  });
+  it("lights only pieces the model has, each stated by a claim, in one currency", () => {
+    const d = { claims: [claim("land", 8169, "USD millions"), claim("walls", 22202, "USD millions"), claim("kit", 1500000, "GBP"), { ...claim("own", null, null), kind: "fact" }] } as never;
+    const p = (parts: [string, string | null, string?][], subject: string | null = "restaurant") =>
+      sceneProblem({ kind: "model", subject, rest: null, of: null, parts: parts.map(([c, piece, label = "A label"]) => ({ claim: c, piece, label, reads: null })) } as never, d);
+    expect(p([["land", "land"], ["walls", "building"], ["own", "equipment"]])).toBeNull(); // a fact needs no figure
+    expect(p([["land", "land"]], null)).toMatch(/subject/);
+    expect(p([])).toMatch(/1 to 4/);
+    expect(p([["nowhere", "land"]])).toMatch(/claim/);
+    expect(p([["land", null]])).toMatch(/piece/);
+    expect(p([["land", "stock"]])).toMatch(/piece/); // a restaurant has no shelves
+    expect(p([["land", "land"], ["walls", "land"]])).toMatch(/once/);
+    expect(p([["land", "land"], ["kit", "equipment"]])).toMatch(/currency/);
+  });
+  it("keeps a model's labels apart and on the screen", () => {
+    const h = [120, 160, 90, 120];
+    for (const want of [[300, 310, 320, 330], [900, 905, 910, 1000], [0, 10, 500, 505]]) {
+      const y = labelSlots(want, h, 215, 915);
+      const order = [0, 1, 2, 3].sort((a, b) => y[a]! - y[b]!);
+      expect(order).toEqual([0, 1, 2, 3]);
+      expect(y[order[0]!]!).toBeGreaterThanOrEqual(215);
+      expect(y[3]! + h[3]!).toBeLessThanOrEqual(915);
+      for (let i = 1; i < 4; i++) expect(y[i]! - (y[i - 1]! + h[i - 1]!)).toBeGreaterThanOrEqual(33.9);
+    }
+  });
+  it("lights a model's pieces in the order they are named", () => {
+    const x = (label: string, display: string, piece: string) => ({ label, display, value: 1, highlight: false, piece });
+    const words = "The franchisee buys the kitchen and the company keeps the land underneath it all".split(" ").map((text, i) => ({ text, frame: i * 10 }));
+    const c = planCues({ type: "scene", kind: "model", subject: "restaurant", rest: null, items: [x("The kitchen", "", "equipment"), x("The land", "", "land")] } as never, words, 210);
+    expect(c[0]).toBeGreaterThanOrEqual(30); // a breath before "kitchen", at 40
+    expect(c[0]).toBeLessThanOrEqual(40);
+    expect(c[1]).toBeGreaterThanOrEqual(90);
   });
   it("moves each pile as it is named, with time to travel", () => {
     const x = (label: string, display: string, value: number) => ({ label, display, value, highlight: false });

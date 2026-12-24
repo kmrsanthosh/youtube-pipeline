@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 ---
 Plan the documentary from the dossier provided.
 
@@ -14,6 +14,7 @@ Plan the documentary from the dossier provided.
    - each section has a question, a discovery and a consequence. Let some questions close completely, and open the next when the consequence gives a real reason to ask it;
    - put the discovery that most changes the viewer's understanding at the turn, where the evidence before it makes its importance clear. The opening shows the puzzle; don't withhold context just to create suspense;
    - three to five beats carried by a documented scene or a concrete process: who acted, where, when, and what changed, all supported by claims. Return to an earlier scene when later evidence changes its meaning;
+   - when the business has premises (a restaurant, store, warehouse or factory) and the claims support it, give one beat to that one place taken apart piece by piece: the land, the building, what is inside, the people, and who owns, pays for or earns from each. The film shows it as a model that opens up, and can return to it when a later fact changes what a piece means;
    - leave out good facts that don't serve the thesis;
    - end on the answer to the thesis, with no "like and subscribe" padding.
    Target {{minMinutes}}–{{maxMinutes}} minutes; the story sets the length. Each beat lists the claim ids it uses.

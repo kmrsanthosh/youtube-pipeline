@@ -115,7 +115,7 @@ describe("amounts that mean what they show", () => {
     expect(coinOf("a slice goes on rent", "In Britain a slice goes on rent").unit).toBe("%");
   });
   it("makes a split say what it is a share of", () => {
-    const split = (of: string | null) => sceneProblem({ kind: "split", parts: [{ claim: "five", label: "Royalty", reads: "takes" }], rest: "Everything else", of }, dossier);
+    const split = (of: string | null) => sceneProblem({ kind: "split", parts: [{ claim: "five", label: "Royalty", reads: "takes", piece: null }], rest: "Everything else", of, subject: null }, dossier);
     expect(split("net sales")).toBeNull();
     expect(split(null)).toMatch(/share of/);
   });

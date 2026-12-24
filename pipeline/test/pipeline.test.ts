@@ -50,6 +50,7 @@ describe("documentary pipeline (demo fixtures)", () => {
     const script = store.read("script.json", ScriptSchema);
     expect(script.paragraphs[2]!.text).not.toMatch(/80%/);
     expect(store.has("review.html")).toBe(true);
+    expect(store.readJsonl<{ effort?: string }>("costs.jsonl").every((r) => r.effort)).toBe(true);
   });
 
   it("makes no model calls when nothing changed", async () => {

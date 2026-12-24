@@ -399,7 +399,7 @@ async function main() {
         const usd = rows.reduce((n, r) => n + r.usd, 0);
         total += usd;
         console.log(`${id}  $${usd.toFixed(2)}  (${rows.length} calls)`);
-        if (arg) for (const r of rows) console.log(`  ${r.label.padEnd(28)} $${r.usd.toFixed(3)}  in ${r.usage.inputTokens} out ${r.usage.outputTokens} cached ${r.usage.cacheReadTokens} searches ${r.usage.webSearches}`);
+        if (arg) for (const r of rows) console.log(`  ${r.label.padEnd(28)} $${r.usd.toFixed(3)}  in ${r.usage.inputTokens} out ${r.usage.outputTokens} cached ${r.usage.cacheReadTokens} searches ${r.usage.webSearches}${r.effort ? ` effort ${r.effort}` : ""}`);
       }
       if (!arg) console.log(`Total $${total.toFixed(2)}`);
       break;

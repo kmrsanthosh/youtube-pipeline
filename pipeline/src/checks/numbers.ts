@@ -49,13 +49,15 @@ export function findNumbers(text: string): FoundNumber[] {
     const suffix = (m[4] ?? "").toLowerCase().trim();
     const isYear = !m[3] && !suffix && /^(1[6-9]|20)\d{2}$/.test(m[2] ?? "") && !/\$/.test(m[0]);
     const candidates = new Set<number>([n]);
-    const percent = suffix === "%" || suffix.startsWith("percent") || suffix.startsWith("per cent");
+    // Accounts write a fall in brackets: "(15) %".
+    const bracketed = !suffix && /\($/.test(text.slice(0, m.index)) && /^\s*\)\s*%/.test(text.slice((m.index ?? 0) + m[0].length));
+    const percent = bracketed || suffix === "%" || suffix.startsWith("percent") || suffix.startsWith("per cent");
     if (percent) {
       candidates.add(n / 100);
     } else if (suffix && SCALE[suffix]) {
       candidates.add(n * SCALE[suffix]);
     }
-    out.push({ raw: m[0].trim(), at: m.index ?? 0, candidates: [...candidates], isYear, value: n, scaled: SCALE[suffix] ? n * SCALE[suffix] : null, percent, negative: Boolean(m[1]) });
+    out.push({ raw: m[0].trim(), at: m.index ?? 0, candidates: [...candidates], isYear, value: n, scaled: SCALE[suffix] ? n * SCALE[suffix] : null, percent, negative: bracketed || Boolean(m[1]) });
   }
   return out;
 }
@@ -108,6 +110,23 @@ export function asFraction(value: number, unit: string | null, quote: string): n
   if (said.some((f) => close(f.value / 100, v))) return value;
   if (said.some((f) => close(f.value, v))) return value / 100;
   return v > 1.5 ? value / 100 : value;
+}
+
+/**
+ * The researcher sometimes names a percentage only by what it measures: 0.07, "year-over-year change",
+ * where the source says "7%". Without the word, the claim fails its own number check, or reaches the
+ * screen as "0.07". The unit is put right only when the quote writes that very percentage and the
+ * value isn't also there as a plain number.
+ */
+export function namePercentage(value: number, unit: string | null, quote: string): string | null {
+  const u = parseUnit(unit);
+  if ((u.kind !== "count" && u.kind !== "multiple") || u.scale !== 1) return unit;
+  const v = Math.abs(value);
+  const said = findNumbers(quote);
+  if (said.some((f) => !f.percent && (close(f.value, v) || (f.scaled !== null && close(f.scaled, v))))) return unit;
+  if (!said.some((f) => f.percent && close(f.value / 100, v))) return unit;
+  // "per" would read as a rate of its own ("growth per year"), not a percentage.
+  return unit?.trim() ? `fraction, ${unit.trim().replace(/\bper\b/gi, "a")}` : "fraction";
 }
 
 /** A signed amount with its scale applied, for telling a rise from a fall. */

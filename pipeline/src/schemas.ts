@@ -258,13 +258,29 @@ export type ShotType = z.infer<typeof ShotType>;
 export const EVIDENCE_TYPES: ShotType[] = ["chart", "document", "timeline", "scene3d", "insight", "share", "change", "scene", "table"];
 /** Shots that move and explain, drawn by the pipeline. */
 export const ANIMATED_TYPES: ShotType[] = ["scene", "scene3d", "chart", "map", "flow", "timeline", "insight", "share", "change", "zoom"];
-export const SCENE_KINDS = ["split", "stacks", "subtract", "crowd", "gate", "aisle"] as const;
+export const SCENE_KINDS = ["split", "stacks", "subtract", "crowd", "gate", "aisle", "model"] as const;
+/** What a model can be of, and the pieces each one has to name. */
+export const MODEL_PIECES = ["land", "building", "equipment", "stock", "sign", "people"] as const;
+export const MODELS = {
+  restaurant: ["land", "building", "equipment", "sign", "people"],
+  store: ["land", "building", "stock", "sign", "people"],
+  warehouse: ["land", "building", "stock", "people"],
+  factory: ["land", "building", "equipment", "stock", "people"],
+} as const satisfies Record<string, readonly (typeof MODEL_PIECES)[number][]>;
+export const MODEL_SUBJECTS = ["restaurant", "store", "warehouse", "factory"] as const satisfies readonly (keyof typeof MODELS)[];
 export const AI_TYPES: ShotType[] = [];
 
 /** What the cut-out shot can put on the desk (drawn in render/shots/things.tsx). */
 export const THINGS = ["card", "member_card", "cart", "receipt", "price_tag", "store", "warehouse", "box", "truck", "ship", "plane", "car", "factory", "office", "bank", "house", "coins", "banknote", "phone", "laptop", "server", "calendar", "clock", "door", "key", "padlock", "document", "gavel", "person", "chair", "barrel", "pill", "burger", "shirt", "film", "disc", "lightbulb", "scales", "bag"] as const;
 
 export const POSES = ["stand", "shrug", "point", "cheer", "slump", "run"] as const;
+
+const SCENE_PART = z.object({
+  claim: z.string().describe("Number claim id; for a model, any claim that states the label"),
+  label: z.string().describe("At most 6 words, in the narration's own words"),
+  reads: z.enum(["takes", "leaves"]).nullable().describe("split only: takes = this percentage is a cost taken out; leaves = this percentage is what remains after it. Otherwise null"),
+  piece: z.enum(MODEL_PIECES).nullable().describe("model only: the piece that lights up as this is spoken; otherwise null"),
+});
 
 export const VisualPlanLlm = z.object({
   shots: z.array(
@@ -313,13 +329,10 @@ export const VisualPlanLlm = z.object({
       })).describe("Cutout shots: 1-3 objects in the order they are spoken; otherwise empty"),
       scene: z.object({
         kind: z.enum(SCENE_KINDS),
-        parts: z.array(z.object({
-          claim: z.string().describe("Number claim id"),
-          label: z.string().describe("At most 6 words, in the narration's own words"),
-          reads: z.enum(["takes", "leaves"]).nullable().describe("split only: takes = this percentage is a cost taken out; leaves = this percentage is what remains after it. Otherwise null"),
-        })).describe("The amounts, in the order they are spoken"),
+        parts: z.array(SCENE_PART).describe("The amounts, in the order they are spoken"),
         rest: z.string().nullable().describe("split and subtract: at most 6 words for what is left over; otherwise null"),
         of: z.string().nullable().describe("split only: what the percentages are a share of, 1 to 5 words, as the claims put it (net sales); otherwise null"),
+        subject: z.enum(MODEL_SUBJECTS).nullable().describe("model only: what the model is of; otherwise null"),
       }).nullable().describe("Scene shots: the animated 3D scene; otherwise null"),
       table: z.object({
         kind: z.enum(["compare", "ranking"]).describe("compare: a few companies or products side by side. ranking: the same things in order then and now, with a line from each old place to its new one"),
@@ -394,7 +407,7 @@ export const ShotSchema = VisualPlanLlm.shape.shots.element.extend({
   links: VisualPlanLlm.shape.shots.element.shape.links.default([]),
   change: VisualPlanLlm.shape.shots.element.shape.change.default(null),
   things: VisualPlanLlm.shape.shots.element.shape.things.default([]),
-  scene: VisualPlanLlm.shape.shots.element.shape.scene.unwrap().extend({ of: z.string().nullable().default(null) }).nullable().default(null),
+  scene: VisualPlanLlm.shape.shots.element.shape.scene.unwrap().extend({ of: z.string().nullable().default(null), subject: z.enum(MODEL_SUBJECTS).nullable().default(null), parts: z.array(SCENE_PART.extend({ piece: SCENE_PART.shape.piece.default(null) })) }).nullable().default(null),
   table: VisualPlanLlm.shape.shots.element.shape.table.default(null),
   tags: VisualPlanLlm.shape.shots.element.shape.tags.default([]),
   site: VisualPlanLlm.shape.shots.element.shape.site.default(null),
