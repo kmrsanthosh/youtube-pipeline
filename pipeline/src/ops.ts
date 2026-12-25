@@ -323,6 +323,7 @@ const KIT = [
   ["dossier.json", "The research: claims with word-for-word quotes and sources"],
   ["sources", "Saved copies of every source"],
   ["assets/ledger.json", "License record of every visual"],
+  ["storyboard/ledger.json", "License record of the pictures put in by repairs"],
   ["voice/ledger.json", "Narration record"],
   ["scenes3d/ledger.json", "Blender scenes (own work)"],
   ["earth/ledger.json", "Google Earth Studio shots"],

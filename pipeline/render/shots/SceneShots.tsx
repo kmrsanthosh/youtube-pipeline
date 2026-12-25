@@ -27,6 +27,10 @@ const Split: React.FC<{ d: S }> = ({ d }) => {
   const parts: SceneItem[] = [...d.items, d.rest!];
   const counts = pennies(parts.map((p) => p.value));
   const n = d.items.length;
+  const high = counts[n]! > 10; // what is left stands in stacks: the costs move back so their labels stay clear
+  const back = high ? BACK - 1.15 : BACK;
+  // They are nearer to the camera too. Drawn smaller by as much, so that a pile looks as big as its share.
+  const near = high ? Math.hypot(7.2, 12.4 - FRONT) / Math.hypot(7.2, 12.4 - back) : 1;
   const last = ease(f, cue(n) - 4, cue(n) + 26);
   const drift = easeInOut(f, 0, dur) * 0.4;
   const settle = easeInOut(f, cue(0) - 6, cue(0) + 30);
@@ -39,7 +43,7 @@ const Split: React.FC<{ d: S }> = ({ d }) => {
   });
   const gap = n > 2 ? 0.3 : Math.max(0.6, 1.8 - Math.max(...piles.map((p) => p.w - 3.5)) * 0.3);
   const across = piles.reduce((x, p) => x + p.w, 0) + gap * (n - 1);
-  const homes: V3[] = piles.map((p, g) => [piles.slice(0, g).reduce((x, q) => x + q.w + gap, 0) + p.w / 2 - across / 2, 0, BACK]);
+  const homes: V3[] = piles.map((p, g) => [piles.slice(0, g).reduce((x, q) => x + q.w + gap, 0) + p.w / 2 - across / 2, 0, back]);
   // Once the first cost has gone, the coins still there gather in front, clear of its label. The later
   // costs lift off the top of them; the ones that stay were underneath all along.
   const stay = counts[n]!;
@@ -63,7 +67,10 @@ const Split: React.FC<{ d: S }> = ({ d }) => {
       if (g === n) {
         // A handful spreads out along the row; more than that stays stacked.
         if (stay <= 10) p = mix3(p, [(j - (stay - 1) / 2) * 1.2, 0, FRONT], last);
-        items.push({ p, r: spin, c: COPPER });
+        // More than that is stacked by tens, like the costs behind: ten low piles look like more money than six tall ones.
+        else p = mix3(p, [((Math.floor(j / 10) - (Math.ceil(stay / 10) - 1) / 2) * 1.12 + (rand(`${id}x${k}`) - 0.5) * 0.05) * near, (j % 10) * H * near, FRONT], last);
+        const s = lerp(1, near, last);
+        items.push({ p, r: spin, c: COPPER, s: [s, s, s] });
         continue;
       }
       const st = Math.floor(j / 10);
@@ -80,8 +87,8 @@ const Split: React.FC<{ d: S }> = ({ d }) => {
     <>
       <Set cam={cam} aim={aim} spot={[lerp(-2, 0, last), 10, lerp(5, 6.4, last)]} spotPower={620} fog={[17, 30]}><Coins items={items} max={100} /></Set>
       {d.items.map((x, i) => {
-        const [px, py] = project(cam, aim, [homes[i]![0], 0, BACK + R]);
-        const room = project(cam, aim, [homes[i]![0] + piles[i]!.w / 2, 0, BACK + R])[0] - project(cam, aim, [homes[i]![0] - piles[i]!.w / 2, 0, BACK + R])[0];
+        const [px, py] = project(cam, aim, [homes[i]![0], 0, back + R]);
+        const room = project(cam, aim, [homes[i]![0] + piles[i]!.w / 2, 0, back + R])[0] - project(cam, aim, [homes[i]![0] - piles[i]!.w / 2, 0, back + R])[0];
         return <Tag key={i} at={[px, py + 10]} big={x.display} small={x.label} on={ease(f, cue(i) + 14, cue(i) + 30)} size={70} w={Math.min(520, room)} />;
       })}
       <Tag at={[960, project(cam, aim, [0, 0, FRONT + R])[1] + 14]} big={d.rest!.display} small={d.rest!.label} on={ease(f, cue(n) + 8, cue(n) + 26)} hot size={112} w={820} />

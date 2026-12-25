@@ -294,7 +294,7 @@ function video() {
   $("dBody").setAttribute("aria-labelledby", `tab-${S.tab}`);
   put($("dLive"), S.tab === "now" && d.running ? nowCard(d, true) : "");
   $("dBody").hidden = S.tab === "log"; $("dLog").hidden = S.tab !== "log";
-  if (S.tab === "now") { put($("dBody"), d.running ? (player(d) ? `<div class="card"><h2 style="margin-bottom:12px">The version before this run</h2>${player(d)}</div>` : "") : refused(d) + nextCard(d)); newYorkNotes(); }
+  if (S.tab === "now") { put($("dBody"), d.running ? (player(d) ? `<div class="card"><h2 style="margin-bottom:12px">The version before this run</h2>${player(d)}</div>` : "") : refused(d) + nextCard(d) + wantedCard(d)); newYorkNotes(); }
   if (S.tab === "files") put($("dBody"), filesTab(d));
   if (S.tab === "redo") put($("dBody"), redoTab(d));
   if (S.tab === "log") {
@@ -325,13 +325,27 @@ const findings = (title, items, more = "") => {
   return `<div class="card"><div class="row between" style="margin-bottom:9px"><h2>${title}</h2><div class="row"><span class="pill ${block.length ? "bad" : "ok"}">${block.length} blocking</span><span class="pill ${warn.length ? "you" : "ok"}">${many(warn.length, "warning")}</span></div></div>
     <ul class="checks" data-scroll="checks">${[...block, ...warn].map((x) => `<li><span class="pill ${x.block ? "bad" : "you"}">${x.block ? "Blocks" : "Warning"}</span><div><b>${esc(x.name)}</b><div class="muted">${esc(x.detail)}</div></div></li>`).join("") || '<li class="muted">Every check passed.</li>'}</ul>${more ? `<p style="margin-top:12px">${more}</p>` : ""}</div>`;
 };
+/** What the pipeline found wrong with the pictures and put right by itself. */
+const putRight = (fixed) => (fixed.length ? `<div class="card"><details data-k="fixed"><summary>${many(fixed.length, "picture problem")} put right for you</summary>
+    <ul class="checks" data-scroll="fixed">${fixed.map((x) => `<li><span class="pill ok">Fixed</span><div><b>${Math.floor(x.atMs / 60000)}:${String(Math.floor((x.atMs % 60000) / 1000)).padStart(2, "0")}: ${esc(x.fix)}</b><div class="muted">${esc(x.problem)}</div></div></li>`).join("")}</ul></details></div>` : "");
+/** Pictures no library had. Some free sites allow only people to search and download, so you do those two clicks. */
+function wantedCard(d) {
+  const w = d.wanted ?? [], got = w.filter((x) => x.found);
+  if (!w.length || d.running || ["package", "owned", "shorts", "upload"].includes(d.current?.stage) || !d.current) return "";
+  return `<div class="card"><details data-k="wanted"${got.length ? " open" : ""}><summary>${many(w.length, "picture")} you could find by hand (optional)</summary><div class="stack">
+    <p class="small muted">No library the pipeline may search had these, so the film shows a document or holds the shot before. Open a site, download one that fits, then add it here. On Mixkit, take only clips marked Free License.</p>
+    <ul class="checks" data-scroll="wanted">${w.map((x) => `<li><span class="pill ${x.found ? "ok" : "you"}">${x.found ? "Added" : "Missing"}</span><div class="grow stack"><div><b>${Math.floor(x.atMs / 60000)}:${String(Math.floor((x.atMs % 60000) / 1000)).padStart(2, "0")}: ${esc(x.query)}</b><div class="muted">${esc(x.narration)}</div></div>
+      <div class="row">${x.searches.map((s) => `<a class="btn small" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.name)}</a>`).join("")}</div>
+      <div class="row"><input type="file" id="pic-${esc(x.shot)}" aria-label="File for ${esc(x.query)}" accept=".jpg,.jpeg,.png${x.film ? ",.mp4,.mov,.webm" : ""}"><select id="from-${esc(x.shot)}" aria-label="Where it came from"><option value="">It came from…</option>${d.sites.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</select><button class="btn small" data-act="addPicture" data-v="${esc(x.shot)}">${x.found ? "Replace it" : "Add it"}</button></div></div></li>`).join("")}</ul>
+    ${got.length ? `<div class="row"><button class="btn primary" data-act="usePictures">Put ${got.length === 1 ? "it" : `these ${got.length}`} in the film</button><span class="small muted">Only the parts of the film that change are drawn again.</span></div>` : ""}</div></details></div>`;
+}
 /** The last thing you asked for didn't happen (an approval refused, an upload that failed), and the video itself doesn't say so. */
 function refused(d) {
   const j = S.o.jobs.find((x) => x.videoId === d.id && x.demo === S.demo && x.tutorial === (S.ch === "tut"));
   if (j?.status !== "failed" || d.current?.status === "failed") return "";
   return `<div class="card bad stack" role="alert"><h2>That didn't go through: ${esc(j.title.split(":")[0].toLowerCase())}</h2><p class="small soft" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(j.tail.join("\n"))}</p><div><button class="btn small" data-act="tab" data-v="log">See the log</button></div></div>`;
 }
-const override = `<details data-k="override"><summary class="small muted">Approve despite a blocking issue</summary>
+const override = `<details data-k="override"><summary class="small muted">Something couldn't be fixed automatically. Approve anyway</summary>
   <div class="row"><input type="text" id="overrideReason" class="grow" aria-label="Reason" placeholder="Why it's fine (kept in the record)"><button class="btn" data-act="override">Approve with this reason</button></div></details>`;
 const pages = (d, f, text) => (has(d, f) ? `<a class="btn" href="${fileUrl(has(d, f).path)}" target="_blank">${text}</a>` : "");
 
@@ -365,7 +379,7 @@ function nextCard(d) {
       <p class="small muted">Listen once at normal speed: the same voice throughout, numbers and names said right, dry lines that land. Then check that pictures match the words and numbers are readable.</p>
       ${goesOut(d)}
       <div class="row"><button class="btn primary" data-act="approve">Approve the video</button><button class="btn" data-act="tab" data-v="redo">Send it back with a note</button></div>${after}${block.length ? override : ""}</div>
-      ${qa.length ? findings("Quality check", qa.filter((x) => !x.ok).map((x) => ({ block: x.severity === "block", name: x.name, detail: x.detail })), has(d, "qa.md") ? `<button class="btn small" data-act="file" data-v="${esc(has(d, "qa.md").path)}" data-n="QA report">Full report</button>` : "") : ""}`;
+      ${qa.length ? findings("Quality check", qa.filter((x) => !x.ok).map((x) => ({ block: x.severity === "block", name: x.name, detail: x.detail })), has(d, "qa.md") ? `<button class="btn small" data-act="file" data-v="${esc(has(d, "qa.md").path)}" data-n="QA report">Full report</button>` : "") : ""}${putRight(d.repairs ?? [])}`;
   }
   if (c.status === "waiting" && c.stage === "specreview") return `<div class="card warn stack"><h2>Check the tutorial spec</h2><p>Read it before approving: the next step drives a browser in your account.</p>${msg}
       <div class="row">${has(d, "spec.md") ? `<button class="btn" data-act="file" data-v="${esc(has(d, "spec.md").path)}" data-n="Spec">Read the spec</button>` : ""}<button class="btn primary" data-act="approve">Approve the spec</button></div>${after}${override}</div>`;
@@ -520,6 +534,10 @@ const KEYS = [
   ["ELEVENLABS_API_KEY", "ElevenLabs", "The narrator's voice. Needs a paid plan.", "https://elevenlabs.io/app/developers/api-keys"],
   ["PIXABAY_API_KEY", "Pixabay", "Stock video. Free: log in, and the key is shown on this page.", "https://pixabay.com/api/docs/"],
   ["PEXELS_API_KEY", "Pexels (optional)", "More stock video. Free.", "https://www.pexels.com/api/"],
+  ["COVERR_API_KEY", "Coverr (optional)", "More stock video. Free: register, add an app, and the key is shown.", "https://coverr.co/developers"],
+  ["EUROPEANA_API_KEY", "Europeana (optional)", "Historical photographs from European museums. Free: log in, then Manage API keys.", "https://www.europeana.eu/how-to-register-for-and-manage-an-api-key"],
+  ["SMITHSONIAN_API_KEY", "Smithsonian (optional)", "American history: photographs and objects, all public domain. Free: a short form.", "https://api.data.gov/signup/"],
+  ["DVIDS_API_KEY", "DVIDS (optional)", "US government footage: ports, cargo, parcels. Free: sign up, add an app, and use the public key (key-…).", "https://api.dvidshub.net/docs"],
   ["YOUTUBE_API_KEY", "YouTube Data (optional)", "Shows who ranks for a search now. Free.", "https://console.cloud.google.com/apis/library/youtube.googleapis.com"],
 ];
 async function loadSetup() {
@@ -530,7 +548,7 @@ const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", 
 function setupTodo() {
   const v = S.setup;
   return !v ? [] : [
-    [v.keys.PIXABAY_API_KEY || v.keys.PEXELS_API_KEY, "Stock video", "A Pixabay key, so films use moving pictures.", "keysCard"],
+    [v.keys.PIXABAY_API_KEY || v.keys.PEXELS_API_KEY || v.keys.COVERR_API_KEY, "Stock video", "A Pixabay key, so films use moving pictures.", "keysCard"],
     [v.hasElevenKey, "ElevenLabs key", v.hasElevenKey ? "Saved. It only works with a paid plan." : "For the narrator. Needs a paid plan.", "keysCard"],
     [Boolean(v.voiceId), "Your narrator", "Describe a voice, listen, and keep one.", "voiceCard"],
     [v.hasYoutubeToken, "YouTube sign-in", "So finished films can be uploaded as private.", "youtubeCard"],
@@ -573,7 +591,7 @@ function setup() {
       <h3>Publishing</h3>
       <label class="check"><input type="checkbox" id="sAuto" ${set.autoUpload ? "checked" : ""}>Upload and schedule films by themselves once I approve them</label>
       <div class="grid2">${[["video", "Films go public on"], ["short", "Shorts go public on"]].map(([k, n]) => [k, n, slotOn(set[`${k}Day`], set[`${k}Time`], NEW_YORK, IST)]).map(([k, n, at]) => `<div class="field"><span>${n} (IST)</span><div class="row" style="flex-wrap:nowrap"><select id="${k}Day" class="grow" aria-label="${n}: day">${DAYS.map((x) => opt(x, x[0].toUpperCase() + x.slice(1), at.day)).join("")}</select><input type="time" id="${k}Time" aria-label="${n}: time in IST" value="${esc(at.time)}"></div></div>`).join("")}</div>
-      <p class="small muted">The slots keep to New York's clock, where most US viewers are, so in India they come an hour earlier during US summer time. Each film takes the next free week; its Short takes the first slot after it. Dates already set on YouTube don't move.</p>
+      <p class="small muted">The slots keep to New York's clock, where most US viewers are, so in India they come an hour earlier during US summer time. One film a week: if a week (Monday to Sunday) already has a film on any day, the new one goes to the next free week. Its Short takes the first free slot after it. Dates already set on YouTube don't move.</p>
       <details data-k="whySlots"><summary>Why these times</summary><div class="stack small soft">
         <p><b>Films, Sunday 10 a.m. in New York.</b> Three large studies put Sunday first or Sunday morning on top. The gain is small: about 3.5% more views than a channel's average day in the largest one (40 million uploads).</p>
         <p><b>Shorts, Friday 4 p.m. in New York.</b> The two largest studies put Friday first, and so did our own count of 750 Shorts from ten similar channels. Studies disagree about the hour, so treat it as a fair starting point.</p>
@@ -671,6 +689,20 @@ const ACT = {
     if (await ask(`Redo from ${label(s)}?`, `That step and everything after it run again.${again.length ? ` You'll be asked again for: ${again.join(", ")}.` : ""}`, "Redo")) { S.tab = "now"; return job(["rerun", S.id, "--from", s, ...n], `Redo from ${label(s)}: ${vid().topic}`); }
   },
   retake: () => { const ps = [...document.querySelectorAll(".retake:checked")].map((c) => c.value); if (!ps.length) throw new Error("Tick at least one paragraph"); S.tab = "now"; return job(["retake", S.id, ...ps], `Re-voice ${ps.join(", ")}: ${vid().topic}`); },
+  addPicture: async (b) => {
+    const shot = b.dataset.v;
+    const f = $(`pic-${shot}`).files[0], from = $(`from-${shot}`).value;
+    if (!f) throw new Error("Choose a file first");
+    if (!from) throw new Error("Say where it came from: its licence is kept with it");
+    toast("Copying the file…");
+    const r = await fetch(`/api/picture?${qs()}&id=${encodeURIComponent(S.id)}&shot=${encodeURIComponent(shot)}&from=${from}&ext=${encodeURIComponent(f.name.split(".").pop().toLowerCase())}`, { method: "POST", body: f, headers: { "X-UI-Token": TOKEN } });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error);
+    toast(`Added as ${j.file}`);
+    await loadDetail();
+    draw();
+  },
+  usePictures: () => job(["rerun", S.id, "--from", "assets"], `Your pictures: ${vid().topic}`),
   upload: async () => job(["voice-file", S.id, await upload("recFile")], `Your recording: ${vid().topic}`),
   earthUpload: async () => { const shot = $("earthShot").value; return job(["earth", S.id, shot, await upload("earthFile", "mp4")], `Google Earth shot: ${vid().topic}`); },
   earthPath: () => { const p = $("earthPath").value.trim().replace(/^"|"$/g, ""); if (!p) throw new Error("Paste the folder's path first"); return job(["earth", S.id, $("earthShot").value, p], `Google Earth shot: ${vid().topic}`); },

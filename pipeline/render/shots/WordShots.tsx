@@ -108,7 +108,7 @@ export const StatementShot: React.FC<{ data: Extract<ShotData, { type: "statemen
       <Behind of={data.backdrop}>
         {(side) => (
           <div style={{ position: "absolute", [side]: 120, top: 0, bottom: 0, width: 1060, display: "flex", alignItems: "center" }}>
-            <div style={{ fontFamily: serif, fontWeight: 600, fontSize: big, lineHeight: 1.1, letterSpacing: "-0.015em", color: "#FFFDF7" }}>
+            <div style={{ fontFamily: serif, fontWeight: 600, fontSize: big, lineHeight: 1.1, letterSpacing: "-0.015em", color: "#FFFDF7", textShadow: "0 3px 26px rgba(8,6,3,0.75)" }}>
               {said.map((w, g) => <span key={g} style={{ color: isEm(g) ? "#FFA366" : undefined, opacity: ease(f, (cues[g] ?? 0) - 4, (cues[g] ?? 0) + 5) }}>{w} </span>)}
             </div>
           </div>
@@ -128,7 +128,7 @@ export const StatementShot: React.FC<{ data: Extract<ShotData, { type: "statemen
         const x = 960 - w / 2 + (rand(`${id}o${r}`) - 0.5) * 70;
         const hasEm = row.some((_, i) => s0 >= 0 && first + i >= s0 && first + i < s0 + em.length);
         const out = (
-          <div key={r} style={{ position: "absolute", left: x, top: top + r * (h + gap), transform: `translateX(${(1 - p) * dir * 900}px) rotate(${(rand(`${id}r${r}`) - 0.5) * 2.4 + (1 - p) * dir * 5}deg)`, opacity: f >= at ? 1 : 0 }}>
+          <div key={r} style={{ position: "absolute", zIndex: rows.length - r, left: x, top: top + r * (h + gap), transform: `translateX(${(1 - p) * dir * 900}px) rotate(${(rand(`${id}r${r}`) - 0.5) * 2.4 + (1 - p) * dir * 5}deg)`, opacity: f >= at ? 1 : 0 }}>
             <Sheet x={0} y={0} w={w} h={h} stock={hasEm ? "plain" : "card"} seed={`${id}s${r}`} tilt={0} land={false}>
               <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: size * 0.24, fontFamily: serif, fontWeight: 600, fontSize: size, lineHeight: 1, letterSpacing: "-0.01em", whiteSpace: "nowrap", color: C.ink }}>
                 {parts(row, first).map((part, pi) => (

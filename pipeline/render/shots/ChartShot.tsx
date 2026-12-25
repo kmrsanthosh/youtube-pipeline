@@ -27,7 +27,7 @@ const Bars: React.FC<{ data: Extract<ChartData, { kind: "bar" }>; heading: strin
   const x0 = 110;
   const lo = Math.min(0, ...data.bars.map((b) => b.value));
   const hi = Math.max(0, ...data.bars.map((b) => b.value), lo === 0 ? 1e-9 : 0);
-  const H = SH - 150 - top - (lo < 0 ? 40 : 0);
+  const H = SH - 150 - top - (lo < 0 ? 70 : 0);
   const py = (v: number) => top + ((hi - v) / (hi - lo || 1)) * H;
   const zero = py(0);
   const slot = W / n;
@@ -81,7 +81,7 @@ const Bars: React.FC<{ data: Extract<ChartData, { kind: "bar" }>; heading: strin
               <div style={{ position: "absolute", left: cx(i) - slot / 2, width: slot, top: b.value >= 0 ? y1 - 92 : y1 + 18, textAlign: "center", fontFamily: serif, fontWeight: 600, fontSize: Math.min(small ? 50 : 76, (slot * 1.75) / Math.max(3, b.display.length)), lineHeight: "80px", color: b.highlight ? C.signal : C.ink, opacity: ease(f, cue(i), cue(i) + 5), fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
                 {b.display}
               </div>
-              <div style={{ position: "absolute", left: cx(i) - slot / 2 + 6, width: slot - 12, top: (lo < 0 ? py(lo) + 74 : zero + 18), textAlign: "center", fontFamily: sans, fontWeight: 500, fontSize: small ? 32 : 40, lineHeight: 1.15, color: C.ink, opacity: 0.45 + 0.55 * g }}>{b.label}</div>
+              <div style={{ position: "absolute", left: cx(i) - slot / 2 + 6, width: slot - 12, top: (lo < 0 ? py(lo) + 100 : zero + 18), textAlign: "center", fontFamily: sans, fontWeight: 500, fontSize: small ? 32 : 40, lineHeight: 1.15, color: C.ink, opacity: 0.45 + 0.55 * g }}>{b.label}</div>
             </React.Fragment>
           );
         })}

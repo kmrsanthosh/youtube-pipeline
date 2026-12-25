@@ -11,7 +11,7 @@ import { ffmpeg } from "../core/media";
 import type { Stage, StageContext } from "../core/runner";
 import { sha256 } from "../core/store";
 import { planSfx } from "../direct";
-import { LedgerSchema, TimingsSchema, type LedgerEntry } from "../schemas";
+import { LedgerSchema, ScriptSchema, TimingsSchema, type LedgerEntry } from "../schemas";
 import { seedOf } from "../../render/seed";
 import type { RenderShot } from "../../render/types";
 import { buildRenderProps, directionHash } from "./render";
@@ -31,16 +31,17 @@ export function speechSpans(words: { startMs: number; endMs: number }[], minGapM
 
 /**
  * Where the music falls away and leaves the voice alone: just before the film's own answer, before a
- * long-held value finally moves, and before the last line set in type. Never two close together.
+ * long-held value finally moves, before the last line set in type, and in the silence after a line that
+ * was meant to land. Never two close together. After the film's answer it stays away while the figure is
+ * read, so that what comes back is felt as the next part of the story.
  */
-export function musicDrops(shots: RenderShot[], fps: number): number[] {
+export function musicDrops(shots: RenderShot[], fps: number, silences: { at: number; seconds: number }[] = []): { at: number; stay: number }[] {
   const at = (s: RenderShot, k: number) => (s.startFrame + (s.cues?.at(k) ?? 0)) / fps;
   const last = shots.filter((s) => s.data.type === "statement").at(-1);
-  const wanted = shots.flatMap((s) => (s.data.type === "insight" ? [{ t: at(s, -1), main: true }] : s.data.type === "change" ? [{ t: at(s, 1), main: false }] : s === last ? [{ t: at(s, 0), main: false }] : []));
-  const main = wanted.filter((w) => w.main).map((w) => w.t);
-  const out = [...main];
-  for (const w of wanted.filter((x) => !x.main)) if (out.every((t) => Math.abs(t - w.t) > 12)) out.push(w.t);
-  return out.sort((a, b) => a - b);
+  const wanted = shots.flatMap((s) => (s.data.type === "insight" ? [{ at: at(s, -1), stay: 1.8, main: true }] : s.data.type === "change" ? [{ at: at(s, 1), stay: 0.5, main: false }] : s === last ? [{ at: at(s, 0), stay: 0.5, main: false }] : []));
+  const out = [...wanted.filter((w) => w.main), ...silences.map((x) => ({ at: x.at + 0.5, stay: Math.max(0.3, x.seconds - 0.3), main: true }))];
+  for (const w of wanted.filter((x) => !x.main)) if (out.every((t) => Math.abs(t.at - w.at) > 12)) out.push(w);
+  return out.sort((a, b) => a.at - b.at).map(({ at: t, stay }) => ({ at: t, stay }));
 }
 
 /**
@@ -52,7 +53,7 @@ export function musicSpans(openEnd: number, turns: number[], reveals: number[], 
   const want: [number, number][] = [
     [0, Math.max(10, Math.min(openEnd + 3, 40))],
     ...turns.map((t): [number, number] => [t - 3, t + 11]),
-    ...reveals.map((t): [number, number] => [t - 9, t + 7]),
+    ...reveals.map((t): [number, number] => [t - 9, t + 14]), // it leaves for the answer itself, and needs time to come back
     [totalSec - Math.min(24, totalSec * 0.18), totalSec + 5],
   ];
   const out: [number, number][] = [];
@@ -88,9 +89,19 @@ async function libraryTrack(ctx: StageContext, file: string, totalSec: number): 
   return out;
 }
 
+/** One layer of the mix as a small file to listen to, or nothing when the film has none. */
+async function alone(ctx: StageContext, name: string, layer: Stereo | null): Promise<void> {
+  const [wav, out] = [ctx.store.path(`sound/${name}.wav`), ctx.store.path(`sound/${name}-only.mp3`)];
+  fs.rmSync(out, { force: true });
+  if (!layer) return;
+  writeWav(wav, layer);
+  await ffmpeg(["-i", wav, "-c:a", "libmp3lame", "-b:a", "160k", out]);
+  fs.rmSync(wav, { force: true });
+}
+
 export const soundStage: Stage = {
   name: "sound",
-  inputs: () => ["shots.json", "voice/narration.wav", "voice/timings.json", "assets/ledger.json", "outline.json", "scenes3d/index.json", "storyboard/fixes.json"],
+  inputs: () => ["shots.json", "script.json", "voice/narration.wav", "voice/timings.json", "assets/ledger.json", "outline.json", "scenes3d/index.json", "storyboard/fixes.json"],
   outputs: ["sound/mix.wav", "sound/ledger.json"],
   prompts: [],
   configKeys: ["sound", "voice"],
@@ -130,11 +141,17 @@ export const soundStage: Stage = {
       log.warn("sound: sound.music is library, but library/music/ has no usable track");
     }
 
-    const drops = musicDrops(props.shots, props.fps);
+    // The pause after a line that was meant to land belongs to nobody.
+    const script = store.read("script.json", ScriptSchema);
+    const held = timings.paragraphs.slice(0, -1).flatMap((p, i) => {
+      const seconds = ((timings.words.find((w) => w.paragraph === timings.paragraphs[i + 1]!.id)?.startMs ?? p.endMs) - p.endMs) / 1000;
+      return script.paragraphs.find((x) => x.id === p.id)?.hold && seconds >= 1 ? [{ at: p.endMs / 1000, seconds }] : [];
+    });
+    const drops = musicDrops(props.shots, props.fps, held);
     const reveals = props.shots.filter((s) => s.data.type === "insight").map((s) => (s.startFrame + (s.cues?.at(-1) ?? 0)) / props.fps);
     const spans = sc.musicWhere === "moments" ? musicSpans((timings.paragraphs[0]?.endMs ?? 20_000) / 1000, bounds.slice(1), reveals, totalSec) : undefined;
     const sfx = sc.sfx ? planSfx(props.shots, props.fps) : [];
-    const { audio, report } = mixdown({
+    const { audio, effects, score, report } = mixdown({
       voice,
       music,
       speech: speechSpans(timings.words),
@@ -149,6 +166,9 @@ export const soundStage: Stage = {
       spans,
     });
     writeWav(store.path("sound/mix.wav"), audio);
+    // Alone, a bad sound can't hide behind the voice.
+    await alone(ctx, "effects", sfx.length ? effects : null);
+    await alone(ctx, "music", score);
 
     const own = (id: string, source: string): LedgerEntry => ({ id, kind: "own_work", file: null, source, sourceUrl: null, author: null, license: "Own work", licenseUrl: null, attribution: null, allowsTvAndLicensing: true, aiGenerated: false, retrieved: new Date().toISOString().slice(0, 10), sha256: null });
     store.writeJson("sound/ledger.json", {

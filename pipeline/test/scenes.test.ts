@@ -5,7 +5,8 @@ import zlib from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { labelSlots } from "../render/shots/ModelScene";
 import { pennies } from "../render/shots/SceneShots";
-import { OwnFootage, bestFile } from "../src/adapters/stock-video";
+import { type Wanted, foundFor, keepFound, searchesFor, slugOf, wantedList } from "../src/core/wanted";
+import { OwnFootage, OwnPhotos, bestFile } from "../src/adapters/stock-video";
 import { presence } from "../src/audio/mix";
 import { keyStatus, loadKeys, saveKey } from "../src/core/env";
 import { ffmpeg } from "../src/core/media";
@@ -105,7 +106,7 @@ describe("animated scenes", () => {
 describe("music that knows when to stop", () => {
   it("plays under the opening, the turns, the reveal and the end, and rests in between", () => {
     const s = musicSpans(18, [120], [200], 400);
-    expect(s).toEqual([[0, 21], [117, 131], [191, 207], [376, 405]]);
+    expect(s).toEqual([[0, 21], [117, 131], [191, 214], [376, 405]]);
     const p = presence(s, 40_100, 0.01);
     expect(p[500]).toBe(1);
     expect(p[6000]).toBe(0);
@@ -153,6 +154,44 @@ describe("stock film", () => {
     expect(hit).toMatchObject({ title: "shoppers pushing carts", width: 640, previewUrl: expect.stringMatching(/^data:image\/png/), fingerprint: "own:shoppers-pushing-carts.mp4" });
     expect(await own.search("oil tanker")).toEqual([]);
     fs.rmSync(dir, { recursive: true, force: true });
+  });
+  it("finds your own photographs the same way, with the credit you noted", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "own-"));
+    fs.writeFileSync(path.join(dir, "macys-store-front.png"), png(640, 360));
+    fs.writeFileSync(path.join(dir, "index.json"), JSON.stringify([{ file: "macys-store-front.png", title: "Macy's store front", author: "Ann Lee", license: "Burst license" }]));
+    const own = new OwnPhotos(dir);
+    const [hit] = await own.search("macy's store");
+    expect(hit).toMatchObject({ author: "Ann Lee", license: "Burst license", width: 640, height: 360, fingerprint: "own-photo:macys-store-front.png", previewUrl: expect.stringMatching(/^data:image\/png/) });
+    await own.download(hit!, path.join(dir, "out", "a.png"));
+    expect(fs.existsSync(path.join(dir, "out", "a.png"))).toBe(true);
+    expect(await own.search("oil tanker")).toEqual([]);
+    expect(await new OwnPhotos(path.join(dir, "none")).search("macy's store")).toEqual([]);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const ups: Wanted = { shot: "v3", atMs: 65_000, query: "UPS truck, parked", narration: "The parcels went out.", caption: "A delivery truck", film: true, slug: slugOf("UPS truck, parked") };
+  it("keeps a picture found by hand under a name the next search matches, with its licence", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "found-"));
+    const dirs = { photos: path.join(dir, "photos"), footage: path.join(dir, "footage") };
+    const temp = path.join(dir, "download.png");
+    fs.writeFileSync(temp, png(1920, 1080));
+    expect(foundFor(ups, dirs.photos, dirs.footage)).toBeNull();
+    expect(keepFound(temp, "png", ups, "burst", dirs)).toBe("ups-truck-parked.png");
+    expect(foundFor(ups, dirs.photos, dirs.footage)).toBe("ups-truck-parked.png");
+    const [hit] = await new OwnPhotos(dirs.photos).search(ups.query);
+    expect(hit).toMatchObject({ license: "Burst license", width: 1920, pageUrl: expect.stringContaining("burst.shopify.com") });
+    keepFound(temp, "png", ups, "own", dirs);
+    expect(JSON.parse(fs.readFileSync(path.join(dirs.photos, "index.json"), "utf8"))).toHaveLength(1);
+    for (const [ext, w, site] of [["gif", ups, "burst"], ["mp4", ups, "mixkit"], ["png", ups, "constructor"], ["mp4", { ...ups, film: false }, "mixkit"]] as const) expect(() => keepFound(temp, ext, w, site, dirs)).toThrow();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  it("offers film sites only where the plan wanted film, and those first", () => {
+    expect(searchesFor(ups).map((s) => s.id)).toEqual(["adobe", "mixkit", "burst", "stocksnap", "picjumbo"]);
+    expect(searchesFor({ ...ups, film: false }).map((s) => s.id)).not.toContain("mixkit");
+  });
+  it("lists the pictures no library had, with searches to open and the name to save them under", () => {
+    const md = wantedList([ups], "film-1");
+    for (const part of ["About 1:05", "library/photos/ups-truck-parked.jpg", "library/footage/ups-truck-parked.mp4", "q=UPS%20truck%2C%20parked", "rerun film-1 --from assets"]) expect(md).toContain(part);
+    expect(wantedList([], "film-1")).toContain("None");
   });
 });
 

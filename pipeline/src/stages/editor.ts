@@ -58,7 +58,7 @@ export const editorStage: Stage = {
           text:
             "Draft (each paragraph with the claims it may use):\n\n" +
             draft.paragraphs
-              .map((p) => `[${p.id}] beat ${p.beat}\nClaims: ${p.claims.map((c) => `${c}: ${byId.get(c)?.text ?? "?"}`).join(" | ") || "none"}\n${p.text}`)
+              .map((p) => `[${p.id}] beat ${p.beat}${p.hold ? " (hold: silence after it)" : ""}\nClaims: ${p.claims.map((c) => `${c}: ${byId.get(c)?.text ?? "?"}`).join(" | ") || "none"}\n${p.text}`)
               .join("\n\n"),
         },
         { type: "text", text: "Rewrite the script." },
@@ -85,7 +85,7 @@ export const editorStage: Stage = {
           reverted++;
           return d;
         }
-        return { ...d, text: r.text.trim(), claims, visualOnly: r.visualOnly };
+        return { ...d, text: r.text.trim(), claims, visualOnly: r.visualOnly, hold: r.hold === true };
       });
     };
     let paragraphs = accept(draft.paragraphs, out.paragraphs);

@@ -1,22 +1,31 @@
-// Stage 10: automatic QA on the rendered file, then checkpoint C (your final watch).
+// Stage 10: automatic QA on the rendered file, then checkpoint C (your final watch). A shot with a
+// blocking problem is put right (repair.ts) and the run goes back to draw that part of the film again,
+// so what reaches checkpoint C has passed.
 import fs from "node:fs";
 import path from "node:path";
-import { mmss, reviewPicture } from "../checks/picture";
+import { mmss, reviewPicture, type PictureProblem } from "../checks/picture";
 import { checkMix, type TimedShot } from "../checks/visual";
+import { FIXES, pictureLedger } from "../core/film";
 import { stopsTheRun } from "../core/llm-call";
+import { log } from "../core/log";
 import type { RenderProps } from "../../render/types";
-import { heldTooLong } from "../direct";
+import { cutReport } from "../cuts";
+import { heldTooLong, planSfx } from "../direct";
 import { durationMs, frameIssues, loudness, sampleFrames } from "../core/media";
 import type { Stage, StageContext } from "../core/runner";
+import type { Sources } from "./assets";
+import { PARTS } from "./render";
+import { lookAtStills, repairLog, REPAIRS, repairPictures, type Look, type Repair, type RepairLog } from "./repair";
 import { LedgerSchema, QaSchema, TimingsSchema, type Qa, type Shot } from "../schemas";
 
 const OPENINGS = ["data", "openings.jsonl"];
 
 type Check = Qa["checks"][number];
 
-export const qaStage: Stage = {
+/** `sources`: where a replacement picture may come from; without them (tutorials) nothing is repaired. */
+export const makeQaStage = (sources: Sources | null = null, lookWith: (ctx: StageContext) => Look = lookAtStills): Stage => ({
   name: "qa",
-  inputs: () => ["final.mp4", "render/props.json", "shots.json", "voice/timings.json", "assets/ledger.json", "voice/ledger.json"],
+  inputs: () => ["final.mp4", "render/props.json", "shots.json", FIXES, "voice/timings.json", "assets/ledger.json", "voice/ledger.json"],
   outputs: ["qa.json", "qa.md"],
   prompts: ["qa-vision"],
   configKeys: ["visuals", "voice", "qa"],
@@ -30,7 +39,7 @@ export const qaStage: Stage = {
     const shots: TimedShot[] | null = cut?.shots?.length
       ? cut.shots.map((s) => ({ shot: { id: s.id, type: s.data.type, photoQuery: ("backdrop" in s.data && s.data.backdrop) || ("portrait" in s.data && s.data.portrait) ? "shown" : null } as unknown as Shot, startMs: (s.startFrame / cut.fps) * 1000, endMs: ((s.startFrame + s.durationInFrames) / cut.fps) * 1000 }))
       : null;
-    const ledger = [...store.read("assets/ledger.json", LedgerSchema).entries, ...store.read("voice/ledger.json", LedgerSchema).entries];
+    const ledger = [...pictureLedger(store), ...store.read("voice/ledger.json", LedgerSchema).entries];
     const checks: Check[] = [];
     const add = (name: string, ok: boolean, detail: string, severity: "block" | "warn" = "block") => checks.push({ name, ok, detail, severity });
 
@@ -54,6 +63,13 @@ export const qaStage: Stage = {
     const mix = checkMix(shots, config.visuals);
     const held = heldTooLong(cut!.shots, cut!.fps);
     add("pictures keep moving", held.length === 0, held.length ? `nothing new for a while in ${held.map((h) => `${h.id} (${h.seconds.toFixed(1)}s at ${mmss(h.atMs)})`).join(", ")}` : "every shot develops or ends", "warn");
+    const cuts = cutReport(cut!.shots, cut!.fps);
+    // Most cuts belong inside a thought, on the word. A film of dissolves has no rhythm; one of hard cuts has no breath.
+    add("cuts", cuts.hard >= 0.4 && cuts.hard <= 0.9, `${(cuts.hard * 100).toFixed(0)}% hard cuts, the rest dissolves (${Object.entries(cuts.joins).map(([why, n]) => `${why} ${n}`).join(", ")})`, "warn");
+    add("the eye is carried", cuts.jumps.length <= Math.max(2, cut!.shots.length * 0.05), cuts.jumps.length ? `the eye has to cross the frame into ${cuts.jumps.slice(0, 8).map((j) => `${j.id} (${mmss(j.atMs)})`).join(", ")}` : "each picture starts near where the last one ended", "warn");
+    add("pace", cuts.problems.length === 0, cuts.problems.length ? cuts.problems.join("; ") : "the pace changes, and lists end on a hold", "warn");
+    const heard = planSfx(cut!.shots, cut!.fps).length / minutes;
+    add("effects stay rare", heard <= 5, `${heard.toFixed(1)} a minute; play sound/effects-only.mp3 on its own: each one should still make sense`, "warn");
     add("evidence visuals", mix.evidenceShare >= config.visuals.minEvidenceShare, `${(mix.evidenceShare * 100).toFixed(0)}% of running time (minimum ${(config.visuals.minEvidenceShare * 100).toFixed(0)}%)`);
     add("real pictures", mix.realShare >= config.visuals.minRealShare, `${(mix.realShare * 100).toFixed(0)}% of running time shows a photograph, film or source page (aim for ${(config.visuals.minRealShare * 100).toFixed(0)}%)`, "warn");
     add("AI-generated visuals", mix.aiShare <= config.visuals.maxAiShare, `${(mix.aiShare * 100).toFixed(0)}% (maximum ${(config.visuals.maxAiShare * 100).toFixed(0)}%)`);
@@ -93,6 +109,13 @@ export const qaStage: Stage = {
     recordOpening(ctx, opening);
     }
 
+    // Black where there should be a picture: the shot on screen then is at fault.
+    const faults: PictureProblem[] = shots
+      ? black.flatMap((b) => {
+          const s = shots.findLast((t) => t.startMs <= ((b.start + b.end) / 2) * 1000);
+          return s ? [{ shot: s.shot.id, atMs: b.start * 1000, type: s.shot.type, severity: "block" as const, problem: `The picture is black for ${(b.end - b.start).toFixed(1)} seconds.`, frame: "", fix: "none" as const, heading: null }] : [];
+        })
+      : [];
     // The picture itself: a vision model looks at one frame of every shot.
     if (config.qa.visionCheck && store.has("render/props.json")) {
       const props = store.readJson<{ fps: number; shots: Parameters<typeof reviewPicture>[2] }>("render/props.json");
@@ -100,6 +123,7 @@ export const qaStage: Stage = {
         try {
           const pic = await reviewPicture(ctx, file, props.shots, props.fps, timings.words);
           for (const p of pic.problems) add(`picture at ${mmss(p.atMs)}`, false, `${p.type} shot ${p.shot}: ${p.problem} (frame: ${p.frame})`, p.severity);
+          faults.push(...pic.problems.filter((p) => p.severity === "block"));
           const blocks = pic.problems.filter((p) => p.severity === "block").length;
           add("picture check", blocks === 0 && !pic.missed.length, `${pic.looked} of ${pic.looked + pic.missed.length} shots looked at: ${pic.missed.length ? `not ${pic.missed.join(", ")}; ` : ""}${pic.problems.length ? `${blocks} to fix, ${pic.problems.length - blocks} worth a look` : "nothing to fix"}; frames in qa/frames/`, "warn");
         } catch (e) {
@@ -109,14 +133,27 @@ export const qaStage: Stage = {
       }
     }
 
+    // Put it right and draw those parts again, instead of asking for an override.
+    const done = repairLog(ctx);
+    if (sources && faults.length && done.qaRounds < config.qa.repairRounds && store.has(FIXES)) {
+      try {
+        const { fixed, open } = await repairPictures(ctx, sources, { found: faults, where: "finished film", dir: `qa/repair-${done.qaRounds + 1}`, look: lookWith(ctx), warnings: false });
+        store.writeJson(REPAIRS, { qaRounds: done.qaRounds + 1, fixed: [...done.fixed, ...fixed] } satisfies RepairLog);
+        if (fixed.length) return { status: "again", from: "sound", message: `${fixed.length} shot(s) put right${open.length ? `, ${open.length} still to do` : ""}; drawing those parts of the film again` };
+      } catch (e) {
+        if (stopsTheRun(e)) throw e;
+        log.warn(`qa: couldn't repair: ${(e as Error).message.slice(0, 300)}`);
+      }
+    }
+
     const qa: Qa = { passed: checks.every((c) => c.ok || c.severity === "warn"), checks };
     store.writeJson("qa.json", qa);
-    store.writeText("qa.md", qaMarkdown(qa, store.id));
+    store.writeText("qa.md", qaMarkdown(qa, store.id, repairLog(ctx).fixed));
     const blocks = checks.filter((c) => !c.ok && c.severity === "block").length;
     const warns = checks.filter((c) => !c.ok && c.severity === "warn").length;
     return { status: "done", message: blocks ? `${blocks} blocking issue(s), ${warns} warning(s)` : `passed${warns ? ` with ${warns} warning(s)` : ""}` };
   },
-};
+});
 
 function readOpenings(ctx: StageContext): { id: string; opening: string }[] {
   const f = path.join(ctx.dataRoot, ...OPENINGS);
@@ -132,13 +169,14 @@ function recordOpening(ctx: StageContext, opening: string) {
   fs.writeFileSync(f, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
 }
 
-function qaMarkdown(qa: Qa, id: string): string {
+function qaMarkdown(qa: Qa, id: string, fixed: Repair[]): string {
   return [
     `# QA: ${id}`,
     "",
     qa.passed ? "**Passed.**" : "**Blocking issues remain.**",
     "",
     ...qa.checks.map((c) => `- ${c.ok ? "✓" : c.severity === "block" ? "✗" : "!"} **${c.name}:** ${c.detail}`),
+    ...(fixed.length ? ["", `## Put right before you saw it (${fixed.length})`, "", ...fixed.map((f) => `- ${mmss(f.atMs)}, shot ${f.shot} (${f.where}): ${f.problem} → ${f.fix}`)] : []),
     "",
   ].join("\n");
 }
@@ -157,7 +195,10 @@ export const finalStage: Stage = {
     const qa = ctx.store.read("qa.json", QaSchema);
     const hash = ctx.store.hashFiles(FINAL_FILES);
     const approval = ctx.store.state().approvals.C;
-    if (approval && approval.hash === hash) return { status: "done", message: `approved ${approval.at.slice(0, 16)}` };
+    if (approval && approval.hash === hash) {
+      fs.rmSync(ctx.store.path(PARTS), { recursive: true, force: true }); // as large as the film, and only there for repairs
+      return { status: "done", message: `approved ${approval.at.slice(0, 16)}` };
+    }
     if (ctx.config.checkpoints.C === "auto" && qa.passed) {
       ctx.store.updateState((s) => {
         s.approvals.C = { at: new Date().toISOString(), mode: "auto", hash, override: null };
@@ -165,9 +206,12 @@ export const finalStage: Stage = {
       return { status: "done", message: "approved automatically: QA passed" };
     }
     const dir = path.relative(process.cwd(), ctx.store.dir) || ".";
+    const { fixed } = repairLog(ctx);
+    const open = qa.checks.filter((c) => !c.ok && c.severity === "block").length;
     return {
       status: "waiting",
       message:
+        `${fixed.length ? `${fixed.length} problem(s) were put right. ` : ""}${open ? `${open} could not be, and need you: see qa.md. ` : "Every check that can block a film passed. "}` +
         `checkpoint C: watch ${path.join(dir, "final.mp4")} (QA report: ${path.join(dir, "qa.md")}), then run: ` +
         `npm run pipe -- approve ${ctx.store.id}${ctx.store.root.endsWith("demo") ? " --demo" : ""}. ` +
         `To fix something: npm run pipe -- rerun ${ctx.store.id} --from visualplan --note "01:42 show the 10-K page instead"`,

@@ -75,7 +75,7 @@ const skipped = (store: Store): string[] => (store.has(SKIP) ? store.readJson<st
 export function earthTasks(ctx: StageContext): EarthTask[] {
   const zooms = new Map(ctx.store.readJson<{ shots: Shot[] }>("shots.json").shots.filter((s) => s.type === "zoom" && s.site).map((s) => [s.id, s]));
   if (!zooms.size) return [];
-  const { props } = buildRenderProps(ctx);
+  const { props } = buildRenderProps(ctx, { planned: true });
   return props.shots.flatMap((r) => {
     const s = zooms.get(r.id);
     if (!s?.site) return [];

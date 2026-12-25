@@ -37,8 +37,10 @@ export interface StageContext {
 }
 
 export interface StageOutcome {
-  status: "done" | "waiting" | "blocked";
+  /** "again": the stage found something, put it right, and the run goes back to `from` to rebuild what that changed. */
+  status: "done" | "waiting" | "blocked" | "again";
   message?: string;
+  from?: string;
 }
 
 export interface Stage {
@@ -102,6 +104,8 @@ export interface RunResult {
   message?: string;
 }
 
+const MAX_TURNS = 8;
+
 export async function runStages(ctx: StageContext, stages: Stage[], opts: { until?: string } = {}): Promise<RunResult> {
   const live = new LiveRun(ctx.store);
   try {
@@ -112,7 +116,9 @@ export async function runStages(ctx: StageContext, stages: Stage[], opts: { unti
 }
 
 async function runEach(ctx: StageContext, stages: Stage[], opts: { until?: string }, live: LiveRun): Promise<RunResult> {
-  for (const stage of stages) {
+  let turns = 0;
+  for (let i = 0; i < stages.length; i++) {
+    const stage = stages[i]!;
     const hash = stageHash(ctx, stage);
     const prev = ctx.store.state().stages[stage.name];
     const outputsPresent = stage.outputs.every((o) => ctx.store.has(o));
@@ -133,11 +139,28 @@ async function runEach(ctx: StageContext, stages: Stage[], opts: { until?: strin
         log.error(`${stage.name} failed: ${message}`);
         return { stopped: "failed", stage: stage.name, message };
       }
+      if (outcome.status === "again") {
+        const back = stages.findIndex((s) => s.name === outcome.from);
+        live.finish(false);
+        ctx.store.updateState((s) => {
+          delete s.stages[stage.name];
+        });
+        // Each stage limits its own rounds; this only stops a loop that a mistake in the code would make endless.
+        if (back < 0 || back >= i || ++turns > MAX_TURNS) {
+          const message = `can't go back from ${stage.name} to ${outcome.from ?? "?"}${turns > MAX_TURNS ? ` more than ${MAX_TURNS} times in one run` : ""}`;
+          log.error(message);
+          return { stopped: "failed", stage: stage.name, message };
+        }
+        log.info(`↺ ${stage.name}: ${outcome.message ?? "back"} (from ${outcome.from})`);
+        i = back - 1;
+        continue;
+      }
+      const status = outcome.status;
       // Hash again after the run: a checkpoint stage may have recorded an approval.
       const after = stageHash(ctx, stage);
       ctx.store.updateState((s) => {
         s.stages[stage.name] = {
-          status: outcome.status,
+          status,
           inputHash: after,
           finishedAt: new Date().toISOString(),
           ...(outcome.message ? { message: outcome.message } : {}),

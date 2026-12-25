@@ -17,6 +17,7 @@ import { applySettings, badSetting, SETTINGS } from "../core/settings";
 import { readLive, readTimings } from "../core/progress";
 import { readCosts } from "../core/runner";
 import { videoSlots } from "../core/schedule";
+import { OWN_WORK, HAND_SITES, type Wanted, foundFor, keepFound, kindOf, searchesFor } from "../core/wanted";
 import { uploadsItself } from "../stages/upload";
 import { VideoStore } from "../core/store";
 import type { PublishRecord } from "../schemas";
@@ -233,6 +234,7 @@ const FILES: [string, string][] = [
   ["Final video", "final.mp4"],
   ["Google Earth steps", "earth/TO-DO.md"],
   ["QA report", "qa.md"],
+  ["Pictures to find by hand", "assets/wanted.md"],
   ["Sources list", "outputs/sources.md"],
   ["Description", "package/description.txt"],
   ["Studio checklist", "package/studio-checklist.md"],
@@ -276,6 +278,9 @@ function detail(scope: Scope, id: string) {
     folder: store.dir,
     paragraphs,
     qa: readOnce(store.path("qa.json"), (x: { checks: { name: string; ok: boolean; detail: string; severity: string }[] }) => x.checks),
+    repairs: readOnce(store.path("storyboard/repairs.json"), (x: { fixed: { shot: string; atMs: number; problem: string; fix: string }[] }) => x.fixed) ?? [],
+    wanted: wantedOf(store).map((w) => ({ ...w, found: foundFor(w, libraryDirs().photos, libraryDirs().footage), searches: searchesFor(w) })),
+    sites: [...Object.entries(HAND_SITES).map(([id, s]) => ({ id, name: s.name })), { id: OWN_WORK, name: "My own work" }],
     issues: readOnce(store.path("factcheck.json"), (x: { issues: { paragraph: string | null; type: string; detail: string; severity: string }[] }) => x.issues) ?? [],
     notes: st.notes,
     approvals: st.approvals,
@@ -283,6 +288,12 @@ function detail(scope: Scope, id: string) {
     slots: videoSlots(dataRootOf(scope), id, loadConfig(root).publish.schedule),
   };
 }
+
+const wantedOf = (store: { path(rel: string): string }): Wanted[] => readOnce(store.path("assets/wanted.json"), (x: Wanted[]) => x) ?? [];
+const libraryDirs = () => {
+  const { photosDir, footageDir } = loadConfig(root).assets;
+  return { photos: path.join(root, photosDir), footage: path.join(root, footageDir) };
+};
 
 // ---------- the channel's mark, from the same numbers the films use ----------
 
@@ -557,6 +568,34 @@ const server = http.createServer(async (req, res) => {
       if (!target) return json(res, 400, { error: "unknown target" });
       openLocal(target);
       return json(res, 200, { ok: true });
+    }
+    if (p === "/api/picture" && req.method === "POST") {
+      // A picture found by hand: kept in the library under the name the next search will match.
+      const store = new VideoStore(dataRootOf(scope), q.get("id") ?? "");
+      if (!store.exists()) return json(res, 404, { error: "no such video" });
+      const w = wantedOf(store).find((x) => x.shot === q.get("shot"));
+      if (!w) return json(res, 404, { error: "that picture is no longer on the list: reload the page" });
+      const ext = (q.get("ext") ?? "").toLowerCase();
+      if (!kindOf(ext)) return json(res, 400, { error: "use a jpg or png picture, or an mp4, mov or webm clip" });
+      const dir = path.join(dataRootOf(scope), "data", "uploads");
+      fs.mkdirSync(dir, { recursive: true });
+      const temp = path.join(dir, `picture-${Date.now()}.${ext}`);
+      try {
+        const out = fs.createWriteStream(temp);
+        let n = 0, tooLarge = false;
+        for await (const c of req) {
+          n += (c as Buffer).length;
+          if (n > 500_000_000) { tooLarge = true; break; }
+          if (!out.write(c)) await new Promise<void>((r) => out.once("drain", () => r()));
+        }
+        await new Promise<void>((r) => out.end(() => r()));
+        if (tooLarge) return json(res, 413, { error: "file too large (500 MB at most)" });
+        return json(res, 200, { file: keepFound(temp, ext, w, q.get("from") ?? "", libraryDirs()) });
+      } catch (e) {
+        return json(res, 400, { error: (e as Error).message });
+      } finally {
+        fs.rmSync(temp, { force: true });
+      }
     }
     if (p === "/api/upload" && req.method === "POST") {
       // Your own recording, saved where `voice-file` can pick it up.

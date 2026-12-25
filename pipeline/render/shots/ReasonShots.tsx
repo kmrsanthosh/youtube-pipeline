@@ -6,7 +6,7 @@ import { Arrow, Hand, Ink, MarginNote, hand, inkOpts, seedOf } from "../hand";
 import { Cam, Heading, Sheet, ease, easeInOut, useShot } from "../stage";
 import { C, sans, serif } from "../theme";
 import type { ShotData } from "../types";
-import { em, edge, fit, flowLayout } from "./layout";
+import { em, edge, fit, flowLayout, lines } from "./layout";
 
 /** A hundred squares, inked in to the share being described. */
 export const ShareShot: React.FC<{ data: Extract<ShotData, { type: "share" }>; heading: string | null; note: string | null }> = ({ data, heading, note }) => {
@@ -81,13 +81,14 @@ const Measured: React.FC<{ data: Extract<ShotData, { type: "insight" }>; parts: 
           <Ink make={(g) => g.curve([[x0 + 2, foot + 20], [x0 + 14, foot + 48], [(x0 + x1) / 2 - 22, foot + 48], [(x0 + x1) / 2, foot + 74], [(x0 + x1) / 2 + 22, foot + 48], [x1 - 14, foot + 48], [x1 - 2, foot + 20]], inkOpts(seed + 5, { stroke: C.signal, strokeWidth: 7 }))} progress={easeInOut(f, res - 12, res + 2)} />
         </svg>
         {[0, 1].map((i) => (
-          <div key={i} style={{ position: "absolute", left: x0, width: W, top: rowY[i]! - 66, display: "flex", alignItems: "baseline", gap: 26, opacity: ease(f, cue(i) - 3, cue(i) + 6), whiteSpace: "nowrap" }}>
+          // The guide comes down through the second row: a small first amount would strike out its figure.
+          <div key={i} style={{ position: "absolute", left: i && wide[0]! < 460 ? x1 + 26 : x0, width: W, top: rowY[i]! - 66, display: "flex", alignItems: "baseline", gap: 26, opacity: ease(f, cue(i) - 3, cue(i) + 6), whiteSpace: "nowrap" }}>
             <span style={{ fontFamily: serif, fontWeight: 600, fontSize: 74, lineHeight: "64px", color: i ? C.ink : C.signal }}>{data.inputs[i]!.display}</span>
             <span style={{ fontFamily: sans, fontWeight: 500, fontSize: 42, color: C.ink }}>{data.inputs[i]!.label}</span>
           </div>
         ))}
-        <div style={{ position: "absolute", left: (x0 + x1) / 2 - 400, width: 800, top: foot + 84, textAlign: "center", fontFamily: serif, fontWeight: 600, fontSize: size, lineHeight: 1, color: C.signal, letterSpacing: "-0.02em", opacity: f >= res - 2 ? 1 : 0, transform: `scale(${interpolate(f, [res - 2, res + 5, res + 12], [1.35, 0.97, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })})` }}>{data.result}</div>
-        <div style={{ position: "absolute", left: 100, right: 100, bottom: 62, textAlign: "center", fontFamily: sans, fontWeight: 500, fontSize: 44, lineHeight: 1.16, color: C.ink, opacity: ease(f, res + 6, res + 20) }}>{data.label}</div>
+        <div style={{ position: "absolute", left: Math.max(x0, (x0 + x1) / 2 - 400), width: 800, top: foot + 84, textAlign: (x0 + x1) / 2 - 400 < x0 ? "left" : "center", fontFamily: serif, fontWeight: 600, fontSize: size, lineHeight: 1, color: C.signal, letterSpacing: "-0.02em", opacity: f >= res - 2 ? 1 : 0, transform: `scale(${interpolate(f, [res - 2, res + 5, res + 12], [1.35, 0.97, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })})` }}>{data.result}</div>
+        <div style={{ position: "absolute", left: 100, right: 100, bottom: 62, textAlign: (x0 + x1) / 2 - 400 < x0 ? "left" : "center", fontFamily: sans, fontWeight: 500, fontSize: 44, lineHeight: 1.16, color: C.ink, opacity: ease(f, res + 6, res + 20) }}>{data.label}</div>
       </Sheet>
     </Cam>
   );
@@ -137,7 +138,7 @@ const Worked: React.FC<{ data: Extract<ShotData, { type: "insight" }>; heading: 
 
 /** Who pays whom, or how the thing works: cards joined by arrows, with money moving along them. */
 export const FlowShot: React.FC<{ data: Extract<ShotData, { type: "flow" }>; heading: string | null; note: string | null }> = ({ data, heading, note }) => {
-  const { f, id, cue, evening } = useShot();
+  const { f, id, cue } = useShot();
   const seed = seedOf(id);
   const n = data.nodes.length;
   const box = flowLayout(n, data.links, Boolean(heading));
@@ -153,6 +154,12 @@ export const FlowShot: React.FC<{ data: Extract<ShotData, { type: "flow" }>; hea
           <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: serif, fontWeight: 600, fontSize: 56, color: C.ink, whiteSpace: "nowrap" }}>{heading}</div>
         </Sheet>
       ) : null}
+      {/* Where each card will go, chalked on the desk: the shape of the idea is there before its parts are, and the frame is never empty. */}
+      <svg width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
+        {box.map((b, i) => (
+          <rect key={i} x={b.x + 8} y={b.y + 8} width={b.w - 16} height={b.h - 16} rx={12} fill="rgba(243,230,204,0.035)" stroke={deskInk} strokeWidth={3} strokeDasharray="4 13" strokeLinecap="round" opacity={0.5 * ease(f, -4 + i * 3, 10 + i * 3) * (1 - ease(f, cue(i) - 5, cue(i) + 6))} />
+        ))}
+      </svg>
       {data.nodes.map((nd, i) => (
         <Sheet key={i} x={box[i]!.x} y={box[i]!.y} w={box[i]!.w} h={box[i]!.h} stock="card" seed={`${id}n${i}`} at={cue(i) - 5} fix={i === on ? "pin" : null}>
           <div style={{ position: "absolute", inset: 18, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center", gap: box[i]!.h < 180 ? 4 : 10 }}>
@@ -187,11 +194,18 @@ export const FlowShot: React.FC<{ data: Extract<ShotData, { type: "flow" }>; hea
         const e = edge(box[l.from]!, box[l.to]!);
         const at = Math.max(cue(l.from), cue(l.to)) + 14;
         const flat = Math.abs(e.x2 - e.x1) > Math.abs(e.y2 - e.y1);
-        // Arrows that end together are labelled where they start, while they are still apart.
-        const meets = flat && data.links.filter((x) => x.to === l.to).length > 1;
-        const mid = meets ? { x: e.x1 + 100, y: e.y1 + ((e.y2 - e.y1) * 100) / Math.abs(e.x2 - e.x1) + 48 } : { x: (e.x1 + e.x2) / 2, y: (e.y1 + e.y2) / 2 };
+        // The words fit between the cards, on as many lines as that takes: a label that runs onto a card can't be read there.
+        const room = flat ? Math.max(120, Math.abs(e.x2 - e.x1) + 26) : 300;
+        const said = l.label.split(/\s+/);
+        const size = Math.max(34, Math.min(50, room / (Math.max(...said.map((w) => w.length)) * 0.43)));
+        const rows = lines(l.label, size * 0.78, room);
+        const mid = { x: (e.x1 + e.x2) / 2, y: (e.y1 + e.y2) / 2 };
+        // Of two arrows from the same side that end together, the lower one is labelled underneath, so each label has its arrow to itself.
+        const under = flat && data.links.some((x) => x !== l && x.to === l.to && Math.abs(box[x.from]!.x - box[l.from]!.x) < 40 && box[x.from]!.y < box[l.from]!.y);
+        // The arrow's bow lifts it above the straight line when it runs right, and drops it below when it runs left.
+        const bow = e.x2 > e.x1 ? 20 : -20;
         return (
-          <div key={i} style={{ position: "absolute", left: mid.x - 150 + (flat ? 0 : 170), top: mid.y + (flat ? -128 : -30), width: 300, textAlign: "center", fontFamily: hand, fontWeight: 700, fontSize: 48, lineHeight: 0.95, color: evening ? "#FFB88A" : C.signal, opacity: ease(f, at, at + 10) }}>{l.label}</div>
+          <div key={i} style={{ position: "absolute", left: mid.x - room / 2 + (flat ? 0 : 170), top: mid.y + (flat ? (under ? 26 - bow : -30 - bow - rows * size * 0.95) : -30), width: room, textAlign: "center", fontFamily: hand, fontWeight: 700, fontSize: size, lineHeight: 0.95, color: "#FFC49B", textShadow: "0 2px 8px rgba(20,12,4,0.7)", opacity: ease(f, at, at + 10) }}>{l.label}</div>
         );
       })}
       {note && on >= 0 ? <MarginNote text={note} seed={seed + 50} x={Math.max(330, Math.min(1590, c(on).x + (c(on).x > 960 ? -330 : 330)))} y={902} tx={c(on).x} ty={box[on]!.y + box[on]!.h + 14} w={460} /> : null}

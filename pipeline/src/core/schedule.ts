@@ -24,10 +24,17 @@ function offsetMs(at: number, timeZone: string): number {
   return Date.UTC(p.year!, p.month! - 1, p.day!, p.hour!, p.minute!, p.second!) - Math.floor(at / 1000) * 1000;
 }
 
-/** The first slot after `after` that no other video holds (`taken`: ISO times). */
+const DAY_MS = 24 * HOUR;
+/** Which week (Monday to Sunday) a clock time falls in. 1 January 1970 was a Thursday, hence the 3. */
+const weekOf = (wall: number) => Math.floor((Math.floor(wall / DAY_MS) + 3) / 7);
+
+/**
+ * The first slot after `after` in a week that no other video has (`taken`: ISO times). One a week: a video
+ * on any day or hour of a week takes that whole week, so one moved to Saturday still sends the next film on.
+ */
 export function nextSlot(slot: Slot, timeZone: string, after: Date, taken: string[] = []): Date {
   const [h, m] = slot.time.split(":").map(Number) as [number, number];
-  const held = new Set(taken.map((t) => new Date(t).getTime()));
+  const held = new Set(taken.map((t) => weekOf(new Date(t).getTime() + offsetMs(new Date(t).getTime(), timeZone))));
   const local = new Date(after.getTime() + offsetMs(after.getTime(), timeZone));
   const ahead = (DAYS.indexOf(slot.day) - local.getUTCDay() + 7) % 7;
   for (let week = 0; ; week++) {
@@ -35,7 +42,7 @@ export function nextSlot(slot: Slot, timeZone: string, after: Date, taken: strin
     // Twice, because the first guess can sit on the other side of a clock change.
     const guess = wall - offsetMs(wall, timeZone);
     const at = wall - offsetMs(guess, timeZone);
-    if (at > after.getTime() && !held.has(at)) return new Date(at);
+    if (at > after.getTime() && !held.has(weekOf(wall))) return new Date(at);
   }
 }
 

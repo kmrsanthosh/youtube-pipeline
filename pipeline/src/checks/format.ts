@@ -8,8 +8,12 @@ export function formatValue(value: number, unit: string | null): string {
   const u = parseUnit(unit);
   const trim = (n: number, d = 1) => (Math.abs(n) >= 100 ? n.toFixed(0) : n.toFixed(d).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, ""));
   const sign = value < 0 ? "−" : "";
-  if (u.kind === "percent") return `${sign}${trim(Math.abs(value) * 100)}%`;
-  if (u.kind === "points") return `${sign}${trim(Math.abs(value) * 100)} pts`;
+  // Under one percent, a tenth is too coarse: 0.95% is not 0.9%.
+  const share = (n: number) => trim(Number(n.toPrecision(12)), n < 1 ? 2 : 1);
+  if (u.kind === "percent") return `${sign}${share(Math.abs(value) * 100)}%`;
+  // Shown in the unit it is spoken in: a viewer who hears "190 basis points" looks for a 190.
+  if (u.kind === "points" && u.scale !== 1) return `${sign}${trim(Math.abs(value))} bps`;
+  if (u.kind === "points") return `${sign}${share(Math.abs(value) * 100)} pts`;
   if (u.kind === "multiple") return `${sign}${trim(Math.abs(value), Math.abs(value) < 10 ? 2 : 1)}×`;
   const abs = Math.abs(value * u.scale);
   let body: string;

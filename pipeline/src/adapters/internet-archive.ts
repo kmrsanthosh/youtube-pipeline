@@ -1,5 +1,7 @@
 // Public-domain films from the Internet Archive's Prelinger collection: decades of industrial,
-// educational and home films of shops, streets, factories and kitchens. No key. Only films the
+// educational and home films of shops, streets, factories and kitchens. The rest of the Archive is left out
+// on purpose: people there mark TV shows and adverts "public domain", and FedFlix (US government films) is
+// nearly all 240 lines tall. No key. Only films the
 // archive itself marks as public domain or CC0/CC BY are used.
 import type { FootageCandidate, FootageSearch } from "../ports/assets";
 import { log } from "../core/log";
@@ -93,17 +95,19 @@ export class PrelingerFootage implements FootageSearch {
 /** Several film archives, asked in order. One being down doesn't lose the others. */
 export class CombinedFootage implements FootageSearch {
   readonly name = "film archives";
+  failures = 0;
   constructor(private readonly parts: FootageSearch[]) {}
 
   async search(query: string): Promise<FootageCandidate[]> {
     const found = await Promise.allSettled(this.parts.map((p) => p.search(query)));
+    this.failures += found.filter((f) => f.status === "rejected").length;
     found.forEach((f, i) => f.status === "rejected" && log.warn(`film search: ${this.parts[i]!.name}: ${(f.reason as Error).message}`));
     if (found.every((f) => f.status === "rejected")) throw new Error("no film archive answered");
     return found.flatMap((f) => (f.status === "fulfilled" ? f.value.slice(0, 5) : []));
   }
 
   download(c: FootageCandidate, file: string): Promise<void> {
-    const from: Record<string, string> = { archive: "prelinger", pexels: "pexels", pixabay: "pixabay", own: "library/footage" };
+    const from: Record<string, string> = { archive: "prelinger", pexels: "pexels", pixabay: "pixabay", coverr: "coverr", dvids: "dvids", own: "library/footage" };
     const name = from[c.fingerprint.split(":")[0]!];
     const part = this.parts.find((p) => p.name === name) ?? this.parts.find((p) => !Object.values(from).includes(p.name)) ?? this.parts[0]!;
     return part.download(c, file);

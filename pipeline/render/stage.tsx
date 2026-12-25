@@ -8,7 +8,7 @@ import grainPng from "./textures/grain.png";
 import paperPng from "./textures/paper.png";
 import { rand, seedOf } from "./seed";
 import { C, serif } from "./theme";
-import type { Enter } from "./types";
+import type { Enter, Framing, RenderShot } from "./types";
 
 export const TEX = { desk: `url(${deskPng})`, grain: `url(${grainPng})`, paper: `url(${paperPng})` };
 
@@ -24,6 +24,10 @@ export interface ShotInfo {
   first?: boolean;
   /** Lit by a lamp on a dark desk. */
   evening?: boolean;
+  /** How the camera moves in this shot (src/cuts.ts). */
+  drift?: 1 | -1;
+  framing?: Framing;
+  hold?: RenderShot["hold"];
 }
 export const ShotContext = createContext<ShotInfo>({ id: "x", pre: 0, dur: 150, cues: [], noteAt: 40, enter: { kind: "cut", dir: [0, 0], frames: 0 } });
 
@@ -37,6 +41,9 @@ export const ease = (f: number, from: number, to: number) =>
   interpolate(f, [from, Math.max(to, from + 0.001)], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: (t) => 1 - Math.pow(1 - t, 3) });
 export const easeInOut = (f: number, from: number, to: number) =>
   interpolate(f, [from, Math.max(to, from + 0.001)], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2) });
+/** Starts and stops without a corner, and is nearly even in between: for moves that last many seconds. */
+export const sway = (f: number, from: number, to: number) =>
+  interpolate(f, [from, Math.max(to, from + 0.001)], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: (t) => t * t * (3 - 2 * t) });
 /** Lands with a small overshoot, like something set down by hand. */
 export const settle = (f: number, from: number, to: number) => {
   const t = interpolate(f, [from, to], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
@@ -54,19 +61,22 @@ export interface CamKey {
 
 /** The camera: eased moves between keys, a slow constant push, and the slight sway of a hand. */
 export function useCamera(keys: CamKey[], push = 1) {
-  const { f, id, dur } = useShot();
+  const { f, id, dur, drift, hold } = useShot();
   let cur = { x: keys[0]?.x ?? 960, y: keys[0]?.y ?? 540, z: keys[0]?.z ?? 1 };
   for (const k of keys.slice(1)) {
     const p = easeInOut(f, k.at, k.at + (k.over ?? 34));
     if (p > 0) cur = { x: cur.x + (k.x - cur.x) * p, y: cur.y + (k.y - cur.y) * p, z: cur.z + (k.z - cur.z) * p };
   }
   const t = f / 80;
-  const slide = (rand(`${id}sl`) > 0.5 ? 1 : -1) * Math.min(26, dur * 0.12) * push;
+  // The same speed in every shot, and the same way across a cut: a change of direction is something the eye reads.
+  const slide = (drift ?? (rand(`${id}sl`) > 0.5 ? 1 : -1)) * Math.min(26, dur * 0.12) * push;
   const u = f / Math.max(1, dur) - 0.5;
+  // Everything has been said here but the talk goes on: lean in, slowly, on what it is about.
+  const lean = hold ? sway(f, hold.at, hold.at + hold.over) : 0;
   return {
-    x: cur.x + slide * u + noise2D(`${id}x`, t, 0) * 5,
-    y: cur.y + noise2D(`${id}y`, 0, t) * 4,
-    z: cur.z * (1 + 0.0062 * push * (Math.max(-10, f) / 30)),
+    x: cur.x + slide * u + noise2D(`${id}x`, t, 0) * 5 + (hold ? (hold.x - 960) * hold.by * 1.3 * lean : 0),
+    y: cur.y + noise2D(`${id}y`, 0, t) * 4 + (hold ? (hold.y - 540) * hold.by * 0.6 * lean : 0),
+    z: cur.z * (1 + 0.0062 * push * (Math.max(-10, f) / 30)) * (1 + (hold?.by ?? 0) * lean),
     r: noise2D(`${id}r`, t * 0.6, 3) * 0.22,
   };
 }
@@ -110,7 +120,7 @@ const STOCK: Record<Stock, { color: string; lines: string | null }> = {
 
 /**
  * A sheet of paper lying on the desk: texture, a curl of light, a contact shadow and a soft one.
- * It lands when the shot starts, unless the shot arrived with a camera move that carries it in.
+ * It lies there when the shot starts; one that comes later (`at`) is set down.
  */
 export const Sheet: React.FC<{
   x: number;
@@ -127,9 +137,9 @@ export const Sheet: React.FC<{
   style?: React.CSSProperties;
   children?: React.ReactNode;
 }> = ({ x, y, w, h, stock = "plain", tilt, seed, at, under = 0, fix = null, land, style, children }) => {
-  const { f, pre, enter, first } = useShot();
+  const { f, pre } = useShot();
   const rot = tilt ?? (rand(`${seed}rot`) - 0.5) * 1.6;
-  const lands = land ?? (at !== undefined || (!first && enter.kind === "cut"));
+  const lands = land ?? at !== undefined;
   const t0 = at ?? -pre;
   const p = lands ? settle(f, t0, t0 + 13) : 1;
   const o = lands ? interpolate(f, [t0, t0 + 4], [at === undefined ? 0.35 : 0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) : 1;
@@ -204,12 +214,12 @@ export const Heading: React.FC<{ text: string | null; x?: number; y?: number; w?
   text ? <div style={{ position: "absolute", left: x, top: y, width: w, fontFamily: serif, fontWeight: 600, fontSize: text.length > 44 ? size * 0.84 : size, lineHeight: 1.08, color: C.ink }}>{text}</div> : null;
 
 /** Late sun through a window, drifting as slowly as it does. It ties every shot to one room. */
-const WindowLight: React.FC = () => {
+const WindowLight: React.FC<{ strength: number }> = ({ strength }) => {
   const f = useCurrentFrame();
   const x = Math.sin(f / 900) * 130 + noise2D("light", f / 500, 0) * 60;
   const breathe = 0.9 + 0.1 * noise2D("cloud", f / 260, 1);
   return (
-    <AbsoluteFill style={{ mixBlendMode: "soft-light", opacity: breathe }}>
+    <AbsoluteFill style={{ mixBlendMode: "soft-light", opacity: breathe * strength }}>
       <div
         style={{
           position: "absolute",
@@ -227,12 +237,12 @@ const WindowLight: React.FC = () => {
  * Lens and film, over the whole picture: light, vignette and grain that moves. The grain is just enough
  * to stop the soft gradients from banding: at twice this strength it took most of the file's bits.
  */
-export const Finish: React.FC<{ light?: boolean }> = ({ light = true }) => {
+export const Finish: React.FC<{ light?: number }> = ({ light = 1 }) => {
   const f = useCurrentFrame();
   const g = Math.floor(f / 2);
   return (
     <AbsoluteFill style={{ pointerEvents: "none" }}>
-      {light ? <WindowLight /> : null}
+      {light > 0 ? <WindowLight strength={light} /> : null}
       <AbsoluteFill style={{ background: "radial-gradient(ellipse 78% 82% at 50% 47%, rgba(40,27,10,0) 52%, rgba(40,27,10,0.30) 100%)" }} />
       <AbsoluteFill style={{ backgroundImage: TEX.grain, backgroundSize: "512px 512px", backgroundPosition: `${(seedOf(`gx${g}`) % 512)}px ${(seedOf(`gy${g}`) % 512)}px`, opacity: 0.09 }} />
     </AbsoluteFill>

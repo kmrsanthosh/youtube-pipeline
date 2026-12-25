@@ -24,6 +24,21 @@ describe("publish schedule", () => {
     expect(next(sunday, "2026-12-23T00:00:00Z", ["2026-12-27T15:00:00Z"])).toBe("2027-01-03T15:00:00.000Z");
   });
 
+  it("treats a week as taken whatever day or hour its video is on", () => {
+    // Monday 21 December to Sunday 27 December, New York time.
+    for (const at of ["2026-12-21T05:00:00Z", "2026-12-26T18:00:00Z", "2026-12-28T04:59:00Z"]) expect(next(sunday, "2026-12-23T00:00:00Z", [at])).toBe("2027-01-03T15:00:00.000Z");
+    // A minute either side belongs to the weeks next to it.
+    for (const at of ["2026-12-21T04:59:00Z", "2026-12-28T05:00:00Z"]) expect(next(sunday, "2026-12-23T00:00:00Z", [at])).toBe("2026-12-27T15:00:00.000Z");
+  });
+
+  it("queues film after film, one a week, and fills a gap first", () => {
+    const taken: string[] = [];
+    for (let i = 0; i < 12; i++) taken.push(next(sunday, "2026-12-23T00:00:00Z", taken));
+    expect(taken.slice(0, 3)).toEqual(["2026-12-27T15:00:00.000Z", "2027-01-03T15:00:00.000Z", "2027-01-10T15:00:00.000Z"]);
+    expect(taken[11]).toBe("2027-03-14T14:00:00.000Z"); // across the clock change
+    expect(next(sunday, "2026-12-23T00:00:00Z", taken.filter((_, i) => i !== 1))).toBe("2027-01-03T15:00:00.000Z");
+  });
+
   it("uses New York's weekday, not UTC's", () => {
     // 02:00 UTC on Saturday is still Friday evening in New York.
     expect(next({ day: "friday", time: "22:00" }, "2027-01-09T02:00:00Z")).toBe("2027-01-09T03:00:00.000Z");

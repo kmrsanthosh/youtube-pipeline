@@ -1,5 +1,5 @@
 ---
-version: 5
+version: 6
 ---
 Plan the documentary from the dossier provided.
 
@@ -8,13 +8,14 @@ Plan the documentary from the dossier provided.
 {{structureList}}
 3. Write a working title in one of the channel's title shapes: {{titleShapes}}. The last title shapes used were: {{recentShapes}}; use a different one.
 4. Design one calculation that helps answer the central question: a comparison that changes how the viewer reads an important fact. Use two to four verified inputs with compatible units, periods and definitions. In "limits", say what it does not show (that fees equal two thirds of profit does not make them two thirds of the profit). List each input with its value and the claim id or data-series point (e.g. "D1@2023") it comes from, then give the arithmetic as an expression over the input names (+ - * / and parentheses only). Code converts every input to whole units ($3.3 billion becomes 3,300,000,000; 41% becomes 0.41) and computes the result; don't state it yourself, and don't put conversion factors in the expression. Give resultUnit as "percent", "USD", "times" and so on.
-5. Lay out the beats as a story, not a tour of the topic. Look first for a person in it: whoever made the decision, found the thing out, or paid for it. If the dossier has one, the film follows them, and the mechanism is explained when it gets in their way or gives them away. Someone wants something, something stands in the way, and each beat changes what the viewer believes. Between any two beats the link should be "but" or "therefore"; if it is only "and then", cut one or reorder them. In each beat's purpose, write the question it opens and the one it answers. Retention rules:
+5. Lay out the beats as a story, not a tour of the topic. Look first for a person in it: whoever made the decision, found the thing out, or paid for it. If the dossier has one, the film follows them, and the mechanism is explained when it gets in their way or gives them away. Someone wants something, something stands in the way, and each beat changes what the viewer believes. Between any two beats the link should be "but" or "therefore"; if it is only "and then", cut one or reorder them. In each beat's purpose, write the question it opens and the one it answers. Each beat should create the need for the next: finish it with the viewer wanting the very thing the next one brings, the way "it works, but nobody can pay for it" makes room for the price. Test the order by swapping two beats; if nothing breaks, one of them isn't doing its job. Retention rules:
    - pay off the title's promise within the first 5–10 seconds, with no logo or slow intro;
    - the central question and what's at stake within 30 seconds;
    - each section has a question, a discovery and a consequence. Let some questions close completely, and open the next when the consequence gives a real reason to ask it;
    - put the discovery that most changes the viewer's understanding at the turn, where the evidence before it makes its importance clear. The opening shows the puzzle; don't withhold context just to create suspense;
    - three to five beats carried by a documented scene or a concrete process: who acted, where, when, and what changed, all supported by claims. Return to an earlier scene when later evidence changes its meaning;
    - when the business has premises (a restaurant, store, warehouse or factory) and the claims support it, give one beat to that one place taken apart piece by piece: the land, the building, what is inside, the people, and who owns, pays for or earns from each. The film shows it as a model that opens up, and can return to it when a later fact changes what a piece means;
+   - let the beats differ in weight: a quick one after a heavy one, one thing that happens in seconds and one that is given time. Two long explanations in a row lose people even when each is good;
    - leave out good facts that don't serve the thesis;
    - end on the answer to the thesis, with no "like and subscribe" padding.
    Target {{minMinutes}}–{{maxMinutes}} minutes; the story sets the length. Each beat lists the claim ids it uses.

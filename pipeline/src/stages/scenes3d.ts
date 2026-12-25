@@ -37,7 +37,7 @@ export const scenes3dStage: Stage = {
     if (!bin) return finish("Blender not found; 3D shots use Remotion (set blender.command in config.yaml)");
 
     // The same direction the render uses: when each bar is named, and how the shot arrives and leaves.
-    const { shots } = buildRenderProps(ctx).props;
+    const { shots } = buildRenderProps(ctx, { planned: true }).props;
     const wanted = shots
       .map((s, i) => ({ s, next: shots[i + 1]?.enter }))
       .filter((x) => x.s.data.type === "scene3d")

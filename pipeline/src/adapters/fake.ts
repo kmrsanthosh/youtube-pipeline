@@ -191,12 +191,12 @@ export class FakeLlm implements LlmClient {
       case "script":
         return {
           paragraphs: [
-            { id: "x", beat: 0, text: "In about two minutes you'll have a tagged note in Notely and an export of everything you've written. I tested this on the Notely web app today, so the buttons you see are the real ones.", claims: ["c1"], visualOnly: false },
-            { id: "x", beat: 1, text: "First, open a blank note. On the Your notes page, click New note.", claims: ["c1"], visualOnly: false },
-            { id: "x", beat: 2, text: "Now give it something to hold. Type a title, then the body, and pick a tag from the Tag menu. I went with Personal.", claims: ["c1"], visualOnly: false },
-            { id: "x", beat: 3, text: "Time to save. The docs say to click Save. There is no Save button. The button is called Save note, which cost me one failed click, so now it costs you none.", claims: ["c2", "c7"], visualOnly: false },
-            { id: "x", beat: 4, text: "Last step, the export. It isn't on the note. Open Settings, then choose Export notes.", claims: ["c3"], visualOnly: false },
-            { id: "x", beat: 5, text: "And there it is: the export page confirms the note is ready. The whole job took 7 actions. The only surprise was that renamed Save button, which is exactly the kind of thing the docs forget to mention.", claims: ["c4", "c5", "c8"], visualOnly: false },
+            { id: "x", beat: 0, text: "In about two minutes you'll have a tagged note in Notely and an export of everything you've written. I tested this on the Notely web app today, so the buttons you see are the real ones.", claims: ["c1"], visualOnly: false, hold: false },
+            { id: "x", beat: 1, text: "First, open a blank note. On the Your notes page, click New note.", claims: ["c1"], visualOnly: false, hold: false },
+            { id: "x", beat: 2, text: "Now give it something to hold. Type a title, then the body, and pick a tag from the Tag menu. I went with Personal.", claims: ["c1"], visualOnly: false, hold: false },
+            { id: "x", beat: 3, text: "Time to save. The docs say to click Save. There is no Save button. The button is called Save note, which cost me one failed click, so now it costs you none.", claims: ["c2", "c7"], visualOnly: false, hold: false },
+            { id: "x", beat: 4, text: "Last step, the export. It isn't on the note. Open Settings, then choose Export notes.", claims: ["c3"], visualOnly: false, hold: false },
+            { id: "x", beat: 5, text: "And there it is: the export page confirms the note is ready. The whole job took 7 actions. The only surprise was that renamed Save button, which is exactly the kind of thing the docs forget to mention.", claims: ["c4", "c5", "c8"], visualOnly: false, hold: false },
           ],
           cutMemo: [{ item: "Keyboard shortcuts", reason: "Not in the docs we checked; untested." }],
         };
@@ -341,11 +341,11 @@ export class FakeLlm implements LlmClient {
       case "script":
         return done({
           paragraphs: [
-            { id: "x", beat: 0, text: "A Northgate membership card costs $65 a year. Last year, membership fees came to $3.3 billion. Operating income was $4.9 billion. Put those side by side, and the fees equal about 67 percent of the profit.", claims: ["c10", "c1", "c2"], visualOnly: false },
-            { id: "x", beat: 1, text: "The company says it keeps its markup on goods at or below 14 percent. By the end of fiscal 2025 it ran 612 warehouses.", claims: ["c7", "c3"], visualOnly: false },
+            { id: "x", beat: 0, text: "A Northgate membership card costs $65 a year. Last year, membership fees came to $3.3 billion. Operating income was $4.9 billion. Put those side by side, and the fees equal about 67 percent of the profit.", claims: ["c10", "c1", "c2"], visualOnly: false, hold: false },
+            { id: "x", beat: 1, text: "The company says it keeps its markup on goods at or below 14 percent. By the end of fiscal 2025 it ran 612 warehouses.", claims: ["c7", "c3"], visualOnly: false, hold: false },
             // Deliberate error for the repair loop: 80% is in no claim.
-            { id: "x", beat: 2, text: "In September 2024 the basic fee rose from $60 to $65, the first increase since 2017. Around 80% of members said they did not mind.", claims: ["c10"], visualOnly: false },
-            { id: "x", beat: 3, text: "In the words of its chief executive, \"We are a membership business that happens to sell groceries.\" Back in fiscal 2021, fees were $2.1 billion against operating income of $3.0 billion.", claims: ["c6", "c4", "c5"], visualOnly: false },
+            { id: "x", beat: 2, text: "In September 2024 the basic fee rose from $60 to $65, the first increase since 2017. Around 80% of members said they did not mind.", claims: ["c10"], visualOnly: false, hold: false },
+            { id: "x", beat: 3, text: "In the words of its chief executive, \"We are a membership business that happens to sell groceries.\" Back in fiscal 2021, fees were $2.1 billion against operating income of $3.0 billion.", claims: ["c6", "c4", "c5"], visualOnly: false, hold: false },
           ],
           cutMemo: [{ item: "The renewal rate", reason: "The only quote for it failed the quote check." }],
         });
@@ -366,17 +366,17 @@ export class FakeLlm implements LlmClient {
         if (req.label === "editor") {
           return done({
             paragraphs: [
-              { id: "p1", beat: 0, text: "This card costs $65 a year. It buys you nothing. It lets you in. Last year, cards like it brought Northgate Wholesale $3.3 billion. The whole company's operating income was $4.9 billion. So the card money equals about 67 percent of the profit. Not a slice of it; clubs have bills too. But it does raise a question. What exactly is the grocery store for?", claims: ["c10", "c1", "c2"], visualOnly: false },
-              { id: "p2", beat: 1, text: "Start with the cart. The company says it keeps its markup on goods at or below 14 percent. So the markup is low on purpose. And the order matters: you pay the annual fee, and then you fill your cart. By the end of fiscal 2025, that was happening in 612 warehouses.", claims: ["c7", "c3"], visualOnly: false },
-              { id: "p3", beat: 2, text: "In September 2024 the basic fee went from $60 to $65. It was the first increase since 2017. Seven years is a long time to leave a price alone. Around 80% of members said they did not mind.", claims: ["c10"], visualOnly: false },
-              { id: "p4", beat: 3, text: "Its chief executive put it plainly: \"We are a membership business that happens to sell groceries.\" The older filings agree. Back in fiscal 2021, fees were $2.1 billion against operating income of $3.0 billion. So what is the grocery store for? It's the reason you keep the card.", claims: ["c6", "c4", "c5"], visualOnly: false },
+              { id: "p1", beat: 0, text: "This card costs $65 a year. It buys you nothing. It lets you in. Last year, cards like it brought Northgate Wholesale $3.3 billion. The whole company's operating income was $4.9 billion. So the card money equals about 67 percent of the profit. Not a slice of it; clubs have bills too. But it does raise a question. What exactly is the grocery store for?", claims: ["c10", "c1", "c2"], visualOnly: false, hold: false },
+              { id: "p2", beat: 1, text: "Start with the cart. The company says it keeps its markup on goods at or below 14 percent. So the markup is low on purpose. And the order matters: you pay the annual fee, and then you fill your cart. By the end of fiscal 2025, that was happening in 612 warehouses.", claims: ["c7", "c3"], visualOnly: false, hold: true },
+              { id: "p3", beat: 2, text: "In September 2024 the basic fee went from $60 to $65. It was the first increase since 2017. Seven years is a long time to leave a price alone. Around 80% of members said they did not mind.", claims: ["c10"], visualOnly: false, hold: false },
+              { id: "p4", beat: 3, text: "Its chief executive put it plainly: \"We are a membership business that happens to sell groceries.\" The older filings agree. Back in fiscal 2021, fees were $2.1 billion against operating income of $3.0 billion. So what is the grocery store for? It's the reason you keep the card.", claims: ["c6", "c4", "c5"], visualOnly: false, hold: false },
             ],
           });
         }
         this.repairs++;
         return done({
           paragraphs: [
-            { id: "p3", beat: 2, text: "In September 2024 the basic fee went from $60 to $65. It was the first increase since 2017. Seven years is a long time to leave a price alone. And in one survey of 2,000 members, 41% said the fee made them shop more often. To get their money's worth, presumably.", claims: ["c10", "c12"], visualOnly: false },
+            { id: "p3", beat: 2, text: "In September 2024 the basic fee went from $60 to $65. It was the first increase since 2017. Seven years is a long time to leave a price alone. And in one survey of 2,000 members, 41% said the fee made them shop more often. To get their money's worth, presumably.", claims: ["c10", "c12"], visualOnly: false, hold: false },
           ],
         });
       case "visual_plan":
@@ -503,6 +503,8 @@ function shot(paragraph: string, anchor: string, type: string, o: { scene?: { ki
     doodle: null,
     photoQuery: null,
     note: o.note ?? null,
+    arrives: "auto",
+    returnsTo: null,
     caption: o.caption ?? null,
     text: o.text ?? null,
     emphasis: o.emphasis ?? null,

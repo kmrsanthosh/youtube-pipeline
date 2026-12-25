@@ -1,5 +1,5 @@
 ---
-version: 2
+version: 3
 ---
 Write a Short cut from this documentary: a stand-alone mini-story told in the narrator's voice, for viewers who've never heard of the channel. It must make sense with no context and make people want the full video.
 
@@ -12,6 +12,8 @@ Structure, as segments in order:
 Rules:
 - Every fact and number comes from the claims listed; cite them per segment. Same humor rules as the long video.
 - For each segment, pick the shot from the long video that best fits (by id), or null.
+- Simple words, short sentences, one promise. Say what happened, not how it makes anyone feel.
+- One change of pace: quick up to the payoff, then the payoff as a short sentence alone at the end of its segment.
 - No retention tricks: no cutting off mid-sentence, no fake mistakes, no rage-bait.
 - Also write: a YouTube title under 60 characters that names the subject early, since Shorts are searched too (no clickbait), an on-screen hook of at most 6 words for the first two seconds, and a TikTok/Facebook caption under 150 characters with at most five hashtags.
 

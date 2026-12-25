@@ -1,12 +1,13 @@
 // Direction: decides when each thing on screen happens (on the word that names it), how one shot
 // becomes the next, and what is heard at that moment. Picture and sound read the same decisions,
 // so a pencil is heard exactly while its line is drawn.
-import { seedOf } from "../render/seed";
 import { displayDate } from "../render/shots/dates";
-import { CUT, GROW, LAND, SWEEP, cuesOf, elementCount, lead, noteFrame } from "../render/timing";
-import type { Enter, RenderShot, ShotData } from "../render/types";
+import { LAND, SWEEP, cuesOf, elementCount, lead } from "../render/timing";
+import type { RenderShot, ShotData } from "../render/types";
 import type { SfxEvent } from "./audio/mix";
+import { WHOOSH_PEAK } from "./audio/sfx";
 import { findNumbers } from "./checks/numbers";
+import { settledAt } from "./cuts";
 import type { Paragraph } from "./schemas";
 
 export interface SpokenWord {
@@ -206,22 +207,6 @@ export function planCues(d: ShotData, words: SpokenWord[], duration: number): nu
 
 const clamp = (v: number, lo: number, hi: number) => Math.round(Math.max(lo, Math.min(Math.max(lo, hi), v)));
 
-/**
- * How each shot arrives: one picture melts into the next while both keep moving. Quick in the fast
- * opening, slower at a chapter. No whips, zooms or sliding paper: a move the viewer notices is a move
- * away from the story.
- */
-export function planEnter(shots: Pick<RenderShot, "id" | "data" | "durationInFrames">[], _seed = ""): Enter[] {
-  return shots.map((s, i) => {
-    const prev = shots[i - 1];
-    if (!prev) return CUT;
-    const want = s.data.type === "chapter" || prev.data.type === "chapter" ? 22 : ["photo", "footage"].includes(s.data.type) && ["photo", "footage"].includes(prev.data.type) ? 10 : 15;
-    // Never more than a quarter of the shorter shot, or it would be all transition.
-    const frames = Math.min(want, Math.floor(Math.min(s.durationInFrames, prev.durationInFrames) / 4));
-    return frames < 4 ? CUT : { kind: "fade", dir: [0, 0], frames };
-  });
-}
-
 /** Chapters that get a card: not the cold open, and never two close together. */
 export function chapterCards(chapters: { title: string; beatIndex: number }[], paragraphs: Paragraph[], minWords = 90): { paragraph: string; title: string; index: number }[] {
   const out: { paragraph: string; title: string; index: number }[] = [];
@@ -248,29 +233,67 @@ export function eveningSpans(chapterStarts: number[], end: number): [number, num
   return chapterStarts.flatMap((from, i): [number, number][] => (n >= 3 && i > 0 && i < n - 1 && i / (n - 1) >= 0.45 ? [[from, chapterStarts[i + 1] ?? end]] : []));
 }
 
-/** Shots where nothing new has happened for a while, counted from their last change. */
+/**
+ * Shots where nothing new has happened for a while, counted from their last change. A camera that is
+ * closing in buys time, but not forever.
+ */
 export function heldTooLong(shots: RenderShot[], fps: number, limit = 4): { id: string; atMs: number; seconds: number }[] {
   return shots.flatMap((s) => {
     const d = s.data;
-    if (["photo", "footage", "chapter", "map", "scene", "zoom", "doodle"].includes(d.type)) return []; // pictures are looked at, not read
+    const done = settledAt(s);
+    if (done === null) return []; // pictures are looked at, not read
     const cues = cuesOf(s);
-    const busy = d.type === "chart" && d.kind === "line" ? 110 : d.type === "insight" || d.type === "change" ? 50 : d.type === "cutout" ? 34 : GROW;
     // Nothing on it yet: an empty chart waiting for its first bar is dead air too.
     if (["chart", "scene3d", "insight", "flow", "timeline"].includes(d.type) && Math.min(...cues) / fps > limit) return [{ id: s.id, atMs: (s.startFrame / fps) * 1000, seconds: Math.min(...cues) / fps }];
-    const done = Math.max(Math.max(...cues) + busy, s.note ? noteFrame(cues, s.durationInFrames) + 26 : 0);
     const reading = d.type === "document" ? d.quote.split(/\s+/).length / 3 : 0;
     const seconds = (s.durationInFrames - done) / fps;
-    return seconds > Math.max(limit, reading) ? [{ id: s.id, atMs: ((s.startFrame + done) / fps) * 1000, seconds }] : [];
+    const moving = s.hold || s.framing; // a camera closing in, or a photograph behind the type
+    return seconds > Math.max(moving ? limit * 1.75 : limit, reading) ? [{ id: s.id, atMs: ((s.startFrame + done) / fps) * 1000, seconds }] : [];
   });
 }
 
-/** Everything heard besides the voice and the music: a page for a new chapter, a pen on a real document. */
+/** How far before the film's own answer everything falls silent, in seconds. */
+export const HUSH = 0.55;
+
+/**
+ * Everything heard besides the voice and the music. Each sound has one job, and most cuts have none:
+ * a page for a new chapter, a pen on a real document, air when the camera really falls through it, a soft
+ * tap for each thing in a list, and, for the film's one answer, a rise that stops dead before it lands.
+ */
 export function planSfx(shots: RenderShot[], fps: number): SfxEvent[] {
-  const out: SfxEvent[] = [];
-  for (const s of shots) {
+  const out: (SfxEvent & { rank: number })[] = [];
+  let beat: { at: number; step: number; n: number } | null = null;
+  for (const [i, s] of shots.entries()) {
     const at = (frame: number) => Math.max(0, ((s.startFrame + frame) / fps) * 1000);
-    if (s.data.type === "chapter") out.push({ atMs: at(-lead(s.enter)), kind: "page", gainDb: -6 });
-    if (s.data.type === "document") out.push({ atMs: at(cuesOf(s)[0]!), kind: "marker", seconds: SWEEP / fps + 0.2, gainDb: -2 });
+    const cues = cuesOf(s);
+    const cut = at(-lead(s.enter));
+    if (s.data.type === "chapter") out.push({ atMs: cut, kind: "page", gainDb: -6, rank: 3 });
+    if (s.data.type === "document") out.push({ atMs: at(cues[0]!), kind: "marker", seconds: SWEEP / fps + 0.2, gainDb: -2, rank: 1 });
+    if (s.data.type === "insight") {
+      const answer = at(cues.at(-1)!);
+      // Waiting, silence, landing. It starts no earlier than the last input, so it never talks over one.
+      const rise = Math.min(2.4, (cues.at(-1)! - Math.max(...cues.slice(0, -1))) / fps - HUSH);
+      if (rise >= 0.8) out.push({ atMs: answer - (HUSH + rise) * 1000, kind: "riser", seconds: rise, gainDb: -3, rank: 4 });
+      out.push({ atMs: answer, kind: "thump", gainDb: -5, rank: 4 });
+    }
+    if (s.data.type === "zoom") {
+      // Loudest where the fall is fastest: halfway from the town to the site.
+      const peak = at((cues[1]! + cues[2]!) / 2);
+      const seconds = Math.min(3.2, Math.max(1.6, (cues[2]! - cues[1]!) / fps));
+      out.push({ atMs: peak - seconds * 1000 * WHOOSH_PEAK, kind: "whoosh", seconds, gainDb: -2, rank: 3 });
+    }
+    // A list keeps time. Its taps stay even when a cut is a frame or two off, because the ear counts.
+    const next = shots[i + 1];
+    const first = s.enter?.why !== "list" && next?.enter?.why === "list";
+    if (first || s.enter?.why === "list") {
+      const step: number = beat?.step ?? (next ? (next.startFrame - lead(next.enter)) / fps * 1000 - cut : 0);
+      const even: number = beat && Math.abs(beat.at + step - cut) <= 80 ? beat.at + step : cut;
+      const n: number = beat ? beat.n + 1 : 0;
+      out.push({ atMs: even, kind: "tap", gainDb: -4, semis: [0, 1, -1][n % 3]!, pan: n % 2 ? 0.25 : -0.25, rank: 2 });
+      beat = { at: even, step, n };
+    } else beat = null;
   }
-  return out;
+  // One thing at a time: a lesser sound gives way to whatever matters more beside it.
+  const clash = (a: (typeof out)[number], b: (typeof out)[number]) => a !== b && b.rank > a.rank && Math.abs(a.atMs - b.atMs) < 1500;
+  return out.filter((e) => !out.some((o) => clash(e, o))).sort((a, b) => a.atMs - b.atMs).map(({ rank: _rank, ...e }) => e);
 }

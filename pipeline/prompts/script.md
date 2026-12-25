@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 ---
 Write the narration script for the outline provided, using only facts from the verified claims.
 
@@ -10,12 +10,14 @@ Rules:
 - Attribute opinions and allegations ("according to the SEC complaint").
 - Use the computed insight: its result is {{insightResult}} {{insightUnit}}. Explain how it was worked out in plain words.
 - Mark a paragraph visualOnly if it only makes sense with the picture ("as you can see here"), so the podcast edition can replace it. Keep these rare.
-- Write for the ear and for a TV across the room: spoken signposts, one idea per sentence, varied sentence length.
-- Open inside the puzzle: the first sentence is a concrete, checkable, odd fact, with no greeting, no "imagine" and no "in this video". By the fourth sentence the viewer should have a question they want answered. When the claims document a moment, open inside it: this place, this person, what they did, what happened next, in plain past or present tense, and let the odd fact be what happens. Pictures there are cut every two or three seconds, so make the first sentences short and give each one something to look at.
+- Write for the ear and for a TV across the room: plain everyday words, spoken signposts, one idea per sentence, varied sentence length. If a twelve-year-old would stop at a word, use a simpler one or explain it in the same breath.
+- Open inside the puzzle: the first sentence is a concrete, checkable, odd fact, with no greeting, no "imagine" and no "in this video". By the fourth sentence the viewer should have a question they want answered: one question, not three. A stranger who knows nothing about the company must understand the opening. When the claims document a moment, open inside it: this place, this person, what they did, what happened next, in plain past or present tense, and let the odd fact be what happens. Pictures there are cut every two or three seconds, so make the first sentences short and give each one something to look at.
 - Connect events through documented decisions, incentives and consequences. Use causal words ("so", "because", "which meant") only where the claims support the cause; where they show only timing, say only that. Keep the narrator's inference apart from established fact. If two paragraphs could be swapped without anyone noticing, one of them isn't doing its job.
 - Deal honestly with the strongest evidence against the thesis (in the outline as "against"), and say what the calculation does not show ("limits") in a few plain words where it is revealed.
 - Give a number something to stand next to the first time it appears (last year's, a rival's, what it is per person), when the claims allow it. Never more than two numbers in a sentence. Put the number that matters at the end of its sentence, where the ear keeps it.
 - Before an important reveal, set up a reasonable expectation from facts the viewer already has. Never claim to know what everyone believes.
+- hold: true leaves about a second and a half of silence after a paragraph, with the music out as well. Silence is what tells a viewer that something mattered, so use it two or three times in the film, only after a paragraph whose last sentence is short and changes how everything before it looks (the answer, the cost to a person, the line that turns the story). Never in the first thirty seconds, never on a joke or a transition, never on the last paragraph. When in doubt, false.
+- Change pace on purpose. After a winding explanation, a short paragraph; before a big moment, slow down. Once or twice in the film, when the claims give you three to five filmable things, name them in a quick list, each in a few words ("The trucks. The boxes. The people who tape them shut."): the picture cuts on each one. Let the last be the one that breaks the pattern or carries the point, and stay on it.
 - Write for a partnership with the picture. Let it show the visible details while the words say why they matter; name the object or source when the viewer needs to know what they are looking at. A complex explanation may stay with one diagram for several sentences. Let a big number have a short sentence to itself.
 - Concrete things carry the opening and the close, and they should be things a camera could film: a particular shop, a queue, a price on a board, a page in a filing. The film is cut from real photographs, archive film and documents, so give it real places and things to look at. If the opening turns on one of them, let the close come back to it, changed by what we now know.
 - The last paragraph answers the question the first one raised, in plain words, and ends on a line worth repeating.

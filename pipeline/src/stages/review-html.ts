@@ -46,7 +46,7 @@ export function renderReviewHtml(d: {
         .join("");
       const iss = issuesBy.get(p.id) ?? [];
       return `<section class="para ${iss.some((i) => i.severity === "block") ? "has-block" : iss.length ? "has-warn" : ""}">
-        <div class="pid">${esc(p.id)}<br><span>beat ${p.beat}</span>${p.visualOnly ? "<br><span>visual only</span>" : ""}</div>
+        <div class="pid">${esc(p.id)}<br><span>beat ${p.beat}</span>${p.visualOnly ? "<br><span>visual only</span>" : ""}${p.hold ? "<br><span>silence after</span>" : ""}</div>
         <div class="body">
           <p>${esc(p.text)}</p>
           ${iss.length ? `<ul class="issues">${iss.map(issueRow).join("")}</ul>` : ""}

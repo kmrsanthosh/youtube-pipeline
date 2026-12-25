@@ -25,14 +25,18 @@ interface Result {
 }
 
 export class OpenverseSearch implements ImageSearch {
-  readonly name = "openverse";
+  readonly name: string;
   readonly prefix = "openverse:";
   private restUntil = 0;
   private token: { value: string; until: number } | null = null;
   constructor(
     private readonly userAgent: string,
     private readonly app?: { id: string; secret: string },
-  ) {}
+    /** Only one of its collections, asked for on its own: among 800 million pictures a small one is rarely in the first dozen. */
+    private readonly source?: string,
+  ) {
+    this.name = source ? `openverse (${source})` : "openverse";
+  }
 
   private async auth(): Promise<Record<string, string>> {
     if (!this.app) return {};
@@ -52,7 +56,7 @@ export class OpenverseSearch implements ImageSearch {
 
   async search(query: string): Promise<ImageCandidate[]> {
     if (Date.now() < this.restUntil) return [];
-    const params = new URLSearchParams({ q: query, license: "cc0,by,pdm", page_size: "12", mature: "false" });
+    const params = new URLSearchParams({ q: query, license: "cc0,by,pdm", page_size: this.source ? "6" : "12", mature: "false", ...(this.source ? { source: this.source } : { excluded_source: "stocksnap" }) });
     const res = await fetch(`${API}?${params}`, { headers: { "User-Agent": this.userAgent, ...(await this.auth()) }, signal: AbortSignal.timeout(30_000) });
     if (res.status === 429) this.restUntil = Date.now() + Math.max(600, Number(res.headers.get("retry-after")) || 0) * 1000; // asked to slow down
     if (!res.ok) throw new Error(`Openverse HTTP ${res.status}`);
@@ -61,14 +65,16 @@ export class OpenverseSearch implements ImageSearch {
       const name = NAME[r.license];
       // Wikimedia is searched directly, with better metadata.
       if (!name || r.source === "wikimedia" || (r.width ?? 0) < 1000) return [];
+      // StockSnap's own size is listed, but the file linked is 960 pixels wide: enough for a print on the desk.
+      const scale = /\/960w\//.test(r.url) ? 960 / r.width! : 1;
       return [{
         title: r.title?.trim() || "Untitled",
         pageUrl: r.foreign_landing_url,
         downloadUrl: r.url,
         previewUrl: r.thumbnail ?? r.url,
         via: r.source ? r.source.charAt(0).toUpperCase() + r.source.slice(1) : "Openverse",
-        width: r.width ?? 0,
-        height: r.height ?? 0,
+        width: Math.round((r.width ?? 0) * scale),
+        height: Math.round((r.height ?? 0) * scale),
         mime: /\.png($|\?)/i.test(r.url) ? "image/png" : "image/jpeg",
         author: r.creator ?? null,
         license: r.license === "by" && r.license_version ? `${name} ${r.license_version}` : name,
@@ -101,12 +107,14 @@ export async function registerOpenverse(name: string, email: string): Promise<{ 
 /** Asks several archives at once and interleaves their answers. One archive failing doesn't lose the others. */
 export class CombinedSearch implements ImageSearch {
   readonly name = "archives";
+  failures = 0;
   private readonly from = new Map<string, ImageSearch>();
   constructor(private readonly parts: ImageSearch[]) {}
 
   async search(query: string): Promise<ImageCandidate[]> {
     const found = await Promise.allSettled(this.parts.map((p) => p.search(query)));
     const errors = found.flatMap((f, i) => (f.status === "rejected" ? [`${this.parts[i]!.name}: ${(f.reason as Error).message}`] : []));
+    this.failures += errors.length;
     if (errors.length === this.parts.length) throw new Error(errors.join("; "));
     for (const e of errors) log.warn(`photo search: ${e}`);
     const lists = found.map((f) => (f.status === "fulfilled" ? f.value : []));

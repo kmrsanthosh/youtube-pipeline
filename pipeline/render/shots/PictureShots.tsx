@@ -4,7 +4,8 @@ import { AbsoluteFill, Img, OffthreadVideo, interpolate, staticFile } from "remo
 import { rand, seedOf } from "../hand";
 import { Sheet, ease, useShot } from "../stage";
 import { C, mono, sans } from "../theme";
-import type { Backdrop, ShotData } from "../types";
+import { framed } from "../framing";
+import type { Backdrop, Framing, ShotData } from "../types";
 
 /** Nearly nothing: a real photograph should look like one, not like everything else on the desk. */
 export const GRADE = "contrast(1.04) saturate(0.95)";
@@ -33,20 +34,14 @@ const Shade: React.FC = () => <AbsoluteFill style={{ background: "linear-gradien
  * others lie on the desk as prints, so nothing is cropped away.
  */
 export const PhotoShot: React.FC<{ data: Extract<ShotData, { type: "photo" }>; note: string | null }> = ({ data, note }) => {
-  const { f, id, dur, pre } = useShot();
+  const { f, id, dur, pre, framing } = useShot();
   const aspect = data.aspect ?? 16 / 9;
   const focus = data.focus ?? { x: 0.5, y: 0.45 };
   const t = interpolate(f, [-pre, dur], [0, 1], { extrapolateRight: "clamp" });
-  const out = rand(`${id}dir`) > 0.72; // now and then pull back instead
-  const u = out ? 1 - t : t;
   if ((data.treatment ?? "full") === "full" && aspect >= 1.25) {
-    const z = 1.04 + 0.19 * u;
     return (
       <AbsoluteFill style={{ background: "#1B150D", overflow: "hidden" }}>
-        <Img
-          src={staticFile(data.src)}
-          style={{ position: "absolute", width: "100%", height: "100%", objectFit: "cover", objectPosition: `${focus.x * 100}% ${focus.y * 100}%`, filter: GRADE, transformOrigin: `${focus.x * 100}% ${focus.y * 100}%`, transform: `translate(${(0.5 - focus.x) * 150 * u}px, ${(0.5 - focus.y) * 90 * u}px) scale(${z})` }}
-        />
+        <Picture src={data.src} aspect={aspect} focus={focus} move={framing ?? plainMove(focus, (dur + pre) / 30)} filter={GRADE} />
         <Shade />
         <Label caption={data.caption} credit={data.credit} />
         {note ? <PhotoNote note={note} seed={seedOf(id)} /> : null}
@@ -56,6 +51,8 @@ export const PhotoShot: React.FC<{ data: Extract<ShotData, { type: "photo" }>; n
   // A tall or small picture is shown whole, with itself, out of focus, filling the rest of the frame.
   const h = Math.min(1000, 1560 / aspect);
   const w = h * aspect;
+  // Its push runs at the same speed as every other picture's, however long it stays.
+  const u = t * Math.min(1, (dur + pre) / 30 / 6);
   return (
     <AbsoluteFill style={{ background: "#14100A", overflow: "hidden" }}>
       <Img src={staticFile(data.src)} style={{ position: "absolute", width: "100%", height: "100%", objectFit: "cover", filter: "blur(38px) brightness(0.5) saturate(0.9)", transform: `scale(${1.2 + 0.05 * u})` }} />
@@ -69,15 +66,29 @@ export const PhotoShot: React.FC<{ data: Extract<ShotData, { type: "photo" }>; n
   );
 };
 
-/** A photograph filling the frame, darkened on one side for type. The type sits away from the subject. */
-export const Behind: React.FC<{ of: Backdrop; children: (side: "left" | "right") => React.ReactNode }> = ({ of, children }) => {
+/** A move for a picture nobody planned one for (Shorts, previews): in towards its subject, at the usual speed. */
+const plainMove = (focus: { x: number; y: number }, secs: number): Framing => {
+  const at = { x: 0.5 + (focus.x - 0.5) * 0.5, y: 0.5 + (focus.y - 0.5) * 0.5 };
+  return { from: { ...focus, z: 1.04 }, to: { ...at, z: 1.04 * (1 + Math.min(0.2, 0.02 * secs)) } };
+};
+
+/** A photograph filling the frame, moving as planned. It is scaled and shifted as one layer, so a slow move has no steps in it. */
+const Picture: React.FC<{ src: string; aspect: number; focus: { x: number; y: number }; move: Framing; filter: string }> = ({ src, aspect, focus, move, filter }) => {
   const { f, dur, pre } = useShot();
-  const t = interpolate(f, [-pre, dur], [0, 1], { extrapolateRight: "clamp" });
+  const p = framed(aspect, focus, move, (f + pre) / Math.max(1, dur + pre), dur + pre);
+  return <Img src={staticFile(src)} style={{ position: "absolute", left: 0, top: 0, width: p.w, height: p.h, maxWidth: "none", objectFit: "cover", filter, transformOrigin: "0 0", transform: `translate(${p.left}px, ${p.top}px) scale(${p.z})` }} />;
+};
+
+/**
+ * A photograph filling the frame, darkened on one side for type. The type sits away from the subject.
+ * Its colours are held down, so that the one warm thing in the frame is the word or figure that matters.
+ */
+export const Behind: React.FC<{ of: Backdrop; children: (side: "left" | "right") => React.ReactNode }> = ({ of, children }) => {
+  const { dur, pre, framing } = useShot();
   const side = of.focus.x >= 0.5 ? "left" : "right";
-  const at = `${of.focus.x * 100}% ${of.focus.y * 100}%`;
   return (
     <AbsoluteFill style={{ background: "#14100A", overflow: "hidden" }}>
-      <Img src={staticFile(of.src)} style={{ position: "absolute", width: "100%", height: "100%", objectFit: "cover", objectPosition: at, filter: `${GRADE} brightness(0.58)`, transformOrigin: at, transform: `scale(${1.05 + 0.09 * t})` }} />
+      <Picture src={of.src} aspect={of.aspect ?? 16 / 9} focus={of.focus} move={framing ?? plainMove(of.focus, (dur + pre) / 30)} filter="contrast(1.04) saturate(0.5) brightness(0.64)" />
       <AbsoluteFill style={{ background: `linear-gradient(${side === "left" ? 90 : 270}deg, rgba(12,9,5,0.82) 0%, rgba(12,9,5,0.56) 42%, rgba(12,9,5,0.05) 78%)` }} />
       {children(side)}
       <div style={{ position: "absolute", [side === "left" ? "right" : "left"]: 60, top: 40 }}><Credit text={of.credit} /></div>

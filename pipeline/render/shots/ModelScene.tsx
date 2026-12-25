@@ -236,6 +236,8 @@ export const Model: React.FC<{ d: S }> = ({ d }) => {
   const on = pieces.map((_, i) => ease(f, cue(i) - 4, cue(i) + 14));
   const lit: Lit = { land: 0, building: 0, equipment: 0, stock: 0, sign: 0, people: 0 };
   pieces.forEach((p, i) => (lit[p] = on[i]! * (1 - (on[i + 1] ?? 0))));
+  // The one the label points at, when the story is about one person.
+  const one = d.items.some((x) => x.single) ? (of === "warehouse" ? STAFF[of].length - 1 : 0) : -1;
   const any = Math.max(...Object.values(lit), 0);
   const rest = any * 0.42;
   // The roof is off from the first time the inside is named; the building is off the ground while the land is.
@@ -273,7 +275,10 @@ export const Model: React.FC<{ d: S }> = ({ d }) => {
               <Roof of={of} hot={lit.building} rest={rest * (1 - lit.building)} up={open * 1.5} opacity={1 - easeInOut(open, 0.25, 1)} />
               <Inside of={of} lit={lit} rest={rest * 0.8} id={id} />
               <group scale={0.5} position={[0, 0.06, 0]}>
-                <People max={8} at={STAFF[of].map(([x, z]) => ({ p: [x * 2, 0, z * 2] as V3, lit: 1 - rest * 0.8 * (1 - lit.people), hot: lit.people }))} />
+                <People max={8} at={STAFF[of].map(([x, z], i) => {
+                  const hot = one < 0 || i === one ? lit.people : 0;
+                  return { p: [x * 2, 0, z * 2] as V3, lit: 1 - rest * 0.8 * (1 - hot), hot };
+                })} />
               </group>
               <pointLight position={[0, h + (of === "restaurant" ? -0.25 : 0.5), 0.6]} intensity={of === "restaurant" ? 6 : 3.5} distance={5} decay={1.6} color="#FFD9A8" />
               <pointLight position={[-w * 0.3, h + (of === "restaurant" ? -0.25 : 0.5), 0.6]} intensity={of === "restaurant" ? 3 : 1.5} distance={4} decay={1.6} color="#FFD9A8" />

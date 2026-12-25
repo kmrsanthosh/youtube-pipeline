@@ -70,6 +70,8 @@ export const ShotBody: React.FC<{ shot: RenderShot }> = ({ shot }) => {
   }
 };
 
+const smooth = (t: number) => { const x = Math.max(0, Math.min(1, t)); return x * x * (3 - 2 * x); };
+
 /** Where the frame is during a transition: t runs 0 to 1, `out` for the shot that is leaving. */
 function move(e: Enter, t: number, dt: number, out: boolean): { style: React.CSSProperties; blur: [number, number]; shade: number } {
   const [dx, dy] = e.dir;
@@ -88,6 +90,7 @@ function move(e: Enter, t: number, dt: number, out: boolean): { style: React.CSS
         ? { style: { transform: `scale(${1 + t * 0.7})`, opacity: t < 0.5 ? 1 : 0 }, blur: [t * 26, t * 26], shade: 0 }
         : { style: { transform: `scale(${1.16 - t * 0.16})`, opacity: t < 0.5 ? 0 : 1 }, blur: [(1 - t) * 26, (1 - t) * 26], shade: 0 };
     case "fade":
+      if (e.bare) return { style: { opacity: smooth(out ? 1 - t / 0.55 : (t - 0.4) / 0.6) }, blur: [0, 0], shade: 0 };
       return { style: { opacity: out ? 1 : t * t * (3 - 2 * t) }, blur: [0, 0], shade: 0 };
     default:
       return { style: {}, blur: [0, 0], shade: 0 };
@@ -115,13 +118,13 @@ export const ShotFrame: React.FC<{ shot: RenderShot; next?: Enter | null; }> = (
   } else if (next && next.frames > 0) {
     const from = pre + dur - lead(next);
     if (frame >= from) {
-      const t = easeInOut(frame, from, from + next.frames);
+      const t = next.bare ? (frame - from + 1) / (next.frames + 1) : easeInOut(frame, from, from + next.frames);
       m = move(next, t, t - easeInOut(frame - 1, from, from + next.frames), true);
     }
   }
   const blurred = m.blur[0] > 0.6 || m.blur[1] > 0.6;
   return (
-    <ShotContext.Provider value={{ id, pre, dur, cues, noteAt: noteFrame(cues, dur), enter, first: shot.startFrame === 0, evening: shot.evening === true }}>
+    <ShotContext.Provider value={{ id, pre, dur, cues, noteAt: noteFrame(cues, dur), enter, first: shot.startFrame === 0, evening: shot.evening === true, drift: shot.drift, framing: shot.framing, hold: shot.hold }}>
       {blurred ? (
         <svg width={0} height={0} style={{ position: "absolute" }}>
           <filter id={`mb-${id}`} x="-10%" y="-10%" width="120%" height="120%">
@@ -139,11 +142,16 @@ export const ShotFrame: React.FC<{ shot: RenderShot; next?: Enter | null; }> = (
         )}
         {shot.evening && !["photo", "footage", "scene", "zoom"].includes(shot.data.type) && !("backdrop" in shot.data && shot.data.backdrop) && !("photo" in shot.data && shot.data.photo) ? <Lamp /> : null}
         {shot.sourceTag ? shot.sourceNew === false ? <Credit text={shot.sourceTag} /> : <SourceStamp text={shot.sourceTag} seed={id} /> : null}
+        {enter.kind === "flash" ? <Flash frame={frame} /> : null}
         {m.shade > 0 ? <AbsoluteFill style={{ background: `rgba(30,20,8,${m.shade})` }} /> : null}
       </AbsoluteFill>
     </ShotContext.Provider>
   );
 };
+
+/** A camera's flash: two frames of warm white, never quite blank, gone before anyone can say what it was. */
+const FLASH = [0.55, 0.9, 0.62, 0.34, 0.16, 0.06];
+const Flash: React.FC<{ frame: number }> = ({ frame }) => (FLASH[frame] ? <AbsoluteFill style={{ background: "#FBF5E9", opacity: FLASH[frame] }} /> : null);
 
 /** The first time a source is used it is stamped on the desk: never quite straight, never evenly inked. */
 const SourceStamp: React.FC<{ text: string; seed: string }> = ({ text, seed }) => {

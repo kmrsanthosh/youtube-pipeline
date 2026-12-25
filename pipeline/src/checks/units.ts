@@ -26,6 +26,7 @@ export function parseUnit(unit: string | null | undefined): Unit {
   const scale = /trillion/.test(u) ? 1e12 : /billion|\bbn\b/.test(u) ? 1e9 : /million|\bmn\b/.test(u) ? 1e6 : /thousand/.test(u) ? 1e3 : 1;
   const per = /\bper\s+([a-z]+)/.exec(u)?.[1] ?? null;
   const symbol = CURRENCY.find(([re]) => re.test(u))?.[1] ?? "";
+  if (/basis points?|\bbps\b/.test(u)) return { kind: "points", scale: 1e-4, symbol: "", per: null }; // 190 basis points is 1.9 points
   if (/percentage points?|\bpp\b|\bpts?\b/.test(u)) return { kind: "points", scale: 1, symbol: "", per: null };
   if (/percent|per cent|%/.test(u)) return { kind: "percent", scale: 1, symbol: "", per: null };
   if (symbol) return { kind: "money", scale, symbol, per };

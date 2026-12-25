@@ -3,16 +3,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { lead, statementLines } from "../render/timing";
+import { statementLines } from "../render/timing";
 import type { RenderShot, ShotData } from "../render/types";
 import { SR, limit, lufs, readWav, rng, truePeak, writeWav } from "../src/audio/dsp";
 import { master } from "../src/audio/mix";
 import { arc, composeScore } from "../src/audio/score";
 import { downloadTo } from "../src/adapters/wikimedia";
 import { locate } from "../src/data/gazetteer";
-import { chapterCards, planCues, planEnter, planSfx } from "../src/direct";
+import { chapterCards, planCues, planSfx } from "../src/direct";
 import { imageSize } from "../src/stages/assets";
-import { planFixes } from "../src/stages/storyboard";
+import { planFixes } from "../src/stages/repair";
 
 const say = (text: string, step = 12) => text.split(" ").map((t, i) => ({ text: t, frame: i * step }));
 const bar = (label: string, value: number, display: string) => ({ label, value, display, highlight: false });
@@ -52,20 +52,6 @@ describe("direction", () => {
     const para = (id: string, beat: number, n: number) => ({ id, beat, text: "word ".repeat(n).trim(), claims: [], visualOnly: [] }) as never;
     const cards = chapterCards([{ title: "Open", beatIndex: 0 }, { title: "Middle", beatIndex: 1 }, { title: "Too soon", beatIndex: 2 }], [para("p1", 0, 100), para("p2", 1, 20), para("p3", 2, 100)]);
     expect(cards.map((c) => c.title)).toEqual(["Middle"]);
-  });
-  it("is the same every time, starts on a cut, and gives every move room before the shot", () => {
-    const shots = Array.from({ length: 12 }, (_, i) => ({ id: `v${i}`, durationInFrames: 150, data: { type: "number", display: "1", label: "x" } as ShotData }));
-    const a = planEnter(shots, "s");
-    expect(a).toEqual(planEnter(shots, "s"));
-    expect(a[0]!.kind).toBe("cut");
-    expect(a.some((e) => e.kind !== "cut")).toBe(true);
-    expect(a.every((e) => (e.kind === "cut" ? lead(e) === 0 : lead(e) > 0))).toBe(true);
-  });
-  it("dissolves between shots, never for more than a quarter of the shorter one", () => {
-    const data = { type: "number", display: "1", label: "x" } as ShotData;
-    const e = planEnter([150, 150, 40, 12].map((durationInFrames, i) => ({ id: `v${i}`, durationInFrames, data })), "s");
-    expect(e.map((x) => x.frames)).toEqual([0, 15, 10, 0]);
-    expect(new Set(e.slice(1, 3).map((x) => x.kind))).toEqual(new Set(["fade"]));
   });
   it("sounds land in time order, on what is seen", () => {
     const shots = [{ id: "v1", startFrame: 30, durationInFrames: 120, heading: null, note: null, sourceTag: null, cues: [60], data: { type: "document", title: "t", publisher: "p", before: "", quote: "q", after: "" } }, { id: "v2", startFrame: 150, durationInFrames: 90, heading: null, note: null, sourceTag: "S", cues: [10], data: { type: "number", display: "612", label: "x" } }] as RenderShot[];

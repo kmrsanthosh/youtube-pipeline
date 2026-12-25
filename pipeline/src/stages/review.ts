@@ -66,19 +66,20 @@ const HEADER = `<!--
   Add a paragraph with a marker of the form   <!-- new | beat 2 | claims: c5 -->
   Delete a paragraph by deleting its marker and text.
   Add "| visual-only" to a marker for lines that only make sense with the picture.
+  Add "| hold" for a second and a half of silence after the paragraph, so that its last line can land.
   Then run "npm run pipe -- approve <id>": your edits are saved and fact-checked again.
 -->`;
 
 export function scriptToMarkdown(script: Script, title: string): string {
   const parts = [`# ${title}`, "", HEADER, ""];
   for (const p of script.paragraphs) {
-    parts.push(`<!-- ${p.id} | beat ${p.beat} | claims: ${p.claims.join(", ")}${p.visualOnly ? " | visual-only" : ""} -->`);
+    parts.push(`<!-- ${p.id} | beat ${p.beat} | claims: ${p.claims.join(", ")}${p.visualOnly ? " | visual-only" : ""}${p.hold ? " | hold" : ""} -->`);
     parts.push(p.text.trim(), "");
   }
   return parts.join("\n");
 }
 
-const MARKER = /<!--\s*(p\d+|new)\s*\|\s*beat\s*(\d+)\s*\|\s*claims:\s*([^|>]*?)\s*(\|\s*visual-only\s*)?-->/g;
+const MARKER = /<!--\s*(p\d+|new)\s*\|\s*beat\s*(\d+)\s*\|\s*claims:\s*([^|>]*?)\s*(\|\s*visual-only\s*)?(\|\s*hold\s*)?-->/g;
 
 export function markdownToParagraphs(md: string): Paragraph[] {
   const text = md.replace(/\r\n/g, "\n");
@@ -96,6 +97,7 @@ export function markdownToParagraphs(md: string): Paragraph[] {
       claims: (m[3] ?? "").split(",").map((s) => s.trim()).filter(Boolean),
       text: para,
       visualOnly: Boolean(m[4]),
+      ...(m[5] ? { hold: true } : {}),
     });
   }
   // Renumber so ids stay p1..pN in reading order.
@@ -115,7 +117,7 @@ function writeScriptMd(store: VideoStore, script: Script, title: string): void {
 
 function sameParagraphs(a: Paragraph[], b: Paragraph[]): boolean {
   const key = (ps: Paragraph[]) =>
-    JSON.stringify(ps.map((p) => [p.text.replace(/\s+/g, " ").trim(), [...p.claims].sort(), p.beat, p.visualOnly]));
+    JSON.stringify(ps.map((p) => [p.text.replace(/\s+/g, " ").trim(), [...p.claims].sort(), p.beat, p.visualOnly, p.hold === true]));
   return key(a) === key(b);
 }
 

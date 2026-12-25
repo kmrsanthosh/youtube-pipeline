@@ -9,6 +9,7 @@ import { doodleProblem, siteProblem, tableProblem, tagsProblem } from "../checks
 import { comparable, parseUnit, toBase } from "../checks/units";
 import { locate } from "../data/gazetteer";
 import { checkMix, estimateWordStarts, findAnchor, scriptWords, timeShots, tokenize } from "../checks/visual";
+import { paceProblems } from "../cuts";
 import { chapterCards } from "../direct";
 import { log } from "../core/log";
 import { loadPrompt } from "../core/prompts";
@@ -33,6 +34,8 @@ import { APPROVAL_FILES } from "./review";
 const MAX_3D = 3;
 const MAX_ZOOMS = 2;
 const ROUNDS = 2;
+/** Too little evidence would block the finished film, so the plan gets more chances to put that right. */
+const EVIDENCE_ROUNDS = 4;
 const STYLE: Record<string, string> = {
   paper_desk:
     "Paper desk: every story happens on one worn desk in late sun, with sheets of paper, index cards, taped-down charts drawn in ink, printed maps, archival prints, and real filings with the quoted line highlighted. A camera moves over it. One signal-orange accent per frame, on the number or line that proves the point.",
@@ -90,7 +93,7 @@ export const makeVisualPlanStage = (images: () => ImageSearch | null = () => nul
           `Computed insight: ${outline.computedInsight.question} = ${outline.computedInsight.result} ${outline.computedInsight.resultUnit} ` +
           `(inputs: ${outline.computedInsight.inputs.map((i) => `${i.name} from ${i.claim ?? i.series}`).join(", ")}). Chart idea: ${outline.computedInsight.chartIdea}. What it does not show: ${outline.computedInsight.limits || "(not stated)"}`,
       },
-      { type: "text" as const, text: `Script:\n${script.paragraphs.map((p) => `[${p.id}] (claims ${p.claims.join(", ") || "none"}) ${p.text}`).join("\n\n")}` },
+      { type: "text" as const, text: `Script:\n${script.paragraphs.map((p) => `[${p.id}] (claims ${p.claims.join(", ") || "none"}) ${p.text}${p.hold ? " (silence after)" : ""}`).join("\n\n")}` },
       ...(cards.length ? [{ type: "text" as const, text: `A chapter card is added automatically just before: ${cards.map((c) => `[${c.paragraph}] "${c.title}"`).join(", ")}. Start a new shot at the first words of each of those paragraphs.` }] : []),
       ...(found ? [{ type: "text" as const, text: `What the archives hold (search: titles found). Build the film around these: copy the search exactly into photoQuery, and use each search at most twice. A search that isn't listed may find nothing.\n${found}` }] : []),
       { type: "text" as const, text: "Write the shot list." },
@@ -98,7 +101,8 @@ export const makeVisualPlanStage = (images: () => ImageSearch | null = () => nul
 
     let draft = await ctx.llm.json({ role: "visual_planner", label: "visualplan", system: prompt.text, input, output: { name: "visual_plan", schema: VisualPlanLlm } });
     let result = buildPlan(ctx, draft.shots, script, dossier, outline);
-    for (let round = 1; round <= ROUNDS && (result.errors.length || result.mix.problems.length || result.pacing.length); round++) {
+    const thin = (r: typeof result) => r.mix.evidenceShare < v.minEvidenceShare + 0.03;
+    for (let round = 1; round <= (thin(result) ? EVIDENCE_ROUNDS : ROUNDS) && (result.errors.length || result.mix.problems.length || result.pacing.length); round++) {
       const problems = [...result.errors, ...result.mix.problems, ...result.pacing];
       log.info(`visualplan: ${problems.length} problems, asking for a revision (${round} of ${ROUNDS})`);
       const next = await ctx.llm.json({
@@ -117,7 +121,10 @@ export const makeVisualPlanStage = (images: () => ImageSearch | null = () => nul
       const again = buildPlan(ctx, next.shots, script, dossier, outline);
       const score = (r: typeof result) => r.errors.length * 2 + r.mix.problems.length * 2 + r.pacing.length;
       // Keep whichever list is better: a revision can also make things worse.
-      if (score(again) > score(result)) break;
+      if (score(again) > score(result)) {
+        if (thin(result)) continue;
+        break;
+      }
       draft = next;
       result = again;
     }
@@ -314,6 +321,7 @@ export function buildPlan(
 
   shots.sort((a, b) => a.startWord - b.startWord);
   shots.forEach((s, i) => (s.id = `v${i + 1}`));
+  const joins = settleJoins(shots, words);
   const est = estimateWordStarts(words, ctx.config.visuals.wordsPerMinute, ctx.config.voice.paragraphGapMs);
   const timed = timeShots(shots, est.starts, est.totalMs);
   const mix = checkMix(timed, ctx.config.visuals);
@@ -323,7 +331,9 @@ export function buildPlan(
   const pacing = timed
     .filter((t) => (t.endMs - t.startMs) / 1000 > maxShot)
     .map((t) => `the ${t.shot.type} shot at "${t.shot.anchor}" (${t.shot.paragraph}) runs about ${((t.endMs - t.startMs) / 1000).toFixed(0)}s: add another shot at a later anchor so no shot lasts more than ${maxShot}s`);
+  pacing.push(...joins);
   const { seconds, average } = ctx.config.visuals.opening;
+  pacing.push(...paceProblems(timed.map((t) => ({ id: `"${t.shot.anchor}"`, seconds: (t.endMs - t.startMs) / 1000, atSec: t.startMs / 1000, picture: t.shot.type === "photo" || t.shot.type === "footage" })), seconds));
   const opening = timed.filter((t) => t.startMs < seconds * 1000).length;
   const wanted = Math.round(seconds / average);
   if (est.totalMs > 60_000 && opening < wanted) pacing.push(`only ${opening} shots in the first ${seconds} seconds, where viewers decide to stay: plan at least ${wanted}, by cutting photographs and film on the phrases that name something`);
@@ -336,6 +346,36 @@ export function buildPlan(
   const allowed = Math.max(2, Math.round(est.totalMs / 45_000));
   if (typed.length > allowed) pacing.push(`${typed.length} statement shots: keep at most ${allowed}, for the lines that turn the story, and show the others with an object, a picture or evidence`);
   return { shots, errors, mix, pacing };
+}
+
+/**
+ * What the planner asked for at the joins, checked: a return points at an earlier photograph (by id from
+ * here on), a match follows a photograph, and there is one flash at most. What can't be done is dropped,
+ * and said.
+ */
+export function settleJoins(shots: Shot[], words: { text: string }[]): string[] {
+  const out: string[] = [];
+  const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").replace(/\s+/g, " ").trim();
+  let flashed = false;
+  for (const [i, s] of shots.entries()) {
+    if (s.returnsTo) {
+      const to = s.type === "photo" ? shots.slice(0, i).find((x) => x.type === "photo" && !x.returnsTo && plain(x.anchor) === plain(s.returnsTo!)) : undefined;
+      // A picture comes back when the viewer knows more, and has had time to miss it.
+      const soon = to !== undefined && s.startWord - to.startWord < Math.min(90, words.length * 0.2);
+      if (!to || soon) out.push(`the ${s.type} shot at "${s.anchor}" can't return to "${s.returnsTo}": ${to ? "that picture was on screen a moment ago" : "that is not the anchor of an earlier photo shot"}`);
+      s.returnsTo = to && !soon ? to.id : null;
+    }
+    if (s.arrives === "match" && !(s.type === "photo" && shots[i - 1]?.type === "photo")) {
+      out.push(`the ${s.type} shot at "${s.anchor}" can't be a match: that needs a photo right after a photo`);
+      s.arrives = "auto";
+    }
+    if (s.arrives === "flash" && (s.type !== "photo" || flashed)) {
+      out.push(`the ${s.type} shot at "${s.anchor}" can't arrive with a flash: ${flashed ? "the film has had its one" : "only a photograph does"}`);
+      s.arrives = "auto";
+    }
+    if (s.arrives === "flash") flashed = true;
+  }
+  return out;
 }
 
 /** Amounts whose arrows meet at another amount are read as a sum. Why these don't make one, or null. */

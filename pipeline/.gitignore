@@ -30,3 +30,7 @@ data/costs*.jsonl
 data/voice-design/
 data/archive-searches/
 data/panel/
+# Your own pictures and clips: many free licences do not allow passing the files on
+library/photos/*
+library/footage/*
+!library/*/README.md

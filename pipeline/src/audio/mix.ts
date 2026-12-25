@@ -10,7 +10,12 @@ export interface SfxEvent {
   gainDb?: number;
   seconds?: number;
   pan?: number;
+  /** Semitones up or down, so repeats don't sound copied. */
+  semis?: number;
 }
+
+/** How much room each sound gets: things that land ring out, small strokes stay dry and close. */
+const TAIL: Record<SfxKind, number> = { whoosh: 0.12, paper: 0.08, page: 0.2, pencil: 0.04, marker: 0.05, stamp: 0.2, tap: 0.1, thump: 0.34, ticks: 0.04, riser: 0 };
 
 /** How loud each sound's peak sits. Anything under the narrator should be noticed only if removed. */
 const SFX_DB: Record<SfxKind, number> = { whoosh: -25, paper: -25, page: -20, pencil: -33, marker: -30, stamp: -23, tap: -26, thump: -15, ticks: -32, riser: -29 };
@@ -86,11 +91,30 @@ export interface MixInput {
   seed: number;
   /** Where the music plays, in seconds; everywhere when missing. */
   spans?: [number, number][];
-  /** Moments (seconds) where the music drops out just before a reveal. */
-  drops?: number[];
+  /** Moments (seconds) where the music drops out just before a reveal, and how long it stays away after it. */
+  drops?: { at: number; stay: number }[];
 }
 
-export function mixdown(m: MixInput): { audio: Stereo; report: { lufs: number; truePeak: number; voiceLufs: number; sfx: number } } {
+/**
+ * The music around a reveal (1 = untouched): gone in a quarter of a second just before it, away while the
+ * answer is read, then back slowly, as something new. Silence is what makes people listen to what comes next.
+ */
+export function hush(curve: Float32Array, drops: { at: number; stay: number }[], stepSec: number): Float32Array {
+  const [before, out, back] = [0.8, 0.25, 2.2];
+  for (const d of drops) {
+    const from = d.at - before;
+    const until = d.at + d.stay;
+    for (let i = Math.max(0, Math.floor(from / stepSec)); i < Math.min(curve.length, (until + back) / stepSec); i++) {
+      const t = i * stepSec;
+      const g = t < until ? Math.max(0, 1 - (t - from) / out) : ((t - until) / back) ** 1.5;
+      curve[i] = Math.min(curve[i]!, Math.max(0, g));
+    }
+  }
+  return curve;
+}
+
+/** `effects` and `score` are what went into the mix, alone: the quickest way to hear whether they work is without the voice. */
+export function mixdown(m: MixInput): { audio: Stereo; effects: Stereo; score: Stereo | null; report: { lufs: number; truePeak: number; voiceLufs: number; sfx: number } } {
   const n = Math.ceil(m.totalSec * SR);
   const out = stereo(n);
 
@@ -102,7 +126,8 @@ export function mixdown(m: MixInput): { audio: Stereo; report: { lufs: number; t
   const room = reverb([v, v], { seconds: 0.35, damp: 0.6, preDelayMs: 7, size: 0.32 });
   mixInto(out, room, 0, 0.055);
 
-  if (m.music) {
+  const score = m.music ? stereo(n) : null;
+  if (m.music && score) {
     const mus = m.music;
     // Leave the voice's range free.
     for (const c of mus) filter(c, design("peak", 2500, 0.6, -3));
@@ -112,27 +137,30 @@ export function mixdown(m: MixInput): { audio: Stereo; report: { lufs: number; t
     const step = 0.01;
     const duck = duckCurve(m.speech, m.totalSec, step);
     const drop = m.spans ? presence(m.spans, duck.length, step) : new Float32Array(duck.length).fill(1);
-    for (const d of m.drops ?? []) {
-      for (let i = Math.max(0, Math.floor((d - 0.75) / step)); i < Math.min(drop.length, (d + 0.05) / step); i++) {
-        const t = i * step - (d - 0.75);
-        drop[i] = Math.min(drop[i]!, Math.max(0.04, 1 - t / 0.25));
-      }
-      for (let i = Math.max(0, Math.floor((d + 0.05) / step)); i < Math.min(drop.length, (d + 0.9) / step); i++) drop[i] = Math.min(drop[i]!, Math.max(0.04, (i * step - d - 0.05) / 0.85));
-    }
+    hush(drop, m.drops ?? [], step);
     for (let i = 0; i < Math.min(n, mus[0].length); i++) {
       const p = i / SR / step;
       const j = Math.min(duck.length - 2, p | 0);
       const f = p - j;
       const d = duck[j]! + (duck[j + 1]! - duck[j]!) * f;
       const g = Math.exp(Math.log(open) + (Math.log(under) - Math.log(open)) * d) * (drop[j]! + (drop[j + 1]! - drop[j]!) * f);
-      out[0][i]! += mus[0][i]! * g;
-      out[1][i]! += mus[1][i]! * g;
+      score[0][i] = mus[0][i]! * g;
+      score[1][i] = mus[1][i]! * g;
     }
   }
 
+  if (score) mixInto(out, score, 0, 1);
+
   const fx = stereo(n);
-  m.sfx.forEach((e, i) => mixInto(fx, makeSfx(e.kind, m.seed + i * 7919, e.seconds), Math.round((e.atMs / 1000) * SR), db(SFX_DB[e.kind] + (e.gainDb ?? 0) + m.sfxGainDb), e.pan ?? 0));
-  if (m.sfx.length) mixInto(fx, reverb(fx, { seconds: 0.5, damp: 0.5, preDelayMs: 5, size: 0.45 }), 0, 0.18);
+  const send = stereo(n);
+  m.sfx.forEach((e, i) => {
+    const x = makeSfx(e.kind, m.seed + i * 7919, e.seconds, e.semis);
+    const at = Math.round((e.atMs / 1000) * SR);
+    const g = db(SFX_DB[e.kind] + (e.gainDb ?? 0) + m.sfxGainDb);
+    mixInto(fx, x, at, g, e.pan ?? 0);
+    if (TAIL[e.kind]) mixInto(send, x, at, g * TAIL[e.kind], e.pan ?? 0);
+  });
+  if (m.sfx.length) mixInto(fx, reverb(send, { seconds: 0.7, damp: 0.6, preDelayMs: 8, size: 0.5 }), 0, 1);
   mixInto(out, fx, 0, 1);
 
   // Room tone, so pauses are quiet rather than digitally dead.
@@ -151,5 +179,5 @@ export function mixdown(m: MixInput): { audio: Stereo; report: { lufs: number; t
   const edge = Math.floor(0.02 * SR);
   for (const c of out) for (let i = 0; i < edge; i++) { c[i]! *= i / edge; c[n - 1 - i]! *= i / edge; }
   const done = master(out, m.targetLufs);
-  return { audio: out, report: { ...done, voiceLufs: -16, sfx: m.sfx.length } };
+  return { audio: out, effects: fx, score, report: { ...done, voiceLufs: -16, sfx: m.sfx.length } };
 }

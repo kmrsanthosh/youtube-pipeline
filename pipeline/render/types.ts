@@ -29,6 +29,7 @@ export interface Backdrop {
   src: string;
   credit: string;
   focus: { x: number; y: number };
+  aspect?: number;
 }
 
 export type SceneKind = "split" | "stacks" | "subtract" | "crowd" | "gate" | "aisle" | "model";
@@ -42,6 +43,8 @@ export interface SceneItem {
   highlight: boolean;
   /** model only: the piece it names. */
   piece?: ModelPiece;
+  /** model only: the story is about one person, so one figure lights up and not the whole staff. */
+  single?: boolean;
 }
 
 export type Pose = "stand" | "shrug" | "point" | "cheer" | "slump" | "run";
@@ -75,11 +78,33 @@ export type ShotData =
   | { type: "footage"; src: string; credit: string; caption: string | null; rate?: number }
   | { type: "chapter"; index: number; title: string; backdrop?: Backdrop | null };
 
-/** How a shot arrives. The outgoing shot plays the other half of the same move. */
+/**
+ * How a shot arrives. The outgoing shot plays the other half of the same move. A cut may come a few
+ * frames before the shot's own start (`frames`): the eye needs a moment before the word lands.
+ */
 export interface Enter {
-  kind: "cut" | "pan" | "slide" | "push" | "fade";
+  kind: "cut" | "pan" | "slide" | "push" | "fade" | "flash";
   dir: [number, number];
   frames: number;
+  /** Why this join and not another (src/cuts.ts). For the cut report and the sound; it draws nothing. */
+  why?: JoinReason;
+  /** A dissolve between two papers on the desk: the first leaves before the second comes, so their words never lie over each other. */
+  bare?: boolean;
+}
+export type JoinReason = "open" | "chapter" | "beat" | "breath" | "word" | "list" | "soft" | "same" | "match" | "flash" | "return";
+
+/** Where a picture's subject sits on screen (0..1), and how far in the picture is (1 just covers the frame). */
+export interface View {
+  x: number;
+  y: number;
+  z: number;
+}
+/** The move across a picture during its shot. */
+export interface Framing {
+  from: View;
+  to: View;
+  /** Carries on from a camera that was already moving in. */
+  rush?: boolean;
 }
 
 export interface RenderShot {
@@ -97,6 +122,12 @@ export interface RenderShot {
   evening?: boolean;
   /** When each element of the shot is spoken, in frames from the shot's start. */
   cues?: number[];
+  /** Which way the camera drifts: the same across a cut, changed only where the story takes a breath. */
+  drift?: 1 | -1;
+  /** For a photograph, or one behind type: where its subject starts and ends up. */
+  framing?: Framing;
+  /** Once everything is on the desk, the camera closes in on what is being talked about. */
+  hold?: { at: number; over: number; x: number; y: number; by: number };
   data: ShotData;
 }
 

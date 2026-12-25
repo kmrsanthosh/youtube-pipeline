@@ -15,8 +15,16 @@ const Captions: React.FC<{ text: string }> = ({ text }) => (
 /** The window's light falls on the desk, not on photographs and film: those have light of their own. */
 const Room: React.FC<{ shots: RenderShot[] }> = ({ shots }) => {
   const f = useCurrentFrame();
-  const d = shots.filter((s) => s.startFrame <= f).at(-1)?.data;
-  return <Finish light={!d || !(d.type === "photo" || d.type === "footage" || d.type === "scene" || d.type === "zoom" || ("photo" in d && d.photo) || ("backdrop" in d && d.backdrop))} />;
+  const lit = (s: RenderShot | undefined) => {
+    const d = s?.data;
+    return !d || !(d.type === "photo" || d.type === "footage" || d.type === "scene" || d.type === "zoom" || ("photo" in d && d.photo) || ("backdrop" in d && d.backdrop)) ? 1 : 0;
+  };
+  const from = (s: RenderShot) => s.startFrame - Math.min(lead(s.enter), s.startFrame);
+  const i = Math.max(0, shots.findLastIndex((s) => from(s) <= f));
+  const s = shots[i];
+  // The light changes with the picture: at once on a cut, over the length of a dissolve.
+  const t = s?.enter?.kind === "fade" && s.enter.frames > 0 ? Math.min(1, (f - from(s) + 1) / (s.enter.frames + 1)) : 1;
+  return <Finish light={lit(s) * t + lit(shots[i - 1] ?? s) * (1 - t)} />;
 };
 
 export const Documentary: React.FC<RenderProps> = (props) => (
@@ -25,8 +33,9 @@ export const Documentary: React.FC<RenderProps> = (props) => (
     {props.shots.map((s, i) => {
       const next = props.shots[i + 1]?.enter ?? null;
       const pre = Math.min(lead(s.enter), s.startFrame);
-      // Stay on screen until the next shot has fully arrived.
-      const tail = next ? next.frames - lead(next) : 0;
+      // Stay on screen until the next shot has fully arrived. On a cut that is at once: a page is
+      // see-through at its foot, and the last picture must not show there.
+      const tail = !next ? 0 : next.kind === "cut" ? -lead(next) : next.frames - lead(next);
       return (
         <Sequence key={s.id} from={s.startFrame - pre} durationInFrames={pre + s.durationInFrames + tail} name={`${s.id} ${s.data.type}`}>
           <ShotFrame shot={s} next={next} />

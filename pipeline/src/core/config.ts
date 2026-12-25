@@ -99,6 +99,8 @@ export const ConfigSchema = z.object({
     musicDir: z.string(),
     /** Your own clips; the file name says what each one shows. */
     footageDir: z.string().default("library/footage"),
+    /** Your own photographs, named the same way. */
+    photosDir: z.string().default("library/photos"),
     /** Also search Openverse (Flickr, museums and more), keeping only CC0, CC BY and public domain. */
     openverse: z.boolean().default(true),
     /** The model looks at the candidates and picks the one that fits, or none. */
@@ -128,6 +130,8 @@ export const ConfigSchema = z.object({
     paragraphGapMs: z.number(),
     beatGapMs: z.number().default(750),
     chapterGapMs: z.number().default(2700),
+    /** The silence after a paragraph marked to land (script: hold). */
+    holdGapMs: z.number().default(1500),
     /** Fresh readings of a paragraph whose words can't be heard back clearly. */
     autoRetakes: z.number().int().min(0).max(3).default(1),
     targetLufs: z.number(),
@@ -213,8 +217,10 @@ export const ConfigSchema = z.object({
       visionCheck: z.boolean().default(true),
       /** Look at a still of every shot before the long render, and repair what can be repaired. */
       storyboard: z.boolean().default(true),
+      /** How often a shot with a problem is put right and looked at again before it is taken out, and how often the finished film may go back. */
+      repairRounds: z.number().int().min(0).max(6).default(3),
     })
-    .default({ visionCheck: true, storyboard: true }),
+    .default({ visionCheck: true, storyboard: true, repairRounds: 3 }),
 });
 export type Config = z.infer<typeof ConfigSchema>;
 export type ModelPrice = z.infer<typeof Price>;

@@ -105,10 +105,13 @@ assets:
   # Archive. Nothing personal is sent by default.
   wikimediaUserAgent: "faceless-pipeline/0.1 (archival photo search)"
   musicDir: library/music  # optional; each track needs an entry in library/music/index.json
-  # Modern stock film. Set PEXELS_API_KEY and/or PIXABAY_API_KEY (both free) and restart; without a key
-  # only old public-domain film and Wikimedia Commons are searched. Or drop clips into footageDir, named
+  # Modern stock film. Set PIXABAY_API_KEY, COVERR_API_KEY and/or PEXELS_API_KEY (all free) and restart; without
+  # one, only old public-domain film and Wikimedia Commons are searched. Or drop clips into footageDir, named
   # for what they show ("shoppers-pushing-carts.mp4").
   footageDir: library/footage
+  # Photographs you found yourself, named the same way ("macys-store-front.jpg"). Each film's assets/wanted.md lists
+  # the pictures no library had, with searches to open.
+  photosDir: library/photos
   openverse: true          # also search Openverse (Flickr, museums); only CC0, CC BY and public domain
   aerial: true             # pictures from the air for zooms: USGS (US, down to a building) and NASA
                            # (elsewhere, down to the town), both public domain. The place's name is
@@ -144,6 +147,7 @@ voice:
   paragraphGapMs: 450
   beatGapMs: 750
   chapterGapMs: 2700
+  holdGapMs: 1500          # silence after a paragraph marked "hold": the few lines that have to land
   autoRetakes: 1           # fresh readings of a paragraph that can't be heard back clearly (a few cents each)
   targetLufs: -14
 
@@ -196,7 +200,9 @@ render:
 
 qa:
   visionCheck: true        # a vision model looks at a frame of every shot before checkpoint C
-  storyboard: true         # and at a quick still of every shot before the long render, repairing what it can
+  storyboard: true         # and at a quick still of every shot before the long render
+  repairRounds: 3          # a shot with a problem is put right and looked at again, up to this many times, before it is taken out;
+                           # the finished film may also go back this often (only the changed parts are drawn again)
 
 publish:
   # Approving the final cut also uploads the film and its Short: private, each with a publish time in
@@ -214,8 +220,8 @@ publish:
   # Names, numbers, sources and disclosures stay as written. Empty list = English only.
   localizations: [es, pt, fr, de, hi]
   # The weekly slot each video goes public in; also in the control panel, under Setup, YouTube. On the
-  # audience's clock, so it stays put when US clocks change. A slot another video already holds is
-  # skipped. The evidence is in README, "When to publish"; revisit after ~10 videos.
+  # audience's clock, so it stays put when US clocks change. One film a week: a week
+  # (Monday to Sunday) that already has one, on any day, is skipped. The evidence is in README, "When to publish"; revisit after ~10 videos.
   schedule:
     timeZone: America/New_York
     video: { day: sunday, time: "10:00" }

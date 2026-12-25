@@ -173,7 +173,7 @@ It shows every paragraph beside the exact words of its sources, plus every flag.
 1. **The thesis and the hook** at the top. Would *you* click and stay?
 2. **The ending.** Does it answer the question? Rewrite it in your own words.
 3. **The 5–10 claims the story rests on.** Open them (click "claims") and read the source quotes.
-4. **Red flags** (blocking issues). Each one must be fixed, or approved deliberately with a reason.
+4. **Red flags** (blocking issues). There should be none: the pipeline rewrites or takes out what doesn't pass before you see it. If your own edit raises one, change the line, or approve it deliberately with a reason.
 5. **"What we cut"** at the bottom. Did it drop something important?
 6. **The voice.** Read a few paragraphs aloud. Does it sound like a person? Are the jokes funny, true and kind?
 
@@ -183,7 +183,7 @@ It shows every paragraph beside the exact words of its sources, plus every flag.
 <!-- p3 | beat 2 | claims: c4, c9 -->
 ```
 
-Keep the markers and change the text. If a paragraph now rests on different facts, change its `claims:` list to the matching ids from the review page.
+Keep the markers and change the text. To leave a silence after a line that has to land, add `| hold` to its marker (`<!-- p3 | beat 2 | claims: c4, c9 | hold -->`). Two or three in a film is plenty. If a paragraph now rests on different facts, change its `claims:` list to the matching ids from the review page.
 
 **Then approve.** This takes two runs:
 
@@ -208,15 +208,15 @@ There's nothing to do here except wait. After approval, the pipeline:
 
 1. **Plans the visuals** and gathers photos and film clips (public domain or Creative Commons, with their licences recorded). The model looks at the candidates and picks one, or none.
 2. **Voices the script** with your designed narrator, one paragraph at a time. Each paragraph is sent with its neighbours so the delivery flows. A 15-minute script uses about 12,000 credits.
-3. **Transcribes the narration back** and compares it with the script, to catch skipped or garbled lines. A paragraph that can't be made out is re-voiced once by itself.
-4. **Checks the storyboard:** it looks at a still of every shot and repairs what it can before the long render. The stills are in `storyboard\frames\`, so you can look too.
-5. **Mixes the sound:** an original score composed for this video, quiet desk sounds (pencil, paper, stamp) timed to the picture, and your narrator on top.
+3. **Transcribes the narration back** and compares it with the script, to catch skipped or garbled lines. A paragraph with a doubtful word is re-voiced once by itself, and one with a missing line up to three times.
+4. **Checks the storyboard:** it looks at a still of every shot and puts right what is wrong before the long render: another heading, another picture or another shot. Each repair is looked at again. The stills are in `storyboard\frames\`, so you can look too.
+5. **Mixes the sound:** an original score composed for this video, a few quiet desk sounds timed to the picture, and your narrator on top.
 6. **Builds the 3D scenes** in Blender (before the storyboard) and **renders** the video in 4K. The pipeline is set for quality first, so this is the long part:
    - each 3D scene takes about 18 minutes;
    - the render takes about 3 to 3½ minutes per minute of video on the RTX 4050, so under an hour for a 15-minute documentary. The file is about 6 GB, so allow for the upload.
 
    For a quick draft, set `render.scale: 1` in `config.yaml`: faster still, at lower quality.
-7. **Runs QA,** including a **picture check**: a vision model looks at one frame of every shot, with the narration heard over it, and lists what a picture editor would fix: wrong numbers on screen, cut-off or overlapping text, a chart that doesn't match what's being said. Then it stops at checkpoint C.
+7. **Runs QA,** including a **picture check**: a vision model looks at one frame of every shot, with the narration heard over it, and lists what a picture editor would fix: wrong numbers on screen, cut-off or overlapping text, a chart that doesn't match what's being said. A shot with a blocking problem is put right and only that part of the film is rendered again. Then it stops at checkpoint C, with nothing left for you to override.
 
 **If the voice stage fails:** this is the first live call to ElevenLabs from the pipeline. Check `npm run pipe -- doctor` first: you need `API key found` and a voice id. Then run `npm run pipe -- status <id>` and bring the error to Claude Code.
 
@@ -245,6 +245,8 @@ Then watch again at 1.25× speed and note the timestamps of anything wrong:
 - **Picture and words:** does each shot match what's being said?
 - **Numbers:** are they right and readable? Imagine watching on a TV across the room.
 - **Visuals:** do the charts make their point? Do the handwritten margin notes land?
+- **Cuts:** does each new picture arrive with the word it belongs to? `qa.md` lists places where the eye has to jump, and stretches cut at one pace.
+- **Effects alone:** play `sound/effects-only.mp3` by itself. Anything that sounds pointless there is probably pointless in the film.
 - **Sound:** is it even, and is the music not too loud? The levels were set by measurement, not by ear, so trust yours. In `config.yaml`, under `sound`: a lower `musicUnderLu` (say -23) makes the music quieter under the voice, `sfxGainDb: -4` softens the desk sounds, and `music: none` or `sfx: false` turns either off.
 
 **Approving also uploads the film to YouTube,** as private with a publish date (Step 8). Untick the box on the final check if you don't want that yet.

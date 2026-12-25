@@ -179,21 +179,27 @@ export const ParagraphSchema = z.object({
   text: z.string(),
   claims: z.array(z.string()),
   visualOnly: z.boolean().describe("True if the line only makes sense with the picture"),
+  /** The narrator falls silent for a moment after this paragraph. Missing in scripts saved before it existed. */
+  hold: z.boolean().optional(),
 });
 export type Paragraph = z.infer<typeof ParagraphSchema>;
 
+const ParagraphLlm = ParagraphSchema.extend({
+  hold: z.boolean().describe("True if the narrator falls silent for a moment after this paragraph, because its last sentence needs to land. At most four in the whole film"),
+});
+
 export const ScriptLlm = z.object({
-  paragraphs: z.array(ParagraphSchema),
+  paragraphs: z.array(ParagraphLlm),
   cutMemo: z.array(z.object({ item: z.string(), reason: z.string() })),
 });
-export const ScriptSchema = ScriptLlm.extend({ wordCount: z.number(), revision: z.number().int() });
+export const ScriptSchema = ScriptLlm.extend({ paragraphs: z.array(ParagraphSchema), wordCount: z.number(), revision: z.number().int() });
 export type Script = z.infer<typeof ScriptSchema>;
 
 export const TableReadLlm = z.object({
   notes: z.array(z.object({ paragraph: z.string(), problem: z.enum(["lost", "flat", "repeat", "tangle", "promise", "landing"]), note: z.string() })),
 });
 
-export const RevisedParagraphsLlm = z.object({ paragraphs: z.array(ParagraphSchema) });
+export const RevisedParagraphsLlm = z.object({ paragraphs: z.array(ParagraphLlm) });
 
 // ---------- Fact and policy check ----------
 export const Verdict = z.enum(["supported", "partly_supported", "unsupported", "contradicted"]);
@@ -364,6 +370,8 @@ export const VisualPlanLlm = z.object({
         caption: z.string().describe("The joke, at most 12 words, under the drawing"),
       }).nullable().describe("Doodle shots: the film's one drawn joke; otherwise null"),
       note: z.string().nullable().describe("Optional handwritten margin note: a wry aside or a pointer, at most 7 words; no new facts"),
+      arrives: z.enum(["auto", "match", "flash"]).describe("auto almost always: code cuts on the word, or dissolves at a breath. match (photo right after a photo): the same thing then and now, or two things meant to be compared, lined up in the same place at the same size. flash (photo, once per film at most): a camera's flash, for the instant a picture was taken"),
+      returnsTo: z.string().nullable().describe("Photo shots: the anchor of an earlier photo shot, copied exactly, to go back to that same picture, now pulled out wider because the viewer knows more; otherwise null"),
     }),
   ),
 });
@@ -412,6 +420,11 @@ export const ShotSchema = VisualPlanLlm.shape.shots.element.extend({
   tags: VisualPlanLlm.shape.shots.element.shape.tags.default([]),
   site: VisualPlanLlm.shape.shots.element.shape.site.default(null),
   doodle: VisualPlanLlm.shape.shots.element.shape.doodle.default(null),
+  arrives: VisualPlanLlm.shape.shots.element.shape.arrives.default("auto"),
+  /** The id of the earlier shot, once the plan is checked. */
+  returnsTo: VisualPlanLlm.shape.shots.element.shape.returnsTo.default(null),
+  /** How much of the picture's height its subject takes (0..1), as judged when it was chosen. */
+  subject: z.number().nullable().optional(),
   /** Pictures from the air for a zoom, widest first, all centred on the site (set when they are fetched). */
   aerial: AerialSchema.optional(),
   /** How much film there is, for footage. */

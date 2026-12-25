@@ -63,8 +63,8 @@ export function noteFrame(cues: number[], duration: number): number {
   return Math.max(10, Math.min((cues.length ? Math.max(...cues) : 8) + 24, duration - 40));
 }
 
-/** The incoming half of a transition runs before the shot's own start, so the cut lands on the word. */
-export const lead = (e: Enter | undefined) => Math.ceil((e?.frames ?? 0) * 0.6);
+/** The incoming half of a transition runs before the shot's own start, so the change is over by the word. A cut has no second half. */
+export const lead = (e: Enter | undefined) => (e?.kind === "cut" ? e.frames : e?.kind === "flash" ? Math.min(2, e.frames) : Math.ceil((e?.frames ?? 0) * 0.6));
 
 /**
  * How a spoken line is split over strips of paper. Breaks fall where the voice breathes: after a

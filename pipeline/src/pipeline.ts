@@ -17,21 +17,25 @@ import { FishTts } from "./adapters/fish";
 import { CombinedFootage, PrelingerFootage } from "./adapters/internet-archive";
 import { rememberSearches } from "./adapters/search-cache";
 import { PexelsPhotos, PixabayPhotos } from "./adapters/stock-photo";
-import { OwnFootage, PexelsFootage, PixabayFootage } from "./adapters/stock-video";
+import { OwnFootage, OwnPhotos, PexelsFootage, PixabayFootage, CoverrFootage } from "./adapters/stock-video";
 import { KokoroTts } from "./adapters/kokoro";
 import { OpenAerial, type AerialCamera } from "./adapters/aerial";
 import { BrowserPageCamera } from "./adapters/page-camera";
 import { SapiTts } from "./adapters/sapi-tts";
+import { DvidsFootage } from "./adapters/dvids";
+import { EuropeanaSearch } from "./adapters/europeana";
+import { IsoRepublicSearch } from "./adapters/iso-republic";
+import { SmithsonianSearch } from "./adapters/smithsonian";
 import { CombinedSearch, OpenverseSearch } from "./adapters/openverse";
 import { WikimediaFootage, WikimediaSearch } from "./adapters/wikimedia";
 import type { FootageSearch, ImageSearch, PageCamera } from "./ports/assets";
 import type { TtsClient } from "./ports/tts";
-import { makeAssetsStage } from "./stages/assets";
+import { makeAssetsStage, type Sources } from "./stages/assets";
 import { editorStage } from "./stages/editor";
 import { tutorialRenderStage } from "./tutorial/render";
 import { codifyStage, exploreStage, makeDocsStage, recordStage, specReviewStage, specStage, tutorialScriptStage, tutorialVerifyStage } from "./tutorial/stages";
 import { exportStage } from "./stages/export";
-import { finalStage, qaStage } from "./stages/qa";
+import { finalStage, makeQaStage } from "./stages/qa";
 import { ownedStage } from "./stages/owned";
 import { makeUploadStage } from "./stages/upload";
 import { authedClient, signedIn, YouTubePublisher, type Publisher } from "./adapters/youtube";
@@ -40,7 +44,7 @@ import { YouTubeSearchField, type SearchField } from "./adapters/search-gap";
 import { YouTubeSuggest, type SearchSuggest } from "./adapters/search-demand";
 import { renderStage } from "./stages/render";
 import { soundStage } from "./stages/sound";
-import { storyboardStage } from "./stages/storyboard";
+import { makeStoryboardStage } from "./stages/storyboard";
 import { EarthStudio, type EarthRenderer } from "./adapters/earth-studio";
 import { makeEarthStage } from "./stages/earth";
 import { scenes3dStage } from "./stages/scenes3d";
@@ -60,6 +64,7 @@ import { scriptStage } from "./stages/script";
 export const STAGE_NAMES = ["research", "outline", "script", "editor", "factcheck", "review", "export", "visualplan", "assets", "voice", "earth", "scenes3d", "storyboard", "sound", "render", "qa", "final", "package", "owned", "shorts", "upload"] as const;
 
 export function documentaryStages(adapters: Adapters): Stage[] {
+  const sources: Sources = { images: adapters.images, footage: adapters.footage ?? (() => null), pages: adapters.pages ?? (() => null), aerial: adapters.aerial ?? (() => null) };
   const stages = [
     researchStage,
     makeOutlineStage(adapters.suggest ?? null, adapters.field ?? null),
@@ -69,14 +74,14 @@ export function documentaryStages(adapters: Adapters): Stage[] {
     reviewStage,
     exportStage,
     makeVisualPlanStage(adapters.images, adapters.footage ?? (() => null)),
-    makeAssetsStage(adapters.images, adapters.footage ?? (() => null), adapters.pages ?? (() => null), adapters.aerial ?? (() => null)),
+    makeAssetsStage(sources.images, sources.footage, sources.pages, sources.aerial),
     makeVoiceStage(adapters.tts),
     makeEarthStage(adapters.earth ?? (() => null)),
     scenes3dStage,
-    storyboardStage,
+    makeStoryboardStage(sources),
     soundStage,
     renderStage,
-    qaStage,
+    makeQaStage(sources),
     finalStage,
     makePackageStage(adapters.suggest ?? null, adapters.field ?? null),
     ownedStage,
@@ -106,7 +111,7 @@ export function tutorialStages(adapters: Adapters, config: Config): Stage[] {
     recordStage,
     tutorialVerifyStage,
     tutorialRenderStage,
-    qaStage,
+    makeQaStage(),
     finalStage,
     makePackageStage(adapters.suggest ?? null, adapters.field ?? null),
     ownedStage,
@@ -194,7 +199,7 @@ const WEEK = 24 * 7;
 const DAY = 23;
 
 export function realAdapters(config: Config): Adapters {
-  const { PEXELS_API_KEY: pexels, PIXABAY_API_KEY: pixabay, OPENVERSE_CLIENT_ID: ovId, OPENVERSE_CLIENT_SECRET: ovSecret } = process.env;
+  const { PEXELS_API_KEY: pexels, PIXABAY_API_KEY: pixabay, COVERR_API_KEY: coverr, EUROPEANA_API_KEY: europeana, SMITHSONIAN_API_KEY: smithsonian, DVIDS_API_KEY: dvids, OPENVERSE_CLIENT_ID: ovId, OPENVERSE_CLIENT_SECRET: ovSecret } = process.env;
   const answers = path.join(pipelineRoot(), "data", "archive-searches");
   const ua = config.assets.wikimediaUserAgent;
   return {
@@ -203,8 +208,14 @@ export function realAdapters(config: Config): Adapters {
     data: config.research.secUserAgent.trim() ? new EdgarConnector(config.research.secUserAgent) : null,
     images: () => {
       return new CombinedSearch([
+        new OwnPhotos(path.join(pipelineRoot(), config.assets.photosDir)),
         rememberSearches(new WikimediaSearch(ua), answers, WEEK),
         ...(config.assets.openverse ? [rememberSearches(new OpenverseSearch(ua, ovId && ovSecret ? { id: ovId, secret: ovSecret } : undefined), answers, WEEK)] : []),
+        // A second question for each picture, so only with the registration that lifts the ten a day.
+        ...(config.assets.openverse && ovId && ovSecret ? [rememberSearches(new OpenverseSearch(ua, { id: ovId, secret: ovSecret }, "stocksnap"), answers, WEEK)] : []),
+        ...(europeana ? [rememberSearches(new EuropeanaSearch(europeana, ua), answers, WEEK)] : []),
+        ...(smithsonian ? [rememberSearches(new SmithsonianSearch(smithsonian, ua), answers, WEEK)] : []),
+        rememberSearches(new IsoRepublicSearch(ua), answers, WEEK),
         ...(pexels ? [rememberSearches(new PexelsPhotos(pexels), answers, DAY)] : []),
         ...(pixabay ? [rememberSearches(new PixabayPhotos(pixabay), answers, DAY)] : []),
       ]);
@@ -213,6 +224,8 @@ export function realAdapters(config: Config): Adapters {
       new OwnFootage(path.join(pipelineRoot(), config.assets.footageDir)),
       ...(pexels ? [rememberSearches(new PexelsFootage(pexels), answers, DAY)] : []),
       ...(pixabay ? [rememberSearches(new PixabayFootage(pixabay), answers, DAY)] : []),
+      ...(coverr ? [rememberSearches(new CoverrFootage(coverr), answers, DAY)] : []),
+      ...(dvids ? [rememberSearches(new DvidsFootage(dvids, ua), answers, WEEK)] : []),
       rememberSearches(new WikimediaFootage(ua), answers, WEEK), rememberSearches(new PrelingerFootage(ua), answers, WEEK)]),
     pages: () => (config.assets.pageShots ? new BrowserPageCamera() : null),
     aerial: () => (config.assets.aerial ? new OpenAerial(config.assets.wikimediaUserAgent) : null),

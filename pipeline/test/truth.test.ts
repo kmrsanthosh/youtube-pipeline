@@ -268,7 +268,7 @@ describe("direction", () => {
     const sfx = planSfx([shot("a", cut, 0, 90, [5, 15]), shot("b", cut, 90, 90, [5, 15])], 30).filter((e) => ["paper", "tap", "page", "pencil"].includes(e.kind));
     expect(sfx.every((e, i) => i === 0 || e.atMs - sfx[i - 1]!.atMs >= 1300)).toBe(true);
     const drops = musicDrops([shot("a", ins, 0, 300, [10, 60, 150]), shot("b", { type: "statement", text: "One two", emphasis: null }, 330, 60, [0, 5])], 30);
-    expect(drops).toEqual([5]); // the statement six seconds later doesn't get one too
+    expect(drops).toEqual([{ at: 5, stay: 1.8 }]); // the statement six seconds later doesn't get one too
   });
 });
 

@@ -143,7 +143,9 @@ export function makeVoiceStage(tts: () => TtsClient): Stage {
         if (SCRATCH.has(client.name)) break;
         const auto = readTakes(path.join(dir, AUTO_TAKES));
         // A long gap, or a single word that changes the facts ("not", "3.3").
-        const unclear = [...new Set([...(check?.gaps ?? []).filter((g) => g.text.split(/\s+/).length >= 6), ...(check?.suspects ?? [])].map((g) => g.paragraph))].filter((id) => (auto[id] ?? 0) < vc.autoRetakes);
+        // A long gap would block the finished film, so it gets two more readings than a doubtful word.
+        const lost = new Set((check?.gaps ?? []).filter((g) => g.text.split(/\s+/).length >= 6).map((g) => g.paragraph));
+        const unclear = [...new Set([...lost, ...(check?.suspects ?? []).map((g) => g.paragraph)])].filter((id) => (auto[id] ?? 0) < vc.autoRetakes + (lost.has(id) && vc.autoRetakes > 0 ? 2 : 0));
         if (!unclear.length) break;
         log.warn(`voice: ${unclear.join(", ")} can't be heard back clearly; reading ${unclear.length === 1 ? "it" : "them"} again`);
         for (const id of unclear) auto[id] = (auto[id] ?? 0) + 1;
@@ -170,14 +172,22 @@ export function makeVoiceStage(tts: () => TtsClient): Stage {
 const AUTO_TAKES = "auto-retakes.json";
 const readTakes = (file: string): Record<string, number> => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {});
 
-/** The pause before each paragraph after the first: short inside a beat, longer between beats, and room for a chapter card. */
+/** Silence only works while it is rare. */
+export const MAX_HOLDS = 4;
+
+/** The pause before each paragraph after the first: short inside a beat, longer between beats, longer still after a line that has to land, and room for a chapter card. */
 export function pauses(ctx: Pick<StageContext, "config" | "store" | "bible">, script: Script): number[] {
   const vc = ctx.config.voice;
   const cards =
     ctx.bible.kind === "documentary" && ctx.store.has("outline.json")
       ? new Set(chapterCards(ctx.store.read("outline.json", OutlineSchema).chapters, script.paragraphs).map((c) => c.paragraph))
       : new Set<string>();
-  return script.paragraphs.slice(1).map((p, i) => (cards.has(p.id) ? vc.chapterGapMs : p.beat !== script.paragraphs[i]!.beat ? vc.beatGapMs : vc.paragraphGapMs));
+  const landing = new Set(script.paragraphs.filter((p) => p.hold).slice(0, MAX_HOLDS).map((p) => p.id));
+  return script.paragraphs.slice(1).map((p, i) => {
+    const before = script.paragraphs[i]!;
+    const gap = cards.has(p.id) ? vc.chapterGapMs : p.beat !== before.beat ? vc.beatGapMs : vc.paragraphGapMs;
+    return landing.has(before.id) ? Math.max(gap, vc.holdGapMs) : gap;
+  });
 }
 
 export interface VoicePart {

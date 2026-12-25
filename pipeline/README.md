@@ -73,7 +73,7 @@ npm run pipe -- approve <id>      # 1st time: saves your edits (edits.jsonl) and
 npm run pipe -- approve <id>      # 2nd time, with no further edits: approves and writes outputs/
 ```
 
-Approval is refused while blocking issues remain. Fix them, or approve anyway with `--override "reason"`; the reason is recorded.
+The script has already been put right when it gets to you: flagged paragraphs are rewritten and checked again (`script.repairRounds`), and a line that still can't be supported is taken out. So there should be nothing blocking. The exception is a script **you** edited: your words are checked but never changed for you. If that check blocks a line, change it, or approve anyway with `--override "reason"`; the reason is recorded.
 
 **If a brand is paying for the video,** save `videos/<id>/sponsor.json` before packaging:
 
@@ -87,12 +87,12 @@ After checkpoint B the run carries on by itself:
 1. **Visual plan:** the model picks a shot for each beat. Shots point at dossier claims and data series by id, so every number on screen comes from the research, never from the model.
 2. **Assets:** each shot gets a license record before anything renders.
 3. **Voice:** the narration is synthesized with word-level timings.
-4. **Storyboard:** one still of every shot is looked at before the long render. A colliding note, a heading that doesn't fit or a wrong picture is repaired.
-5. **Sound:** an original score, desk sounds and the narration are mixed and mastered.
+4. **Storyboard:** one still of every shot is looked at before the long render, and whatever is wrong is put right: another heading, another picture or another shot altogether, under the same rules as the plan. Each repaired shot is drawn and looked at again, and a repair stays only if it is better than what was there. A shot that still fails after `qa.repairRounds` tries is taken out (the one before runs on) or replaced by the narrator's own words.
+5. **Sound:** an original score, desk sounds and the narration are mixed and mastered. `sound/effects-only.mp3` and `sound/music-only.mp3` hold each layer alone: play the effects by themselves, and turn down any that make no sense without the picture.
 6. **Render:** Remotion renders `final.mp4`.
-7. **QA:** automatic checks run on the finished file.
+7. **QA:** automatic checks run on the finished file. If the picture check still finds a blocking problem, that shot is put right and the run goes back by itself; only the parts of the film that changed are drawn again.
 
-It stops at **checkpoint C**. Watch `videos/<id>/final.mp4` with `qa.md` beside it, then run `npm run pipe -- approve <id>` again. To change something, re-run from a stage with a note, for example `rerun <id> --from visualplan --note "at 1:42 show the 10-K page instead"`.
+It stops at **checkpoint C** with the problems already fixed; `qa.md` lists what was put right, and the control panel shows the same. What code can't fix still blocks, and says so: a scratch voice, or narration that can't be heard back after several readings. Watch `videos/<id>/final.mp4` with `qa.md` beside it, then run `npm run pipe -- approve <id>` again. To change something, re-run from a stage with a note, for example `rerun <id> --from visualplan --note "at 1:42 show the 10-K page instead"`.
 
 Other commands:
 
@@ -118,7 +118,7 @@ Other commands:
 | `visualplan.json`, `shots.json` | The planned shots, then the shots with their assets attached |
 | `assets/ledger.json`, `assets/credits.md` | A license record for every visual and music track, plus the credits for the description |
 | `voice/narration.wav`, `voice/timings.json`, `voice/captions.srt` | The narration, every word's timing, and a caption file for YouTube |
-| `storyboard/` | The still of every shot, and what was repaired |
+| `storyboard/` | The still of every shot, and what was repaired (`repairs.json`) |
 | `sound/mix.wav`, `sound/report.json` | The finished mix, its loudness and every sound in it |
 | `render/props.json`, `final.mp4` | Exactly what was rendered, and the video |
 | `qa.json`, `qa.md` | The QA report |
@@ -169,7 +169,15 @@ The policy check also flags risky jokes (`humor_risk`).
 - **Margin notes:** the visual planner adds a handwritten note in Caveat to about one shot in four. Notes are 7 words at most, carry no new facts, and any number in them is checked against the shot's claims.
 - **Direction** (`src/direct.ts`): one place decides when each thing appears (on the word that names it), how one shot becomes the next, and what is heard at that moment. Picture and sound read the same decisions.
 - **Desk:** every shot is paper on one desk, seen by a camera that moves to what is being said. Shadows, tape, clips, window light and a fine moving grain are shared by all shots.
-- **Transitions:** soft dissolves, about a third of a second between pictures, half a second elsewhere and longer at a chapter; never more than a quarter of the shorter shot. Chapters get a card in a longer pause.
+- **Cuts** (`src/cuts.ts`): each cut has a reason, and the reason decides how it is made. The study behind it is in `../research_notes/editing-craft-study.md`.
+  - Inside a thought: a hard cut on the word, the picture 2 to 6 frames ahead of the voice.
+  - Where the narration breathes: a dissolve, longer at a new part of the story and longest at a chapter. Never more than a quarter of the shorter shot, and none in the opening half minute.
+  - Between two papers on the desk: the first fades away before the second comes, so words never lie over words.
+  - Between a black stage and white paper: six frames of dissolve, so it doesn't flash.
+  - A list of quick pictures cuts hard at an even beat; the planner is asked to let the last one hold.
+  - The planner may ask for a `match` (two subjects in the same place at the same size), one `flash`, or a return to an earlier photograph, which starts as close as it was left and pulls out.
+  - Photographs are framed so the subject starts near where the eye already is, and all move at one speed and in one direction until the story breathes. When a shot has said everything it has to say, the camera leans in slowly instead of stopping.
+- **Chapters** get a card in a longer pause.
 
 ### Blender (tier-2 3D)
 
@@ -276,7 +284,7 @@ The demo docs say "Save" but the app's button is "Save note". The explorer hits 
 
 ### When to publish
 
-The slots are `publish.schedule` in `config.yaml`, and in the panel under Setup, YouTube: long videos on **Sunday at 10 a.m. New York time**, Shorts on the following **Friday at 4 p.m.** Each video takes the next slot no other video holds, at least six hours away. The panel shows and takes every time in Indian time (IST); the slots themselves stay on New York's clock, so they come an hour earlier in India during US summer time.
+The slots are `publish.schedule` in `config.yaml`, and in the panel under Setup, YouTube: long videos on **Sunday at 10 a.m. New York time**, Shorts on the following **Friday at 4 p.m.** One film a week: if a week (Monday to Sunday, New York time) already has a film, on any day, the new one goes to the next free week, at least six hours away. Shorts follow the same rule among themselves. A date you pick yourself is always kept. The panel shows and takes every time in Indian time (IST); the slots themselves stay on New York's clock, so they come an hour earlier in India during US summer time.
 
 Timing is a small lever. YouTube's own help page says publish time "is not known to impact a video's long-term performance". What was checked on 2026-12-25:
 
@@ -327,17 +335,21 @@ Tokens stay in `data/secrets/`, which git ignores. Custom thumbnails need a phon
   - no mixed units on one axis, and no 3D for losses, several series or more than six values;
   - nothing on screen for more than 20 seconds of the same type.
 - **Pacing, checked in code:** no shot longer than about 10 seconds, at least 4 shots in the first 30 seconds, and a QA warning for any shot where nothing new happens for more than about 4 seconds. The later middle chapters are told by lamplight, on a dark desk. A plan with problems goes back for up to two revisions, and the better plan is kept.
-- **Photos and film:** Wikimedia Commons and Openverse (Flickr and museums), with no key needed, plus stock photographs from Pexels and Pixabay when their keys are set.
+- **Photos and film:** Wikimedia Commons, Openverse (Flickr and museums) and ISO Republic (CC0), with no key needed, plus stock photographs from Pexels and Pixabay when their keys are set.
   - **Limits:** Wikimedia allows 10 searches a minute, or 200 when `assets.wikimediaUserAgent` in `config.yaml` includes a contact (a web address or email). The pipeline paces itself to whichever applies.
   - Openverse allows about 10 searches a day. `npm run pipe -- openverse-register "my video tool" you@example.com` signs up for free and lifts that; then click the link they email you.
+  - With a free `EUROPEANA_API_KEY`, photographs from European museums and archives are searched too: strong on history, thin on the present. A free `SMITHSONIAN_API_KEY` (from [api.data.gov](https://api.data.gov/signup/)) does the same for American history, with objects as well as photographs, all CC0.
+  - **Your own:** photographs in `library/photos/`, named for what they show (`macys-store-front.jpg`), are looked at first. Burst, StockSnap and Mixkit forbid robots in their terms, Adobe Stock closes its downloads to them, and picjumbo asks people to download from its own pages, so the pipeline never visits those. Instead, the film's page in the panel lists each picture no library had, with buttons that open the right search there and a place to add what you found (also in `assets/wanted.md`). StockSnap's photographs also come through Openverse, 960 pixels wide, when it is registered. The credit reads "Supplied by the channel" unless `library/photos/index.json` gives the author and license.
   - Answers are kept in `data/archive-searches/` (a week for archives, a day for stock), so re-runs don't ask again. If a large picture is refused, a smaller size is used.
   - Only public-domain, CC0, CC BY and CC BY-SA files are accepted; NC, ND and fair-use files never are. A picture used in an earlier video isn't used again.
-  - The model looks at the candidates and picks one, or none (`assets.pickByEye`). If nothing fits, the shot switches to the source document.
+  - The model looks at the candidates and picks one, or none (`assets.pickByEye`). If nothing fits, the shot switches to the source document. A shot that found nothing while an archive wasn't answering is tried once more at the end.
   - A picture of at least 1800 pixels fills the frame; a smaller one is shown as a print on the desk.
 - **Film:** the plan asks for film before photographs. Sources, all searched together:
   - Wikimedia Commons and the Prelinger collection (old public-domain film), with no key;
-  - [Pexels](https://www.pexels.com/api/) and [Pixabay](https://pixabay.com/api/docs/) for modern stock clips, with a free key in `PEXELS_API_KEY` or `PIXABAY_API_KEY` (put keys in `.env`, copied from `.env.example`; git ignores it);
+  - [Pixabay](https://pixabay.com/api/docs/), [Coverr](https://coverr.co/developers) and [Pexels](https://www.pexels.com/api/) for modern stock clips, with a free key in `PIXABAY_API_KEY`, `COVERR_API_KEY` or `PEXELS_API_KEY` (put keys in `.env`, copied from `.env.example`; git ignores it);
   - your own clips in `library/footage/`, named for what they show (`shoppers-pushing-carts.mp4`). An optional `index.json` lists `file`, `title`, `author`, `license`, `licenseUrl` and `url`.
+  - With a free `DVIDS_API_KEY`, HD footage from US civilian agencies (customs, ports, parcels) is searched too; the description then says it implies no endorsement.
+  - Coverr's premium (watermarked) and AI-made clips are left out, and the description gets the "Videos by Coverr" line its free keys ask for. A free key allows 50 searches an hour.
   - Stock clips are generic, so the picker is told not to use one where the narration names a company.
 - **Maps:** coordinates come from Natural Earth tables (public domain), never from the model.
 - **Zooms in Google Earth Studio** (`assets.earthStudio`): the best-looking zooms, in 3D and 4K, made by themselves once you have signed in.
@@ -353,7 +365,9 @@ Tokens stay in `data/secrets/`, which git ignores. Custom thumbnails need a phon
   - The pictures show the place as it was when photographed, so check a zoom of anything that has moved or been demolished.
 - **Sound** (`src/audio/`, stage `sound`):
   - **Score:** composed in code for each film from its own seed, a low, slow chord with no tune and no beat. It plays only under the opening, the chapter turns, the film's own answer and the ending (`sound.musicWhere: moments`); the narrator is alone the rest of the time. It is your own work, so there is nothing to license or claim. `sound.music: library` uses tracks from `library/music/` instead; they need an `index.json` listing `file`, `title`, `mood`, `source`, `license`, `attribution` and `allowsTvAndLicensing` for each. `auto` prefers the library when it has tracks, and `none` turns music off.
-  - **Desk sounds:** a highlighter on a document and a page for a new chapter, and nothing else. Turn them off with `sound.sfx: false`.
+  - **Desk sounds:** a highlighter on a document, a page for a new chapter, air as an aerial zoom falls (loudest where it falls fastest), and small taps under a list. Before the film's own answer, a riser climbs, everything stops for half a second, and the answer lands on one low thump. Ordinary cuts are silent.
+  - **Silence:** a paragraph marked `hold` in `script.md` is followed by 1.5 seconds with no voice and no music (`voice.holdGapMs`; the first four count).
+  - To turn the desk sounds off: `sound.sfx: false`.
   - **Mix:** the music sits about 25 LU under the voice and rises a little in the pauses. The master is −14 LUFS with true peak under −1.5 dBTP.
 - **Voice:** set `voice.provider` in `config.yaml` to one of:
   - `elevenlabs` (**the default**): ElevenLabs **Eleven v4** (`eleven_v4`) with a narrator **designed for this channel** from a written description, so no other channel has the same voice.

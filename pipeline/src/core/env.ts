@@ -4,7 +4,7 @@ import path from "node:path";
 import { parseEnv } from "node:util";
 import { pipelineRoot } from "./config";
 
-export const KEY_NAMES = ["ELEVENLABS_API_KEY", "PIXABAY_API_KEY", "PEXELS_API_KEY", "YOUTUBE_API_KEY", "OPENVERSE_CLIENT_ID", "OPENVERSE_CLIENT_SECRET"] as const;
+export const KEY_NAMES = ["ELEVENLABS_API_KEY", "PIXABAY_API_KEY", "PEXELS_API_KEY", "COVERR_API_KEY", "EUROPEANA_API_KEY", "SMITHSONIAN_API_KEY", "DVIDS_API_KEY", "YOUTUBE_API_KEY", "OPENVERSE_CLIENT_ID", "OPENVERSE_CLIENT_SECRET"] as const;
 export type KeyName = (typeof KEY_NAMES)[number];
 
 const keysFile = () => process.env.PIPELINE_KEYS_FILE ?? path.join(pipelineRoot(), ".env");

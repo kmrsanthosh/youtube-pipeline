@@ -18,7 +18,7 @@ export const NumberShot: React.FC<{ data: Extract<ShotData, { type: "number" }>;
       <Behind of={data.backdrop}>
         {(side) => (
           <div style={{ position: "absolute", [side]: 120, bottom: 150, width: 1000, textAlign: side, color: "#FFFDF7" }}>
-            <div style={{ fontFamily: serif, fontWeight: 600, fontSize: fit(data.display, 340, 980), lineHeight: 0.95, letterSpacing: "-0.025em", whiteSpace: "nowrap", opacity: rise, transform: `translateY(${(1 - rise) * 26}px)` }}>{data.display}</div>
+            <div style={{ fontFamily: serif, fontWeight: 600, fontSize: fit(data.display, 340, 980), lineHeight: 0.95, letterSpacing: "-0.025em", whiteSpace: "nowrap", color: "#FFA366", opacity: rise, transform: `translateY(${(1 - rise) * 26}px)` }}>{data.display}</div>
             <div style={{ marginTop: 34, fontFamily: sans, fontWeight: 500, fontSize: data.label.length > 60 ? 44 : 54, lineHeight: 1.18, opacity: ease(f, 2, 14) }}>{data.label}</div>
           </div>
         )}

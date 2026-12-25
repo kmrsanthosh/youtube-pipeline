@@ -1,11 +1,14 @@
 // Stage 11: package. Titles (checked in code for templates, alarm words and untraced numbers),
 // three thumbnails rendered in the house style, a description with real chapter timestamps,
 // sources and credits, the upload flags, and the Studio checklist for what has no API.
+import { DVIDS_NOTE } from "../adapters/dvids";
+import { COVERR_CREDIT } from "../adapters/stock-video";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { formatValue } from "../checks/format";
-import { ShotsFile, sourceName } from "./render";
+import { filmShots, pictureLedger } from "../core/film";
+import { sourceName } from "./render";
 import { imageSize } from "./assets";
 import { insightClaims } from "../checks/insight";
 import { stopsTheRun } from "../core/llm-call";
@@ -131,7 +134,7 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, fiel
     const used = new Set(script.paragraphs.flatMap((p) => p.claims));
     const sources = dossier.sources.filter((s) => dossier.claims.some((c) => used.has(c.id) && c.source === s.id));
     const ledger = [
-      ...store.read("assets/ledger.json", LedgerSchema).entries,
+      ...pictureLedger(store),
       ...(store.has("scenes3d/ledger.json") ? store.read("scenes3d/ledger.json", LedgerSchema).entries : []),
       ...(store.has("earth/ledger.json") ? store.read("earth/ledger.json", LedgerSchema).entries : []),
     ];
@@ -161,7 +164,7 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, fiel
       ...sources.map((s) => `- ${sourceName(s.title, s.publisher)} (${s.publisher}): ${s.url}`),
       ...dossier.dataSeries.map((s) => `- ${s.title}: ${s.source.split(",")[0]}`),
       "",
-      ...(credits.length ? ["Credits", ...credits.map((c) => `- ${c}`), ""] : []),
+      ...(credits.length ? ["Credits", ...credits.map((c) => `- ${c}`), ...(ledger.some((e) => e.source.startsWith("coverr:")) ? [`- ${COVERR_CREDIT}`] : []), ...(ledger.some((e) => e.source.startsWith("dvids:")) ? [`- ${DVIDS_NOTE}`] : []), ""] : []),
       ...(out.financeTopic ? ["This video is for information only and isn't financial advice.", ""] : []),
       bible.disclosure.description ?? "",
       ...(hashtags.length ? ["", hashtags.join(" ")] : []),
@@ -346,8 +349,8 @@ export function thumbnailPhotos(ctx: StageContext): Map<string, { file: string; 
   const { store } = ctx;
   const out = new Map<string, { file: string; says: string; focus: { x: number; y: number } }>();
   if (!store.has("shots.json")) return out;
-  const ledger = new Map(store.read("assets/ledger.json", LedgerSchema).entries.map((e) => [e.id, e]));
-  for (const s of store.read("shots.json", ShotsFile).shots) {
+  const ledger = new Map(pictureLedger(store).map((e) => [e.id, e]));
+  for (const s of filmShots(store)) {
     const e = s.type === "photo" ? ledger.get(s.assets[0] ?? "") : undefined;
     const size = e?.kind === "photo" && e.file && store.has(e.file) ? imageSize(fs.readFileSync(store.path(e.file))) : null;
     if (!e?.file || !size || size.width < 1280 || size.height < 720) continue;
@@ -371,7 +374,7 @@ async function renderThumbnails(ctx: StageContext, specs: ThumbSpec[]) {
   // A still of the Blender scene, if the video has one, for the "object" thumbnail.
   let image: string | null = null;
   const [scene, clip] = Object.entries(store.has("scenes3d/index.json") ? store.readJson<Record<string, string>>("scenes3d/index.json") : {})[0] ?? [];
-  const drawn = scene && store.has("shots.json") ? (store.read("shots.json", ShotsFile).shots.find((s) => s.id === scene)?.claims ?? []) : [];
+  const drawn = scene && store.has("shots.json") ? (filmShots(store).find((s) => s.id === scene)?.claims ?? []) : [];
   if (clip) {
     await ffmpeg(["-sseof", "-0.5", "-i", store.path(clip), "-frames:v", "1", "-c:v", "png", path.join(pub, "scene.png")]);
     image = "scene.png";

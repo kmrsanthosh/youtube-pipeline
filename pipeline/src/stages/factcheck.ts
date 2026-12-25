@@ -1,7 +1,8 @@
 // Stage 5: fact and policy check (automatic gate). Code checks first, then an independent checker
 // that starts with no context from the writer, then a policy review. Flagged paragraphs go back to
-// the writer for up to `script.repairRounds` rounds. If you edited the script at checkpoint B, your
-// version is checked as written and never auto-repaired.
+// the writer for up to `script.repairRounds` rounds; what still blocks after that is cut, sentence by
+// sentence, so the script reaches checkpoint B with nothing to override. If you edited the script
+// there, your version is checked as written and never changed for you.
 import fs from "node:fs";
 import path from "node:path";
 import { insightClaims } from "../checks/insight";
@@ -26,6 +27,9 @@ import {
   type Script,
 } from "../schemas";
 
+/** Rounds after the repairs, in which a line that still can't be supported is taken out. */
+const CUT_ROUNDS = 3;
+
 export const factcheckStage: Stage = {
   name: "factcheck",
   inputs: (ctx) => ["dossier.json", "outline.json", "script.voiced.json", ...(ctx.store.has("script.edited.json") ? ["script.edited.json"] : [])],
@@ -39,25 +43,34 @@ export const factcheckStage: Stage = {
     let script = ctx.store.read(edited ? "script.edited.json" : "script.voiced.json", ScriptSchema);
     const maxRounds = edited ? 0 : ctx.config.script.repairRounds;
 
+    type Checked = { script: Script; issues: Issue[]; checks: Factcheck["checks"]; similarity: Factcheck["similarity"] };
+    const blocking = (issues: Issue[]) => issues.filter((i) => i.severity === "block");
+    // A rewrite can cost more than it brings, so the best version so far is the one that counts.
+    const worse = (a: Checked, b: Checked) => blocking(a.issues).length - blocking(b.issues).length || a.issues.length - b.issues.length;
     let round = 0;
-    let issues: Issue[] = [];
-    let checks: Factcheck["checks"] = [];
-    let similarity: Factcheck["similarity"] = { maxOverlap: 0, against: null };
+    let best: Checked | null = null;
     for (;;) {
       const code = codeChecks(ctx, script, dossier, outline);
-      similarity = code.similarity;
       // One checker: the model selected for the fact_checker role (the control panel's AI model).
       const fc = await claimCheck(ctx, script, dossier, round);
       const policy = await policyCheck(ctx, script, round);
-      checks = fc.checks;
-      issues = [...code.issues, ...fc.issues, ...policy];
+      const latest: Checked = { script, issues: [...code.issues, ...fc.issues, ...policy], checks: fc.checks, similarity: code.similarity };
+      if (!best || worse(latest, best) <= 0) best = latest;
 
-      const fixable = issues.filter((i) => i.paragraph && i.type !== "word_count" && i.type !== "repeated_opener" && i.type !== "unchecked_claim");
-      if (fixable.length === 0 || round >= maxRounds) break;
+      if (edited) break;
+      const cutting = round >= maxRounds;
+      if (cutting && (!blocking(best.issues).length || round >= maxRounds + CUT_ROUNDS)) break;
+      const from = cutting ? best : latest;
+      const fixable = (cutting ? blocking(from.issues) : from.issues).filter((i) => i.paragraph && i.type !== "word_count" && i.type !== "repeated_opener" && i.type !== "unchecked_claim");
+      // A citation the checker said nothing about only needs asking again.
+      const unanswered = blocking(from.issues).some((i) => i.type === "unchecked_claim");
+      if (!fixable.length && !(cutting && unanswered)) break;
       round++;
-      log.info(`factcheck round ${round}: repairing ${new Set(fixable.map((i) => i.paragraph)).size} paragraphs`);
-      script = await repair(ctx, script, dossier, fixable, round);
+      log.info(`factcheck round ${round}: ${cutting ? "taking out what still can't be supported in" : "repairing"} ${new Set(fixable.map((i) => i.paragraph)).size} paragraphs`);
+      script = fixable.length ? await repair(ctx, from.script, dossier, fixable, round, cutting) : from.script;
     }
+    const { issues, checks, similarity } = best;
+    script = best.script;
 
     const passed = !issues.some((i) => i.severity === "block");
     ctx.store.writeJson("script.json", script);
@@ -236,7 +249,7 @@ async function policyCheck(ctx: StageContext, script: Script, round: number): Pr
   return out.flags.map((f) => ({ paragraph: f.paragraph, source: "policy" as const, type: f.type, detail: f.detail, severity: f.severity }));
 }
 
-async function repair(ctx: StageContext, script: Script, dossier: Dossier, issues: Issue[], round: number): Promise<Script> {
+async function repair(ctx: StageContext, script: Script, dossier: Dossier, issues: Issue[], round: number, cut = false): Promise<Script> {
   const ids = new Set(issues.map((i) => i.paragraph!));
   const targets = script.paragraphs.filter((p) => ids.has(p.id));
   const prompt = loadPrompt(ctx.root, "script-repair", {
@@ -252,12 +265,12 @@ async function repair(ctx: StageContext, script: Script, dossier: Dossier, issue
     system: channelBrief(ctx.bible) + "\n\n" + prompt.text,
     input: [
       { type: "text", text: `Verified claims you may cite:\n${claimList}` },
-      { type: "text", text: "Rewrite the flagged paragraphs." },
+      { type: "text", text: cut ? "These lines were rewritten before and still fail the check. Don't rewrite them again: take each flagged sentence or clause out, change only what is needed for the sentences around it to follow on, and leave everything else word for word as it is." : "Rewrite the flagged paragraphs." },
     ],
     output: { name: "revised_paragraphs", schema: RevisedParagraphsLlm },
   });
   const revised = new Map(out.paragraphs.filter((p) => ids.has(p.id)).map((p) => [p.id, p]));
-  const paragraphs = script.paragraphs.map((p) => revised.get(p.id) ?? p);
+  const paragraphs = script.paragraphs.map((p) => (revised.has(p.id) ? { ...revised.get(p.id)!, hold: p.hold } : p)); // where the silences fall is the editor's business
   return {
     ...script,
     paragraphs,

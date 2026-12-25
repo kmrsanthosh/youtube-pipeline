@@ -28,6 +28,8 @@ export interface ImageSearch {
   readonly name: string;
   /** How this archive's fingerprints start, so a remembered picture is fetched from where it came. */
   readonly prefix?: string;
+  /** How many times an archive has not answered so far: "nothing found" may then only mean "not asked". */
+  readonly failures?: number;
   search(query: string): Promise<ImageCandidate[]>;
   download(candidate: ImageCandidate, file: string): Promise<void>;
   /** Collections people have sorted by hand, whose names start with a subject ("Costco food courts"). */
@@ -53,6 +55,8 @@ export interface FootageCandidate extends ImageCandidate {
 
 export interface FootageSearch {
   readonly name: string;
+  /** How many times an archive has not answered so far: "nothing found" may then only mean "not asked". */
+  readonly failures?: number;
   search(query: string): Promise<FootageCandidate[]>;
   /** Fetches the whole (web-sized) film once; it is cut locally. Archives throttle seeking over HTTP. */
   download(candidate: FootageCandidate, file: string): Promise<void>;

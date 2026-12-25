@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { VideoConfig } from "remotion";
 import type { Config } from "./config";
+import { log } from "./log";
 import { ffmpeg } from "./media";
 import { renderQuality } from "./render-quality";
 
@@ -19,6 +20,8 @@ export interface FilmJob {
   audio: string | null;
   output: string;
   maxScale?: number;
+  /** Keeps every finished part here under the key of what it shows, and doesn't draw a part that is already there. */
+  keep?: { dir: string; key: (from: number, to: number) => string };
   onProgress?: (fraction: number) => void;
 }
 
@@ -41,13 +44,20 @@ export async function renderFilm(config: Config, job: FilmJob): Promise<void> {
   fs.mkdirSync(dir, { recursive: true });
   const { audioBitrate, ...quality } = renderQuality(config, { maxScale: job.maxScale });
   const { cancelSignal, cancel } = makeCancelSignal();
-  const files = parts.map((_, i) => path.join(dir, `${String(i).padStart(4, "0")}.ts`));
-  const drawn = parts.map(() => 0);
+  if (job.keep) fs.mkdirSync(job.keep.dir, { recursive: true });
+  const files = parts.map(([from, to], i) => (job.keep ? path.join(job.keep.dir, `${job.keep.key(from, to).slice(0, 32)}.ts`) : path.join(dir, `${String(i).padStart(4, "0")}.ts`)));
+  const ready = files.map((f) => job.keep !== undefined && fs.existsSync(f));
+  const size = (i: number) => parts[i]![1] - parts[i]![0] + 1;
+  const drawn = parts.map((_, i) => (ready[i] ? size(i) : 0));
+  if (ready.some(Boolean)) log.info(`render: ${ready.filter(Boolean).length} of ${parts.length} parts are unchanged; drawing the other ${ready.filter((r) => !r).length}`);
   let next = 0;
   let failed = false;
   const work = async () => {
     while (next < parts.length && !failed) {
       const i = next++;
+      if (ready[i]) continue;
+      // Drawn under another name first: a part that is there is a part that is whole.
+      const partial = path.join(dir, `${String(i).padStart(4, "0")}.partial.ts`);
       await renderMedia({
         serveUrl: job.serveUrl,
         composition: job.composition,
@@ -57,13 +67,14 @@ export async function renderFilm(config: Config, job: FilmJob): Promise<void> {
         muted: true,
         concurrency: config.gpu.tabs,
         frameRange: parts[i]!,
-        outputLocation: files[i]!,
+        outputLocation: partial,
         cancelSignal,
         onProgress: ({ progress }) => {
-          drawn[i] = progress * (parts[i]![1] - parts[i]![0] + 1);
+          drawn[i] = progress * size(i);
           job.onProgress?.(drawn.reduce((a, b) => a + b, 0) / total);
         },
       });
+      fs.renameSync(partial, files[i]!);
     }
   };
   try {
@@ -86,6 +97,8 @@ export async function renderFilm(config: Config, job: FilmJob): Promise<void> {
       "-c:v", "copy", "-r", String(fps), "-video_track_timescale", "90000",
       "-t", (total / fps).toFixed(4), "-movflags", "+faststart", "-f", "mp4", job.output,
     ]);
+    // Parts of an earlier cut are of no more use.
+    if (job.keep) for (const f of fs.readdirSync(job.keep.dir)) if (!files.includes(path.join(job.keep.dir, f))) fs.rmSync(path.join(job.keep.dir, f), { force: true });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -68,14 +68,29 @@ function scratch(seconds: number, strokes: number, lowHz: number, highHz: number
   return x;
 }
 
-/** One sound, peak-normalized to 1. `seconds` stretches the ones that follow a drawn stroke. */
-export function makeSfx(kind: SfxKind, seed: number, seconds = 0.6): Float32Array {
+/** Where in a whoosh the air moves fastest, as a share of its length: this is what lines up with the picture. */
+export const WHOOSH_PEAK = 0.56;
+
+/** The same sound a little higher or lower, as a hand never strikes twice alike. */
+function repitch(x: Float32Array, semis: number): Float32Array {
+  const k = 2 ** (semis / 12);
+  const out = new Float32Array(Math.floor(x.length / k));
+  for (let i = 0; i < out.length; i++) {
+    const p = i * k;
+    const j = Math.min(x.length - 1, p | 0);
+    out[i] = x[j]! + ((x[j + 1] ?? 0) - x[j]!) * (p - j);
+  }
+  return out;
+}
+
+/** One sound, peak-normalized to 1. `seconds` stretches the ones that follow a move or a drawn stroke. */
+export function makeSfx(kind: SfxKind, seed: number, seconds = 0.6, semis = 0): Float32Array {
   const r = rng(seed);
   let x: Float32Array;
   switch (kind) {
-    case "whoosh": // the camera swinging across the desk
-      x = sweep(0.55 + r() * 0.1, 260, 1500 + r() * 500, 380, 1.1, 0.45, r);
-      filter(x, design("lowpass", 4200));
+    case "whoosh": // air going past a camera that is really moving: dark, and longer than you expect
+      x = sweep(Math.max(0.5, seconds), 140, 720 + r() * 160, 190, 1.1, WHOOSH_PEAK, r);
+      filter(x, design("lowpass", 1900), design("highpass", 70));
       break;
     case "paper": // a sheet slid onto the desk
       x = sweep(0.34 + r() * 0.12, 1100, 3000 + r() * 900, 1700, 0.9, 0.3, r);
@@ -120,10 +135,13 @@ export function makeSfx(kind: SfxKind, seed: number, seconds = 0.6): Float32Arra
       }
       break;
     }
-    case "riser":
-      x = sweep(Math.max(0.6, seconds), 180, 1900, 2400, 0.9, 0.92, r);
+    case "riser": // waiting: it only ever goes up, and stops without a tail so that the silence is heard
+      x = sweep(Math.max(0.6, seconds), 150, 1100, 1300, 0.8, 0.96, r);
+      for (let i = 0; i < x.length; i++) x[i]! *= (i / x.length) ** 1.4;
+      filter(x, design("lowpass", 2400));
       break;
   }
+  if (semis) x = repitch(x, semis);
   let pk = 1e-6;
   for (const v of x) pk = Math.max(pk, Math.abs(v));
   for (let i = 0; i < x.length; i++) x[i]! /= pk;

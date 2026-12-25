@@ -11,7 +11,8 @@ import { alignSeries, labelledClaims } from "../checks/chart-data";
 import { evenCents, formatInsight, formatValue, locateQuote } from "../checks/format";
 import { parseUnit, toBase } from "../checks/units";
 import { locate } from "../data/gazetteer";
-import { chapterCards, eveningSpans, planCues, planEnter } from "../direct";
+import { planJoins, planMoves, type CutWish } from "../cuts";
+import { chapterCards, eveningSpans, planCues } from "../direct";
 import { findNumbers, signed } from "../checks/numbers";
 import { timeShots } from "../checks/visual";
 import { CHROMIUM_OPTIONS, prepareRenderBrowser } from "../core/gpu";
@@ -21,10 +22,9 @@ import type { Stage, StageContext } from "../core/runner";
 import { sha256 } from "../core/store";
 import { DossierSchema, LedgerSchema, OutlineSchema, ScriptSchema, TimingsSchema, type Dossier, type LedgerEntry, type Outline, type Shot } from "../schemas";
 import { shareOf, splitParts } from "./visualplan";
-import { z } from "zod";
+import { filmShots, pictureLedger, shotFixes, ShotsFile } from "../core/film";
 
 const ENTRY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "render", "index.ts");
-export const ShotsFile = z.object({ shots: z.array(z.custom<Shot>()) });
 const PUBLIC = "render-public";
 
 /** A source's name, cut at a word: the full title is in the description. */
@@ -66,9 +66,17 @@ export const shortTitle = (t: string, max = 52) => (t.length <= max ? t : `${t.s
 
 function sourceTag(d: Dossier, claimIds: string[], seriesIds: string[]): string | null {
   const s = dossierSourceFor(d, claimIds);
-  if (s) return tagFor(sourceName(s.title, s.publisher), s.publisher);
+  if (s) return reportedBy(tagFor(sourceName(s.title, s.publisher), s.publisher), s);
   const ds = d.dataSeries.find((x) => seriesIds.includes(x.id));
   return ds ? ds.source.split(",")[0]!.slice(0, 60) : null;
+}
+
+/** A news story about a company is not that company's own paper: whoever reported it is named first. */
+export function reportedBy(tag: string, s: { publisher: string; kind: string }, max = 62): string {
+  const who = s.publisher.replace(/\s*\([^)]*\)/g, "").trim();
+  const word = who.split(/\s+/).find((w) => w.length > 3 && !/^the$/i.test(w)) ?? who;
+  if (s.kind === "primary" || !who || tag.toLowerCase().includes(word.toLowerCase())) return tag;
+  return `${who}: ${tag}`.length <= max ? `${who}: ${tag}` : who.length <= max ? who : tag;
 }
 
 /** Figures side by side often come from several filings: all are named if they fit, and never just the first. */
@@ -152,7 +160,7 @@ export function shotData(ctx: Pick<StageContext, "store">, shot: Shot, d: Dossie
     }
     case "number": {
       const c = claim(shot.claims[0]!);
-      return { type: "number", display: formatValue(c.value!, c.unit), label: shot.heading ?? c.text };
+      return { type: "number", display: formatValue(c.value!, c.unit).replace(/ bps$/, " basis points"), label: shot.heading ?? c.text };
     }
     case "timeline": {
       const items = shot.timelineItems.map((i) => d.timeline[i]).filter((x) => x !== undefined).map((t) => ({ date: t.date, label: t.event }));
@@ -171,7 +179,7 @@ export function shotData(ctx: Pick<StageContext, "store">, shot: Shot, d: Dossie
       return { type: "footage", src: path.basename(file), credit: "", caption: shot.caption ?? null };
     }
     case "statement":
-      return { type: "statement", text: shot.text!.trim(), emphasis: shot.emphasis ?? null };
+      return { type: "statement", text: asSaid(shot.text!.trim(), spoken?.paragraph ?? ""), emphasis: shot.emphasis ?? null };
     case "share": {
       const c = shot.claims[0] ? claim(shot.claims[0]) : null;
       if (!c && !insight) throw new Error(`${shot.id}: no computed insight to show`);
@@ -223,7 +231,7 @@ export function shotData(ctx: Pick<StageContext, "store">, shot: Shot, d: Dossie
       const item = (label: string, value: number, display: string, highlight: boolean) => ({ label, value, display, highlight });
       if (sc.kind === "model") {
         // A piece may be named by a claim without a figure ("McDonald's owns the land"): then its label stands alone.
-        const items = sc.parts.map((p, i) => ({ ...item(p.label, cs[i]!.value ?? 0, cs[i]!.kind === "number" && cs[i]!.value !== null ? formatValue(cs[i]!.value!, cs[i]!.unit) : "", false), piece: p.piece! }));
+        const items = sc.parts.map((p, i) => ({ ...item(p.label, cs[i]!.value ?? 0, cs[i]!.kind === "number" && cs[i]!.value !== null ? formatValue(cs[i]!.value!, cs[i]!.unit) : "", false), piece: p.piece!, ...(p.piece === "people" && /\b(one|single|sole|alone|lone)\b/i.test(`${p.label} ${shot.heading ?? ""}`) ? { single: true } : {}) }));
         return { type: "scene", kind: "model", items, rest: null, subject: sc.subject! };
       }
       const rest = sc.rest?.trim() ?? "";
@@ -322,11 +330,15 @@ function speakerOf(text: string, passage: string, from: { speaker: string | null
   const surname = (n: string) => n.split(/\s+/).at(-1)!.toLowerCase();
   const at = locateQuote(from.document, passage)?.start;
   // The nearest "Jane Doe:" at the start of a line above the words is who is talking. The claim has to agree.
-  const label = at === undefined ? undefined : [...doc.slice(0, at).matchAll(new RegExp(`^(${NAME}):\\s`, "gmu"))].at(-1)?.[1];
+  // Transcripts write it as "Jane Doe:" or as "Jane Doe -- Chief Executive Officer" on a line of its own. "Prepared Remarks:" is nobody.
+  const labels = at === undefined ? [] : [...doc.slice(0, at).matchAll(new RegExp(`^(${NAME})(?::\\s|\\s+(?:--|[–—])\\s+\\S.{0,90}$)`, "gmu"))].map((m) => m[1]!).filter((n) => !/\b(Remarks|Questions?|Answers?|Session|Participants|Contents|Call|Source|Presentation)\b/.test(n));
+  const label = labels.at(-1);
   const agreed = (n: string) => `${text} ${from.speaker ?? ""}`.toLowerCase().includes(surname(n));
   if (label && !agreed(label)) return null; // the transcript says someone else was speaking
   if (from.speaker?.trim()) {
-    const names = from.speaker.match(/\p{Lu}[\p{L}'-]{2,}/gu) ?? [];
+    // The name has to be in the source; the job title may be worded another way there.
+    const people = [from.speaker.split(",")[0]!, from.speaker.split(", as told by ")[1] ?? ""].join(" ");
+    const names = people.match(/\p{Lu}[\p{L}'-]{2,}/gu) ?? [];
     if (names.length && names.every((n) => doc.includes(n))) return from.speaker.trim();
   }
   if (label) return label;
@@ -338,6 +350,13 @@ function speakerOf(text: string, passage: string, from: { speaker: string | null
 function sentencesAround(s: string, from: number, to: number): string {
   const ends = [...s.matchAll(/(?<!\b(?:[A-Z]|Mr|Ms|Mrs|Dr|Inc|Corp|Co|Ltd|No|St|vs))[.!?]\s+(?=[\p{Lu}\p{N}"'$])/gu)].map((m) => m.index + m[0].length);
   return s.slice(ends.filter((e) => e <= from).at(-1) ?? 0, ends.find((e) => e >= to) ?? s.length).trim();
+}
+
+/** A question is shown as a question, whatever mark the planner left off its last word. */
+export function asSaid(text: string, paragraph: string): string {
+  if (/[.!?…]["”']?$/.test(text)) return text;
+  const at = paragraph.toLowerCase().indexOf(text.toLowerCase());
+  return at >= 0 && paragraph[at + text.length] === "?" ? `${text}?` : text;
 }
 
 /** A computed 67.3% is said, and so shown, as 67%. A source's own decimals stay as published. */
@@ -387,36 +406,17 @@ export function axisTicks(ys: number[]): number[] {
   return out;
 }
 
-/** Repairs from the storyboard check, applied over the plan (see storyboard.ts). */
-export interface ShotFix {
-  dropNote?: boolean;
-  dropHeading?: boolean;
-  dropCaption?: boolean;
-  heading?: string;
-  drop?: boolean;
-}
 
-const shotFixes = (ctx: StageContext) => (ctx.store.has("storyboard/fixes.json") ? ctx.store.readJson<Record<string, ShotFix>>("storyboard/fixes.json") : {});
-
-function fixedShots(ctx: StageContext): Shot[] {
-  const { shots } = ctx.store.read("shots.json", ShotsFile);
-  const fixes = shotFixes(ctx);
-  return shots.map((s) => {
-    const f = fixes[s.id];
-    if (!f) return s;
-    return { ...s, note: f.dropNote ? null : s.note, heading: f.dropHeading ? null : (f.heading ?? s.heading), caption: f.dropCaption ? null : s.caption };
-  });
-}
-
-export function buildRenderProps(ctx: StageContext): { props: RenderProps; publicFiles: { from: string; to: string }[] } {
+/** `planned`: the shots as planned, for the steps that come before the storyboard repairs anything. */
+export function buildRenderProps(ctx: StageContext, opts: { planned?: boolean } = {}): { props: RenderProps; publicFiles: { from: string; to: string }[] } {
   const { store, config } = ctx;
   const dossier = store.read("dossier.json", DossierSchema);
-  const shots = fixedShots(ctx);
+  const shots = opts.planned ? store.read("shots.json", ShotsFile).shots : filmShots(store);
   const outline = store.read("outline.json", OutlineSchema);
   const script = store.read("script.json", ScriptSchema);
   const timings = store.read("voice/timings.json", TimingsSchema);
   const ledger = [
-    ...store.read("assets/ledger.json", LedgerSchema).entries,
+    ...(opts.planned ? store.read("assets/ledger.json", LedgerSchema).entries : pictureLedger(store)),
     ...store.read("voice/ledger.json", LedgerSchema).entries,
     ...(store.has("scenes3d/ledger.json") ? store.read("scenes3d/ledger.json", LedgerSchema).entries : []),
     ...(store.has("earth/ledger.json") ? store.read("earth/ledger.json", LedgerSchema).entries : []),
@@ -463,7 +463,7 @@ export function buildRenderProps(ctx: StageContext): { props: RenderProps; publi
     }
     const behind = data.type === "number" || data.type === "statement" ? t.shot.assets.map((a) => ledgerById.get(a)).find((e) => e?.kind === "photo" && e.file) : undefined;
     if ((data.type === "number" || data.type === "statement") && behind) {
-      data.backdrop = { src: path.basename(behind.file!), credit: credit(behind), focus: t.shot.focus ?? { x: 0.5, y: 0.45 } };
+      data.backdrop = { src: path.basename(behind.file!), credit: credit(behind), focus: t.shot.focus ?? { x: 0.5, y: 0.45 }, ...(t.shot.aspect ? { aspect: t.shot.aspect } : {}) };
       publicFiles.push({ from: store.path(behind.file!), to: data.backdrop.src });
     }
     const product = data.type === "pricetag" ? t.shot.assets.map((a) => ledgerById.get(a)).find((e) => e?.kind === "photo" && e.file) : undefined;
@@ -546,7 +546,10 @@ export function buildRenderProps(ctx: StageContext): { props: RenderProps; publi
   renderShots = renderShots.map((s) => ({ ...s, evening: s.data.type === "chapter" || evening.some(([a, b]) => s.startFrame + 2 >= a && s.startFrame < b - 2) }));
 
   // Direction: when each element appears, how each shot arrives, which source is new.
-  const enters = planEnter(renderShots, store.id);
+  const beatOf = new Map(script.paragraphs.map((p) => [p.id, p.beat]));
+  const cutWords = timings.words.map((w) => ({ start: toFrame(w.startMs), end: toFrame(w.endMs), paragraph: w.paragraph, beat: beatOf.get(w.paragraph) ?? 0 }));
+  const wishes: Record<string, CutWish> = Object.fromEntries(shots.map((s) => [s.id, { arrives: s.arrives, returnsTo: s.returnsTo, subject: s.subject ?? null }]));
+  const enters = planJoins(renderShots, cutWords, fps, wishes, config.visuals.opening.seconds);
   renderShots = renderShots.map((s, i) => {
     const enter = s.startFrame >= lead(enters[i]) ? enters[i]! : CUT;
     const spoken = timings.words.filter((w) => toFrame(w.startMs) >= s.startFrame - 6 && toFrame(w.startMs) < s.startFrame + s.durationInFrames).map((w) => ({ text: w.text, frame: Math.max(0, toFrame(w.startMs) - s.startFrame) }));
@@ -570,12 +573,14 @@ export function buildRenderProps(ctx: StageContext): { props: RenderProps; publi
   });
 
   // Shots the storyboard threw out: the one before runs on. Done last, so nobody else's timing moves.
-  const fixes = shotFixes(ctx);
+  const fixes = opts.planned ? {} : shotFixes(store);
   for (let i = renderShots.length - 1; i > 0; i--) {
     if (!fixes[renderShots[i]!.id]?.drop) continue;
     renderShots[i - 1]!.durationInFrames += renderShots[i]!.durationInFrames;
     renderShots.splice(i, 1);
   }
+  // How each shot moves depends on its final length and neighbours, so it is settled last of all.
+  renderShots = planMoves(renderShots, fps, wishes, store.id);
 
   const captions = config.render.burnSubtitles
     ? chunkCaptions(timings.words).map((c) => ({ startFrame: toFrame(c.startMs), endFrame: toFrame(c.endMs), text: c.text }))
@@ -649,6 +654,9 @@ export const renderStage: Stage = {
       inputProps: { ...props },
       audio: props.audio ? path.join(pub, props.audio) : null,
       output: out,
+      // Every finished part is kept until the film is approved: a repair redraws only the parts it touches,
+      // and a render that was cut off carries on where it stopped.
+      keep: { dir: ctx.store.path(PARTS), key: partKeys(ctx, props, publicFiles) },
       onProgress: (done) => {
         progress(done);
         const pct = Math.floor(done * 100);
@@ -665,6 +673,31 @@ export const renderStage: Stage = {
   },
 };
 
+export const PARTS = "render/parts";
+
+/**
+ * What each stretch of the film is drawn from: the shots on screen in it and their neighbours, the
+ * pictures they use, and the code. The same key means the same frames.
+ */
+export function partKeys(ctx: Pick<StageContext, "config">, props: RenderProps, publicFiles: { from: string; to: string }[]): (from: number, to: number) => string {
+  const code = renderCodeHash();
+  const files = new Map<string, string>();
+  const hashOf = (f: { from: string; to: string }) => files.get(f.to) ?? (files.set(f.to, sha256(fs.readFileSync(f.from))), files.get(f.to)!);
+  const { shots, captions, chapters: _chapters, audio: _audio, ...film } = props;
+  return (from, to) => {
+    const on = shots.flatMap((s, i) => {
+      const after = shots[i + 1]?.enter;
+      const begins = s.startFrame - lead(s.enter);
+      const ends = s.startFrame + s.durationInFrames + (after?.frames ?? 0);
+      return begins <= to && ends >= from ? [i] : [];
+    });
+    const near = shots.slice(Math.max(0, (on[0] ?? 0) - 1), (on.at(-1) ?? -1) + 2);
+    const text = JSON.stringify(near);
+    const used = publicFiles.filter((f) => f.to !== "narration.wav" && text.includes(JSON.stringify(f.to))).map((f) => `${f.to}:${hashOf(f)}`);
+    return sha256(JSON.stringify([code, ctx.config.render, film, from, to, text, used, captions?.filter((c) => c.startFrame <= to && c.endFrame >= from) ?? null]));
+  };
+}
+
 /** A change to the Remotion components re-renders videos on the next run. */
 export function renderCodeHash(): string {
   const dir = path.dirname(ENTRY);
@@ -676,5 +709,5 @@ export function renderCodeHash(): string {
   return sha256(files.map((f) => `${f}:${sha256(fs.readFileSync(path.join(dir, f)))}`).join("|"));
 }
 
-/** The code that times and directs shots, which lives outside render/. */
-export const directionHash = () => sha256(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "direct.ts")));
+/** The code that times, cuts and directs shots, which lives outside render/. */
+export const directionHash = () => sha256(["direct.ts", "cuts.ts"].map((f) => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", f), "utf8")).join("|"));

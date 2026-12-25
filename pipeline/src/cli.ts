@@ -23,6 +23,7 @@ import { authorize } from "./adapters/youtube";
 import { appealKit, checkPublished, dashboard, publish, publishShort, pullAnalytics, reschedule, weeklyMemo } from "./ops";
 import { goldenAdd, goldenList, runEval } from "./evals";
 import { QaSchema } from "./schemas";
+import { repairLog, REPAIRS } from "./stages/repair";
 import { runScout } from "./stages/scout";
 
 loadKeys();
@@ -236,7 +237,7 @@ async function main() {
             ? `Voice: Fish Audio ${v.fish.model}; API key ${process.env.FISH_API_KEY ? "found" : "MISSING (set FISH_API_KEY)"}; voice ${v.fish.voiceId || "not set"}`
             : `Voice: ${v.provider}${v.provider === "sapi" ? " (scratch voice: QA blocks publishing with it)" : ""}`;
       console.log(voiceLine);
-      const stock = [["Pixabay", "PIXABAY_API_KEY"], ["Pexels", "PEXELS_API_KEY"]].filter(([, k]) => process.env[k!]).map(([n]) => n);
+      const stock = [["Pixabay", "PIXABAY_API_KEY"], ["Pexels", "PEXELS_API_KEY"], ["Coverr", "COVERR_API_KEY"]].filter(([, k]) => process.env[k!]).map(([n]) => n);
       console.log(`Stock film: ${stock.length ? `${stock.join(" and ")} (key found)` : "no key, so only old public-domain film (set PIXABAY_API_KEY in .env; it is free)"}`);
       break;
     }
@@ -348,6 +349,8 @@ async function main() {
         if (idx <= NAMES.indexOf("review")) delete s.approvals.B;
         if (idx <= NAMES.indexOf("final")) delete s.approvals.C;
       });
+      // A film sent back by you gets its full number of repair rounds again.
+      if (idx <= NAMES.indexOf("qa") && store.has(REPAIRS)) store.writeJson(REPAIRS, { ...repairLog({ store }), qaRounds: 0 });
       // A new draft replaces any edited script from the previous draft.
       if (idx <= NAMES.indexOf("script") && store.has("script.edited.json")) {
         fs.renameSync(store.path("script.edited.json"), store.path(`script.edited.superseded-${Date.now()}.json`));
