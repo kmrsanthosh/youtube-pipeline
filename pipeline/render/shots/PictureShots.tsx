@@ -1,28 +1,31 @@
 // Real pictures: archival photographs and footage.
 import React from "react";
-import { AbsoluteFill, Img, OffthreadVideo, interpolate, staticFile } from "remotion";
-import { rand, seedOf } from "../hand";
-import { Sheet, ease, useShot } from "../stage";
-import { C, mono, sans } from "../theme";
+import { AbsoluteFill, Img, OffthreadVideo, interpolate, staticFile, useVideoConfig } from "remotion";
+import { seedOf } from "../hand";
+import { Sheet, useShot } from "../stage";
+import { C, sans } from "../theme";
 import { framed } from "../framing";
 import type { Backdrop, Framing, ShotData } from "../types";
 
 /** Nearly nothing: a real photograph should look like one, not like everything else on the desk. */
 export const GRADE = "contrast(1.04) saturate(0.95)";
 
-/** The picture's credit on its own dark strip, so it reads over anything. */
-export const Credit: React.FC<{ text: string; top?: number }> = ({ text, top = 0 }) => (
-  <span style={{ display: "inline-block", marginTop: top, padding: "3px 10px 4px", background: "rgba(14,10,6,0.62)", fontFamily: mono, fontSize: 22, lineHeight: 1.25, color: "rgba(253,250,244,0.96)", whiteSpace: "nowrap" }}>{text}</span>
-);
-
-/** What the picture shows, on a typed label, with its credit underneath. */
-const Label: React.FC<{ caption: string | null | undefined; credit: string }> = ({ caption, credit }) => {
-  const { f, id } = useShot();
-  const o = ease(f, 6, 18);
+/** Keep the credit still while the picture moves. Leave room for the buttons on Shorts. */
+export const PictureCredit: React.FC<{ text: string; caption?: string | null; bottom?: number }> = ({ text, caption, bottom = 18 }) => {
+  const { width, height } = useVideoConfig();
+  const tall = height > width;
+  if (!text && !caption) return null;
+  // Shorts centre-crop wide footage. Measure from the visible edge even inside a 1920px shot.
+  const right = tall ? `calc(50% - ${width / 2 - 200}px)` : 24;
   return (
-    <div style={{ position: "absolute", left: 84, bottom: 62, maxWidth: 1240, opacity: o, transform: `translateX(${(1 - o) * -40}px) rotate(${-0.5 - rand(`${id}lb`) * 0.7}deg)` }}>
-      {caption ? <div style={{ display: "inline-block", background: "#FDFAF4", boxShadow: "0 8px 22px rgba(20,14,6,0.4)", padding: "9px 22px 11px", fontFamily: sans, fontWeight: 600, fontSize: 38, lineHeight: 1.2, color: C.ink }}>{caption}</div> : null}
-      <div><Credit text={credit} top={10} /></div>
+    <div style={{
+      position: "absolute", right, bottom, maxWidth: tall ? 800 : 560,
+      fontFamily: sans, fontSize: tall ? 16 : 14, fontWeight: 400, lineHeight: 1.2,
+      textAlign: "right", overflowWrap: "anywhere", color: "#FDFAF4", opacity: 0.5,
+      textShadow: "0 1px 3px rgba(0,0,0,0.8)",
+    }}>
+      {caption ? <div>{caption}</div> : null}
+      {text}
     </div>
   );
 };
@@ -43,7 +46,7 @@ export const PhotoShot: React.FC<{ data: Extract<ShotData, { type: "photo" }>; n
       <AbsoluteFill style={{ background: "#1B150D", overflow: "hidden" }}>
         <Picture src={data.src} aspect={aspect} focus={focus} move={framing ?? plainMove(focus, (dur + pre) / 30)} filter={GRADE} />
         <Shade />
-        <Label caption={data.caption} credit={data.credit} />
+        <PictureCredit caption={data.caption} text={data.credit} />
         {note ? <PhotoNote note={note} seed={seedOf(id)} /> : null}
       </AbsoluteFill>
     );
@@ -60,7 +63,7 @@ export const PhotoShot: React.FC<{ data: Extract<ShotData, { type: "photo" }>; n
         <Img src={staticFile(data.src)} style={{ width: "100%", height: "100%", objectFit: "cover", filter: GRADE, transformOrigin: `${focus.x * 100}% ${focus.y * 100}%`, transform: `scale(${1.01 + 0.1 * u})` }} />
       </div>
       <Shade />
-      <Label caption={data.caption} credit={data.credit} />
+      <PictureCredit caption={data.caption} text={data.credit} />
       {note ? <PhotoNote note={note} seed={seedOf(id)} /> : null}
     </AbsoluteFill>
   );
@@ -91,7 +94,7 @@ export const Behind: React.FC<{ of: Backdrop; children: (side: "left" | "right")
       <Picture src={of.src} aspect={of.aspect ?? 16 / 9} focus={of.focus} move={framing ?? plainMove(of.focus, (dur + pre) / 30)} filter="contrast(1.04) saturate(0.5) brightness(0.64)" />
       <AbsoluteFill style={{ background: `linear-gradient(${side === "left" ? 90 : 270}deg, rgba(12,9,5,0.82) 0%, rgba(12,9,5,0.56) 42%, rgba(12,9,5,0.05) 78%)` }} />
       {children(side)}
-      <div style={{ position: "absolute", [side === "left" ? "right" : "left"]: 60, top: 40 }}><Credit text={of.credit} /></div>
+      <PictureCredit text={of.credit} />
     </AbsoluteFill>
   );
 };
@@ -114,7 +117,7 @@ export const FootageShot: React.FC<{ data: Extract<ShotData, { type: "footage" }
     <AbsoluteFill style={{ background: "#1B150D", overflow: "hidden" }}>
       <OffthreadVideo src={staticFile(data.src)} muted playbackRate={data.rate ?? 1} style={{ width: "100%", height: "100%", objectFit: "cover", filter: GRADE, transform: `scale(${1.03 + 0.05 * Math.max(0, f / Math.max(1, dur))})` }} />
       <Shade />
-      <Label caption={data.caption} credit={data.credit} />
+      <PictureCredit caption={data.caption} text={data.credit} />
     </AbsoluteFill>
   );
 };

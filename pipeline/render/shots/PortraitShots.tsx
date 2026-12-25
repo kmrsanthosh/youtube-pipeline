@@ -8,6 +8,7 @@ import { Sheet, ease, easeInOut, settle, useShot } from "../stage";
 import { C, sans, serif } from "../theme";
 import type { Bar, ShotData } from "../types";
 import { PaperTag, ZoomShot, orderOf, twoLines } from "./ExplainShots";
+import { PictureCredit } from "./PictureShots";
 import { fit } from "./layout";
 import { ThingArt } from "./things";
 import { marked } from "../timing";
@@ -277,7 +278,7 @@ const PPhoto: React.FC<{ d: Extract<ShotData, { type: "photo" }> }> = ({ d }) =>
   return (
     <AbsoluteFill style={{ height: 1150, overflow: "hidden", background: "#1B150D" }}>
       <Img src={staticFile(d.src)} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: `${at.x * 100}% ${at.y * 100}%`, filter: "sepia(0.14) contrast(1.06) saturate(0.88)", transform: `scale(${1.03 + 0.1 * (f / Math.max(1, dur))})` }} />
-      <div style={{ position: "absolute", left: 40, right: 200, bottom: 26, fontFamily: sans, fontSize: 24, color: "#FDFAF4", textShadow: "0 1px 5px rgba(0,0,0,0.9)" }}>{d.credit}</div>
+      <PictureCredit text={d.credit} />
     </AbsoluteFill>
   );
 };
@@ -341,7 +342,7 @@ const PTags: React.FC<{ d: Extract<ShotData, { type: "pricetag" }> }> = ({ d }) 
       {d.photo ? (
         <div style={{ position: "absolute", left: 0, top: 0, width: 1080, height: top + h * 0.45, overflow: "hidden", background: "#1B150D" }}>
           <Img src={staticFile(d.photo.src)} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: `${d.photo.focus.x * 100}% ${d.photo.focus.y * 100}%`, filter: "sepia(0.14) contrast(1.06) saturate(0.88)", transform: `scale(${1.02 + 0.06 * (f / Math.max(1, dur))})`, transformOrigin: `${d.photo.focus.x * 100}% ${d.photo.focus.y * 100}%` }} />
-          <div style={{ position: "absolute", left: 30, right: 200, top: 20, fontFamily: sans, fontSize: 24, color: "#FDFAF4", textShadow: "0 1px 5px rgba(0,0,0,0.9)" }}>{d.photo.credit}</div>
+          <PictureCredit text={d.photo.credit} bottom={h * 0.45 + 24} />
         </div>
       ) : null}
       {d.tags.map((t, i) => <PaperTag key={i} tag={t} box={{ x: (1080 - w) / 2, y: top + i * (h + 26), w, h }} hole="right" at={cue(i)} seed={`${id}t${i}`} first={i === 0} />)}

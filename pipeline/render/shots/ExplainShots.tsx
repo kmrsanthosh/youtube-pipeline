@@ -7,7 +7,7 @@ import { Cam, Heading, Sheet, ease, easeInOut, settle, useShot } from "../stage"
 import { C, sans, serif } from "../theme";
 import type { ShotData } from "../types";
 import { FLOOR, fit, lines } from "./layout";
-import { Credit, GRADE } from "./PictureShots";
+import { GRADE, PictureCredit } from "./PictureShots";
 
 type Table = Extract<ShotData, { type: "table" }>;
 
@@ -208,7 +208,7 @@ export const PriceTagShot: React.FC<{ data: Tags }> = ({ data }) => {
         })}
       </svg>
       {tags}
-      <div style={{ position: "absolute", [side === "left" ? "right" : "left"]: 60, top: 40 }}><Credit text={photo.credit} /></div>
+      <PictureCredit text={photo.credit} />
     </AbsoluteFill>
   );
 };
@@ -309,7 +309,7 @@ const Fall: React.FC<{ data: Zoom; tall: boolean }> = ({ data, tall }) => {
         ) : null}
       </svg>
       <Places data={data} tall={tall} width={tall ? 980 : 1380} />
-      <div style={{ position: "absolute", right: tall ? 30 : 60, top: tall ? 24 : 40 }}><Credit text={data.credit} /></div>
+      <PictureCredit text={data.credit} />
     </div>
   );
 };
