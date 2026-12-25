@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { LimitSchema } from "./usage-limit";
 
 export const StageStatus = z.enum(["done", "failed", "waiting", "blocked"]);
 export type StageStatus = z.infer<typeof StageStatus>;
@@ -13,6 +14,8 @@ export const StageStateSchema = z.object({
   inputHash: z.string(),
   finishedAt: z.string(),
   message: z.string().optional(),
+  /** Set when a usage limit stopped it: it carries on once the limit resets. */
+  limit: LimitSchema.optional(),
 });
 export type StageState = z.infer<typeof StageStateSchema>;
 

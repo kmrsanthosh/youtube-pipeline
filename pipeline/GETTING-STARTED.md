@@ -155,7 +155,7 @@ It prints the video's id, something like `2026-12-21-why-did-blockbuster-lose-to
 |---|---|
 | `research standard not met` | It found fewer than 8 usable sources or 3 primary ones. Add sources you know: `npm run pipe -- rerun <id> --from research --note "use https://..."`. Or pick a better-documented topic. |
 | `Budget reached` | The film has used its spending limit. Nothing is lost: raise the limit in the control panel (**Setup**) and run it again, and it carries on from the same step. |
-| A usage-limit message | Wait for your Claude limit to reset, then `npm run pipe -- run <id>`. It picks up where it stopped; finished steps aren't redone. |
+| `Claude's usage limit has run out` | Nothing is lost. After the **5-hour limit** an open control panel continues by itself two minutes after the reset; without the panel, run `npm run pipe -- run <id>` once it has reset. A weekly or spending limit always waits for you. Only the call that was cut off is repeated. |
 | `failed at <stage>` | Run `npm run pipe -- status <id>` and bring the message to Claude Code. |
 
 ---

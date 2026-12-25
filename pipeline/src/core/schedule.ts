@@ -15,7 +15,7 @@ const HOUR = 3_600_000;
 const LEAD_MS = 6 * HOUR;
 
 /** How far the zone's clock is ahead of UTC at that moment, in ms. */
-function offsetMs(at: number, timeZone: string): number {
+export function offsetMs(at: number, timeZone: string): number {
   const p = Object.fromEntries(
     new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" })
       .formatToParts(at)

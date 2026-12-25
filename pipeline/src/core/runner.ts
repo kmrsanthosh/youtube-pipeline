@@ -5,10 +5,13 @@ import fs from "node:fs";
 import path from "node:path";
 import type { DataConnector, Fetcher } from "../ports/fetcher";
 import type { Bible, Config } from "./config";
-import type { CostRow, CostSink, Llm } from "./llm-call";
+import { AnswerBook } from "./answers";
+import { isLimit, type CostRow, type CostSink, type Llm } from "./llm-call";
+import { UsageLimitError } from "../ports/llm";
 import { log } from "./log";
 import { LiveRun } from "./progress";
 import { sha256, type VideoStore } from "./store";
+import { pausedStep, type Limit } from "./usage-limit";
 
 export interface HistoryRow {
   id: string;
@@ -102,6 +105,8 @@ export interface RunResult {
   stopped: "complete" | "waiting" | "blocked" | "failed" | "until";
   stage?: string;
   message?: string;
+  /** Failed only because a usage limit ran out. */
+  limit?: Limit;
 }
 
 const MAX_TURNS = 8;
@@ -117,6 +122,9 @@ export async function runStages(ctx: StageContext, stages: Stage[], opts: { unti
 
 async function runEach(ctx: StageContext, stages: Stage[], opts: { until?: string }, live: LiveRun): Promise<RunResult> {
   let turns = 0;
+  // Carrying on: the pause is over, whatever happens next. You may have asked it to wait for you the next time too.
+  const paused = pausedStep(ctx.store.state().stages);
+  if (paused) ctx.store.updateState((s) => void delete s.stages[paused.stage]);
   for (let i = 0; i < stages.length; i++) {
     const stage = stages[i]!;
     const hash = stageHash(ctx, stage);
@@ -128,17 +136,24 @@ async function runEach(ctx: StageContext, stages: Stage[], opts: { until?: strin
       log.info(`▶ ${stage.name}`);
       live.begin(stage.name);
       let outcome: StageOutcome;
+      const answers = new AnswerBook(ctx.store, stage.name);
+      ctx.llm.answers = answers;
       try {
         outcome = await stage.run(ctx);
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
+        if (isLimit(e)) answers.keep();
+        else answers.drop();
+        const limit = e instanceof UsageLimitError ? { ...e.limit, auto: paused?.limit.auto ?? true, ...(opts.until ? { until: opts.until } : {}) } : undefined;
         live.finish(false);
         ctx.store.updateState((s) => {
-          s.stages[stage.name] = { status: "failed", inputHash: hash, finishedAt: new Date().toISOString(), message };
+          s.stages[stage.name] = { status: "failed", inputHash: hash, finishedAt: new Date().toISOString(), message, ...(limit ? { limit } : {}) };
         });
-        log.error(`${stage.name} failed: ${message}`);
-        return { stopped: "failed", stage: stage.name, message };
+        if (limit) log.warn(`${stage.name} paused: ${message}`);
+        else log.error(`${stage.name} failed: ${message}`);
+        return { stopped: "failed", stage: stage.name, message, ...(limit ? { limit } : {}) };
       }
+      answers.drop();
       if (outcome.status === "again") {
         const back = stages.findIndex((s) => s.name === outcome.from);
         live.finish(false);

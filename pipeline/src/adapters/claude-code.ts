@@ -17,7 +17,8 @@ import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import type { Effort } from "../core/config";
-import type { ContentPart, LlmCapabilities, LlmClient, LlmRequest, LlmResult } from "../ports/llm";
+import { isClaudeLimit, readLimit } from "../core/usage-limit";
+import { UsageLimitError, type ContentPart, type LlmCapabilities, type LlmClient, type LlmRequest, type LlmResult } from "../ports/llm";
 
 const TIMEOUT_MS = 30 * 60 * 1000;
 /** Well under the API's request limit (128 MB). Beyond this many characters of pictures, the model opens them as files instead. */
@@ -124,6 +125,8 @@ export class ClaudeCodeLlm implements LlmClient {
       const parsed = ResultSchema.safeParse(JSON.parse(resultLine(stdout)));
       if (!parsed.success) throw new Error(`Unexpected output from claude -p for "${req.label}": ${stdout.slice(0, 400)}`);
       const r = parsed.data;
+      // Normally marked as an error; the check on structured_output is for when it comes as a plain answer.
+      if (r.structured_output === undefined && isClaudeLimit(r.result)) throw new UsageLimitError(readLimit("Claude", r.result));
       if (r.is_error || r.subtype !== "success") {
         throw new Error(`claude -p failed for "${req.label}" (${r.subtype}): ${r.result.slice(0, 500)}`);
       }
@@ -168,7 +171,8 @@ export class ClaudeCodeLlm implements LlmClient {
       child.on("close", (code) => {
         clearTimeout(timer);
         // A failed call still prints its JSON result; let the caller read it when there is one.
-        if (code !== 0 && !out.trim()) reject(new Error(`claude -p exited with code ${code} ("${label}"): ${err.slice(0, 500)}`));
+        if (code !== 0 && !out.trim() && isClaudeLimit(err)) reject(new UsageLimitError(readLimit("Claude", err)));
+        else if (code !== 0 && !out.trim()) reject(new Error(`claude -p exited with code ${code} ("${label}"): ${err.slice(0, 500)}`));
         else resolve(out);
       });
       child.stdin.end(stdin, "utf8");

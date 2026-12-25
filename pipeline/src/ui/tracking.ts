@@ -2,6 +2,7 @@
 // what happens next. Plain functions over what the pipeline saves, so they can be tested.
 import type { Live, Timing } from "../core/progress";
 import type { VideoState } from "../core/store";
+import { continuesAt, type Limit } from "../core/usage-limit";
 
 export interface Phase {
   name: string;
@@ -83,7 +84,7 @@ export function remaining(estimate: number, elapsed: number, progress: number | 
   return Math.max(estimate - elapsed, estimate * 0.1);
 }
 
-export type StepStatus = "done" | "running" | "waiting" | "failed" | "blocked" | "next" | "pending";
+export type StepStatus = "done" | "running" | "waiting" | "paused" | "failed" | "blocked" | "next" | "pending";
 export interface Step {
   name: string;
   status: StepStatus;
@@ -93,6 +94,8 @@ export interface Step {
   took: number | null;
   /** Seconds it should take. */
   estimate: number;
+  /** A usage limit stopped it. */
+  limit: Limit | null;
 }
 
 export interface Track {
@@ -148,11 +151,13 @@ export function track(i: TrackInput): Track {
     // Left over from an earlier run that got further: it isn't there now.
     else if (k > at && at >= 0 && status !== "done") status = "pending";
     if (status === "pending" && k === at) status = "next";
-    const kept = status === "done" || status === "waiting" || status === "failed" || status === "blocked";
+    if (status === "failed" && s?.limit) status = "paused"; // a usage limit, not a fault
+    const kept = status === "done" || status === "waiting" || status === "paused" || status === "failed" || status === "blocked";
     return {
       name,
       status,
       message: kept ? (s?.message ?? null) : null,
+      limit: kept ? (s?.limit ?? null) : null,
       finishedAt: kept ? (s?.finishedAt ?? null) : null,
       took: status === "done" ? (i.timings.filter((t) => t.stage === name).at(-1)?.seconds ?? null) : null,
       estimate: i.estimate(name, i.filmMinutes).seconds,
@@ -203,8 +208,8 @@ export function track(i: TrackInput): Track {
 // ---------- what happens next ----------
 
 export interface Next {
-  /** you: it waits for you. work: the pipeline is busy. ready: your call, nothing is blocked. wait: a date. done: nothing left. */
-  who: "you" | "work" | "ready" | "wait" | "done";
+  /** you: it waits for you. work: the pipeline is busy. ready: your call, nothing is blocked. wait: a date. paused: a usage limit, and it carries on by itself. done: nothing left. */
+  who: "paused" | "you" | "work" | "ready" | "wait" | "done";
   title: string;
   detail: string;
 }
@@ -269,6 +274,11 @@ export function nextStep(v: { sample: boolean; track: Track; live: boolean; publ
       };
       const [title, detail] = ask[at.name] ?? [`Look at ${label(at.name)}`, m];
       return { who: "you", title, detail };
+    }
+    if (at.limit) {
+      const on = continuesAt(at.limit);
+      if (on !== null) return { who: "paused", title: `Paused until ${at.limit.by}'s limit resets`, detail: `It continues by itself at ${new Date(on).toISOString()}. Nothing is lost.` };
+      return { who: "you", title: `Continue once ${at.limit.by}'s limit resets`, detail: at.limit.resetsAt ? `It resets at ${at.limit.resetsAt}. Nothing is lost.` : `${at.limit.said}. Nothing is lost.` };
     }
     if (/Budget reached/.test(m)) return { who: "you", title: "Raise the spending limit", detail: `It stopped at ${label(at.name)}. Nothing is lost.` };
     if (at.status === "failed") return { who: "you", title: `Fix the problem at ${label(at.name)}`, detail: m.split("\n")[0]!.slice(0, 200) };

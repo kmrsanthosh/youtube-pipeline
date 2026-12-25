@@ -22,7 +22,8 @@ import path from "node:path";
 import { z } from "zod";
 import type { Effort } from "../core/config";
 import { log } from "../core/log";
-import type { ContentPart, LlmCapabilities, LlmClient, LlmRequest, LlmResult } from "../ports/llm";
+import { readLimit } from "../core/usage-limit";
+import { UsageLimitError, type ContentPart, type LlmCapabilities, type LlmClient, type LlmRequest, type LlmResult } from "../ports/llm";
 
 const TIMEOUT_MS = 30 * 60 * 1000;
 const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
@@ -257,6 +258,7 @@ export class CodexLlm implements LlmClient {
     try {
       const { stdout, stderr, code } = await this.exec(args, prompt, req.label);
       const ev = parseEvents(stdout);
+      if (ev.failure && /usage limit/i.test(ev.failure)) throw new UsageLimitError(readLimit("OpenAI", ev.failure));
       if (ev.failure) throw new Error(`codex exec failed for "${req.label}": ${ev.failure}`);
       let text = fs.existsSync(lastFile) ? fs.readFileSync(lastFile, "utf8").trim() : ev.finalText.trim();
       if (!text) throw new Error(`codex exec returned no answer for "${req.label}" (exit ${code}): ${stderr.slice(-600)}`);

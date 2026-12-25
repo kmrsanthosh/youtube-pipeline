@@ -1,6 +1,7 @@
 // The only language-model surface a stage may use. Stages never import a vendor SDK.
 import type { z } from "zod";
 import type { Effort, Role } from "../core/config";
+import type { Limit } from "../core/usage-limit";
 
 export interface LlmCapabilities {
   serverWebSearch: boolean; // provider runs searches inside the request
@@ -72,6 +73,13 @@ export interface LlmClient {
   readonly concurrency?: number;
   /** Streaming, retries and refusals are handled inside. Returns raw text; callers validate. */
   run(req: LlmRequest, route: { provider: string; model: string; effort: Effort }): Promise<LlmResult>;
+}
+
+/** The subscription's usage limit has run out. Nothing is wrong: the same call works once it resets. */
+export class UsageLimitError extends Error {
+  constructor(readonly limit: Limit) {
+    super(`${limit.by}'s usage limit has run out: ${limit.said}`);
+  }
 }
 
 export class LlmRefusalError extends Error {

@@ -20,6 +20,7 @@ import { videoSlots } from "../core/schedule";
 import { OWN_WORK, HAND_SITES, type Wanted, foundFor, keepFound, kindOf, searchesFor } from "../core/wanted";
 import { uploadsItself } from "../stages/upload";
 import { VideoStore } from "../core/store";
+import { continuesAt, pausedStep, PAUSED_EXIT } from "../core/usage-limit";
 import type { PublishRecord } from "../schemas";
 import { STAGE_NAMES, TUTORIAL_STAGE_NAMES } from "../pipeline";
 import { estimator, filmMinutes, label, nextStep, PHASES, track, TUTORIAL_PHASES } from "./tracking";
@@ -54,7 +55,8 @@ interface Job {
   scope: Scope;
   videoId: string | null;
   title: string;
-  status: "running" | "done" | "failed" | "stopped";
+  /** paused: a usage limit ran out (see "carrying on" below). */
+  status: "running" | "done" | "failed" | "stopped" | "paused";
   startedAt: string;
   endedAt: string | null;
   lines: string[];
@@ -101,6 +103,11 @@ function startJob(args: string[], scope: Scope, title: string): Job {
     lines: [],
     child: null,
   };
+  if (job.videoId) {
+    const store = new VideoStore(dataRootOf(scope), job.videoId);
+    const p = store.exists() ? pausedStep(store.state().stages) : null;
+    if (p) resumed.set(store.dir, p.limit.hitAt);
+  }
   const child = spawn(process.execPath, [TSX, CLI, ...full], { cwd: root, env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" }, windowsHide: true });
   job.child = child;
   let partial = "";
@@ -119,9 +126,10 @@ function startJob(args: string[], scope: Scope, title: string): Job {
   child.stderr.on("data", onData);
   child.on("close", (code) => {
     if (partial) job.lines.push(partial.replace(ANSI, ""));
-    if (job.status === "running") job.status = code === 0 ? "done" : "failed";
+    if (job.status === "running") job.status = code === 0 ? "done" : code === PAUSED_EXIT ? "paused" : "failed";
     job.endedAt = new Date().toISOString();
     job.child = null;
+    holdIfStuck(job);
     saveJobs();
   });
   child.on("error", (e) => {
@@ -148,6 +156,53 @@ const busy = (scope: Scope, videoId: string) => jobs.find((j) => j.status === "r
 /** Also true for a run started in a terminal: two runs at once would overwrite each other. */
 const working = (scope: Scope, videoId: string) => Boolean(busy(scope, videoId) || readLive(path.join(dataRootOf(scope), "videos", videoId)));
 const jobView = (j: Job) => ({ id: j.id, args: j.args, title: j.title, videoId: j.videoId, demo: j.scope.demo, tutorial: j.scope.tutorial, status: j.status, startedAt: j.startedAt, endedAt: j.endedAt, lastLine: j.lines.findLast((l) => l.trim()) ?? "", tail: j.status === "failed" ? j.lines.filter((l) => l.trim()).slice(-8) : [] });
+
+// ---------- carrying on after a usage limit ----------
+
+/** The pause each video was in when a run was started on it here, by its folder. */
+const resumed = new Map<string, string>();
+const dirOf = (scope: Scope, id: string) => path.join(dataRootOf(scope), "videos", id);
+
+/** Says whether a paused video carries on by itself. False when it isn't paused. */
+function setAuto(scope: Scope, id: string, auto: boolean): boolean {
+  const store = new VideoStore(dataRootOf(scope), id);
+  const p = store.exists() ? pausedStep(store.state().stages) : null;
+  if (!p) return false;
+  store.updateState((s) => void (s.stages[p.stage]!.limit!.auto = auto));
+  return true;
+}
+
+/** A run that ended before it got going (stopped by you, or unable to start) is still in the same pause: it waits for you instead of starting again and again. */
+function holdIfStuck(job: Job) {
+  if (!job.videoId) return;
+  const dir = dirOf(job.scope, job.videoId);
+  const was = resumed.get(dir);
+  resumed.delete(dir);
+  try {
+    const p = was ? pausedStep(new VideoStore(dataRootOf(job.scope), job.videoId).state().stages) : null;
+    if (p && p.limit.hitAt === was) setAuto(job.scope, job.videoId, false);
+  } catch (e) {
+    console.error(`${job.videoId}: ${(e as Error).message}`);
+  }
+}
+
+/** Starts every paused video whose limit has reset. It also finds the ones paused while the panel was closed. */
+function carryOn() {
+  for (const tutorial of [false, true]) {
+    const scope: Scope = { tutorial, demo: false };
+    for (const id of VideoStore.list(dataRootOf(scope))) {
+      try {
+        const st = new VideoStore(dataRootOf(scope), id).state();
+        const p = pausedStep(st.stages);
+        const at = p && continuesAt(p.limit);
+        if (!p || at === null || at > Date.now() || working(scope, id)) continue;
+        startJob(["run", id, ...(p.limit.until ? ["--until", p.limit.until] : [])], scope, `Continue after the limit: ${st.topic}`);
+      } catch (e) {
+        console.error(`${id}: ${(e as Error).message}`); // one unreadable video doesn't hold up the others
+      }
+    }
+  }
+}
 
 // ---------- reading videos ----------
 
@@ -201,7 +256,7 @@ function summary(scope: Scope, id: string, estimate = estimatorFor(scope)) {
     sample,
     topic: st.topic,
     createdAt: st.createdAt,
-    current: at ? { stage: at.name, status: at.status === "next" || at.status === "running" ? "pending" : at.status, message: at.message } : null,
+    current: at ? { stage: at.name, status: at.status === "next" || at.status === "running" ? "pending" : at.status, message: at.message, limit: at.limit && { ...at.limit, continuesAt: continuesAt(at.limit) } } : null,
     cost,
     running: isWorking,
     /** The panel's own job, which it can stop; a run started in a terminal has none. */
@@ -493,6 +548,14 @@ const server = http.createServer(async (req, res) => {
       const from = Math.max(0, Number(q.get("from") ?? 0));
       return json(res, 200, { ...jobView(job), lines: job.lines.slice(from), next: job.lines.length });
     }
+    if (p === "/api/limit" && req.method === "POST") {
+      const b = JSON.parse(await body(req)) as { id: string; auto: boolean; ch?: string; demo?: boolean };
+      const s: Scope = { tutorial: b.ch === "tut", demo: b.demo === true };
+      if (typeof b.id !== "string" || typeof b.auto !== "boolean") return json(res, 400, { error: "bad request" });
+      if (!VideoStore.list(dataRootOf(s)).includes(b.id)) return json(res, 404, { error: "no such video" });
+      if (working(s, b.id)) return json(res, 409, { error: "it is already running again" });
+      return setAuto(s, b.id, b.auto) ? json(res, 200, { ok: true }) : json(res, 409, { error: "this video isn't paused by a limit any more" });
+    }
     if (p === "/api/voice" && req.method === "GET") return json(res, 200, voiceInfo());
     if (p === "/api/weekly" && req.method === "GET") return json(res, 200, weekly());
     if (p === "/api/llm" && req.method === "POST") {
@@ -631,6 +694,11 @@ server.listen(PORT, "127.0.0.1", () => {
     if (process.platform === "win32") spawn("cmd", ["/c", "start", "", link], { detached: true, stdio: "ignore", windowsHide: true }).unref();
     else spawn(process.platform === "darwin" ? "open" : "xdg-open", [link], { detached: true, stdio: "ignore" }).unref();
   }
+});
+// Only once it has the port: a second panel that can't open must not start runs either.
+server.on("listening", () => {
+  carryOn();
+  setInterval(carryOn, 30_000);
 });
 server.on("error", (e: NodeJS.ErrnoException) => {
   if (e.code === "EADDRINUSE") console.error(`Port ${PORT} is busy: the panel may already be running at http://127.0.0.1:${PORT}/ (or set UI_PORT).`);

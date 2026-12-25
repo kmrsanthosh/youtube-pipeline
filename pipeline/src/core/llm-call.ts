@@ -1,7 +1,8 @@
 // Every model call goes through here: routing from config, budget guard, cost ledger, and our own
 // schema validation with one repair attempt.
 import type { z } from "zod";
-import type { LlmClient, LlmRequest, LlmResult, LlmUsage } from "../ports/llm";
+import { UsageLimitError, type LlmClient, type LlmRequest, type LlmResult, type LlmUsage } from "../ports/llm";
+import { answerKey, type AnswerBook } from "./answers";
 import { priceFor, routeFor, type Config, type Effort } from "./config";
 import { log } from "./log";
 
@@ -28,7 +29,10 @@ export class BudgetExceededError extends Error {}
 export class ModelUnavailableError extends Error {}
 
 /** Problems that must stop a stage, so that it resumes later, instead of being worked around in the film. */
-export const stopsTheRun = (e: unknown) => e instanceof BudgetExceededError || e instanceof ModelUnavailableError;
+export const stopsTheRun = (e: unknown) => e instanceof BudgetExceededError || e instanceof ModelUnavailableError || e instanceof UsageLimitError;
+
+/** Limits: the answers so far were fine, so they are kept for when the step carries on. */
+export const isLimit = (e: unknown) => e instanceof BudgetExceededError || e instanceof UsageLimitError;
 
 export class SchemaError extends Error {
   constructor(
@@ -51,6 +55,9 @@ export function costOf(config: Config, model: string, u: LlmUsage): number {
 }
 
 export class Llm {
+  /** The running stage's answers (set by the runner). */
+  answers: AnswerBook | null = null;
+
   constructor(
     private readonly client: LlmClient,
     private readonly config: Config,
@@ -97,6 +104,15 @@ export class Llm {
   }
 
   private async raw(req: LlmRequest): Promise<LlmResult> {
+    const route = routeFor(this.config, req.role);
+    const effort = req.effort ?? route.effort;
+    const book = this.answers;
+    const key = book ? answerKey(req, { ...route, effort }) : "";
+    const before = book?.take(key);
+    if (before) {
+      log.info(`✓ ${req.label}: answered before the pause, used again`);
+      return before;
+    }
     const spent = this.costs.totalUsd();
     if (spent >= this.budgetUsd) {
       throw new BudgetExceededError(
@@ -104,13 +120,13 @@ export class Llm {
           `Raise budgets in config.yaml to continue.`,
       );
     }
-    const route = routeFor(this.config, req.role);
-    const effort = req.effort ?? route.effort;
     const started = Date.now();
     log.info(`→ ${req.label} [${route.model}, effort ${effort}]`);
     const result = await this.client.run(req, { provider: route.provider, model: route.model, effort }).catch((e: unknown) => {
+      if (e instanceof UsageLimitError) throw e;
       throw new ModelUnavailableError((e as Error)?.message ?? String(e), { cause: e });
     });
+    book?.put(key, req.label, result);
     const usd = result.reportedUsd ?? costOf(this.config, result.model, result.usage);
     this.costs.record({
       ts: new Date().toISOString(),

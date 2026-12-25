@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { FakeFetcher, FakeLlm, FakeTts } from "./adapters/fake";
 import { SapiTts } from "./adapters/sapi-tts";
 import { loadBible, loadConfig, pipelineRoot, ROLES, routeFor, type Config } from "./core/config";
+import { forgetAnswers } from "./core/answers";
 import { loadKeys } from "./core/env";
 import { readHistory } from "./core/history";
 import { Llm } from "./core/llm-call";
@@ -13,6 +14,7 @@ import { slotText, videoSlots } from "./core/schedule";
 import { demoWouldOverwrite } from "./core/settings";
 import { FileCostSink, readCosts } from "./core/runner";
 import { VideoStore } from "./core/store";
+import { PAUSED_EXIT } from "./core/usage-limit";
 import { buildContext, documentaryStages, realAdapters, runVideo, STAGE_NAMES, TUTORIAL_STAGE_NAMES, type Adapters } from "./pipeline";
 import { DEMO_URL, startDemoApp } from "./tutorial/demo-app";
 import { driftCheck } from "./tutorial/drift";
@@ -179,8 +181,9 @@ async function main() {
     const spent = readCosts(store.path("costs.jsonl")).reduce((n, c) => n + c.usd, 0);
     console.log(`\n${store.id}: ${r.stopped}${r.stage ? ` at ${r.stage}` : ""} · model cost so far $${spent.toFixed(2)}`);
     if (r.message) console.log(r.message);
+    if (r.limit) console.log("Nothing is lost. Run it again once the limit resets; an open control panel does that by itself for the 5-hour limit.");
     if (r.stopped === "complete") console.log(`Done: ${path.join(store.dir, "final.mp4")} (narration and sources in ${path.join(store.dir, "outputs")})`);
-    if (r.stopped === "failed") process.exitCode = 1;
+    if (r.stopped === "failed") process.exitCode = r.limit ? PAUSED_EXIT : 1;
   };
 
   switch (cmd) {
@@ -343,6 +346,8 @@ async function main() {
       if (idx < 0) fail(`--from must be one of ${NAMES.join(", ")}`);
       store.updateState((s) => {
         for (const name of NAMES.slice(idx)) delete s.stages[name];
+        // Asked for again: the model answers afresh.
+        forgetAnswers(store, NAMES.slice(idx));
         if (values.note) (s.notes[from!] ??= []).push(values.note);
         // Only checkpoints at or after the re-run point need approving again.
         if (NAMES.includes("specreview") && idx <= NAMES.indexOf("specreview")) delete s.approvals.S;

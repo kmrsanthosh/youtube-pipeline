@@ -20,7 +20,7 @@ const ICON = {
   activity: I('<path d="M3 12h4l3-8 4 16 3-8h4"/>'),
   setup: I('<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'),
   done: I('<path d="m5 12.500 4.500 4.500L19 7.500"/>'), running: I('<path d="M12 3a9 9 0 1 0 9 9"/>'), waiting: I('<circle cx="12" cy="12" r="8" fill="currentColor" stroke="none"/>'),
-  failed: I('<path d="M7 7l10 10M17 7 7 17"/>'), blocked: I('<path d="M12 5v9M12 18.500v.1"/>'), next: I('<path d="m9 6 6 6-6 6"/>'), pending: I('<circle cx="12" cy="12" r="3.500"/>'),
+  paused: I('<path d="M9 6v12M15 6v12"/>'), failed: I('<path d="M7 7l10 10M17 7 7 17"/>'), blocked: I('<path d="M12 5v9M12 18.500v.1"/>'), next: I('<path d="m9 6 6 6-6 6"/>'), pending: I('<circle cx="12" cy="12" r="3.500"/>'),
   doc: I('<path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/>'), film: I('<rect x="3" y="5" width="18" height="14" rx="2.500"/><path d="m10 9.500 5 2.500-5 2.500z"/>'),
 };
 
@@ -181,7 +181,7 @@ function md(src) {
 
 // ---------- pieces used on several screens ----------
 const bad = (v) => v.next.who === "you" && /failed|blocked/.test(v.current?.status ?? "");
-const pillOf = (v) => `<span class="pill ${bad(v) ? "bad" : v.next.who}">${bad(v) ? (v.current.status === "failed" ? "Failed" : "Stopped") : { you: "Needs you", work: "Working", ready: "Ready", wait: "Scheduled", done: v.sample ? "Test copy" : "Published" }[v.next.who]}</span>`;
+const pillOf = (v) => `<span class="pill ${bad(v) ? "bad" : v.next.who}">${bad(v) ? (v.current.status === "failed" ? "Failed" : "Stopped") : { you: "Needs you", work: "Working", ready: "Ready", wait: "Scheduled", paused: "Paused", done: v.sample ? "Test copy" : "Published" }[v.next.who]}</span>`;
 /** In demo mode the steps are pretend, so real films say nothing about them until one has run. */
 const canGuess = (v) => !(S.demo && !v.track.basis);
 const YOURS = ["review", "final", "specreview"];
@@ -191,11 +191,11 @@ function rail(v, big) {
   const by = Object.fromEntries(v.track.steps.map((s) => [s.name, s]));
   const parts = S.o.phases.filter((ph) => by[ph.stages[0]]).map((ph) => {
     const steps = ph.stages.map((n) => by[n]);
-    const state = ["running", "failed", "blocked", "waiting"].find((x) => steps.some((s) => s.status === x)) ?? (steps.every((s) => s.status === "done") ? "done" : steps.some((s) => s.status === "done") ? "part" : "pending");
+    const state = ["running", "failed", "blocked", "paused", "waiting"].find((x) => steps.some((s) => s.status === x)) ?? (steps.every((s) => s.status === "done") ? "done" : steps.some((s) => s.status === "done") ? "part" : "pending");
     const weight = steps.reduce((n, s) => n + s.estimate, 0) || 1;
     const got = steps.reduce((n, s) => n + (s.status === "done" ? s.estimate : s.status === "running" ? s.estimate * Math.min(0.97, v.track.progress ?? (v.track.elapsed ?? 0) / Math.max(s.estimate, 1)) : 0), 0) / weight;
     const coin = YOURS.includes(ph.stages[0]);
-    const word = { done: "done", running: "working", failed: "failed", blocked: "stopped", waiting: "waiting for you", part: "part done", pending: "to do" }[state];
+    const word = { done: "done", running: "working", failed: "failed", blocked: "stopped", paused: "paused", waiting: "waiting for you", part: "part done", pending: "to do" }[state];
     const mark = coin ? `<div class="c ${state}"></div>` : `<div class="p ${state === "failed" || state === "blocked" ? "bad" : state}"><i style="width:${state === "done" ? 100 : Math.round(got * 100)}%"></i></div>`;
     if (!big) return mark;
     const secs = steps.reduce((n, s) => n + s.estimate, 0);
@@ -238,21 +238,22 @@ function nowCard(v, onPage) {
 
 const thumb = (v) => (v.thumb ? `<img class="thumb" src="${fileUrl(v.thumb)}" alt="" loading="lazy">` : `<div class="thumb">${document.querySelector(".brand .mark").innerHTML}</div>`);
 const videoRow = (v) => `<div class="item vid">${thumb(v)}<div class="tight"><a class="t clamp" href="#/video/${encodeURIComponent(v.id)}">${esc(v.topic)}</a><p class="small muted">${dayOf(v.createdAt)} · ${v.film.minutes.toFixed(v.film.minutes < 10 ? 1 : 0)} min film${v.film.measured ? "" : " (expected)"}${v.cost ? ` · ${money(v.cost)}` : ""}</p></div>
-  <div class="tight nx"><div class="row">${pillOf(v)}<b class="small">${esc(v.next.title)}</b></div><p class="small muted clamp">${esc(etaLine(v) || v.next.detail)}</p></div>
+  <div class="tight nx"><div class="row">${pillOf(v)}<b class="small">${esc(v.next.title)}</b></div><p class="small muted clamp">${esc(v.current?.limit ? istNote(v.next.detail) : etaLine(v) || v.next.detail)}</p></div>
   <div>${v.sample ? "" : rail(v)}</div></div>`;
 
 // ---------- overview ----------
 function overview() {
   const o = S.o, vids = o.videos, busy = vids.filter((v) => v.running), you = vids.filter((v) => v.next.who === "you"), ready = vids.filter((v) => v.next.who === "ready");
+  const paused = vids.filter((v) => v.next.who === "paused");
   const others = o.jobs.filter((j) => j.status === "running" && !vids.some((v) => v.jobId === j.id));
   const what = S.ch === "tut" ? "tutorial" : "video";
-  const h1 = you.length ? `${many(you.length, what)} ${you.length === 1 ? "needs" : "need"} you` : busy.length ? `${many(busy.length, what)} in the works` : ready.length ? `${many(ready.length, what)} ready for you` : vids.length ? "All quiet" : `Make your first ${what}`;
-  const sub = busy.length ? (canGuess(busy[0]) ? `${busy[0].next.title}. ${etaLine(busy[0])}.` : `${busy[0].next.title}.`) : others.length ? `Running: ${others[0].title}.` : "Nothing is running.";
+  const h1 = you.length ? `${many(you.length, what)} ${you.length === 1 ? "needs" : "need"} you` : busy.length ? `${many(busy.length, what)} in the works` : paused.length ? `${many(paused.length, what)} paused` : ready.length ? `${many(ready.length, what)} ready for you` : vids.length ? "All quiet" : `Make your first ${what}`;
+  const sub = busy.length ? (canGuess(busy[0]) ? `${busy[0].next.title}. ${etaLine(busy[0])}.` : `${busy[0].next.title}.`) : others.length ? `Running: ${others[0].title}.` : paused.length ? `${paused[0].next.title}. ${istNote(paused[0].next.detail)}` : "Nothing is running.";
   put($("oHead"), `<div><h1>${h1}</h1><p class="muted">${esc(sub)}</p></div><button class="btn primary" data-act="new">New ${what}</button>`);
   put($("oNow"), (busy.length ? busy.map((v) => nowCard(v)).join("") : "") + others.map((j) => `<div class="card now"><div class="row between"><div class="row"><span class="dot"></span><h2>${esc(j.title)}</h2></div><div class="row"><button class="btn small" data-act="log" data-v="${j.id}">Log</button><button class="btn small danger" data-act="stop" data-v="${j.id}">Stop</button></div></div><p class="note" style="margin-top:10px">${esc(j.lastLine || "Starting…")}</p></div>`).join(""));
   $("oNowSec").hidden = !(busy.length || others.length);
   const todo = [...you, ...ready];
-  put($("oYou"), todo.length ? `<div class="list">${todo.map((v) => `<div class="item"><div class="grow tight"><div class="row">${pillOf(v)}<b>${esc(v.next.title)}</b></div><a class="t clamp" style="font-weight:400" href="#/video/${encodeURIComponent(v.id)}">${esc(v.topic)}</a><p class="small muted clamp">${esc(v.next.detail)}${v.next.who === "you" && etaLine(v) ? ` ${esc(etaLine(v))}.` : ""}</p></div><a class="btn ${v.next.who === "you" ? "primary" : ""}" href="#/video/${encodeURIComponent(v.id)}">Open</a></div>`).join("")}</div>`
+  put($("oYou"), todo.length ? `<div class="list">${todo.map((v) => `<div class="item"><div class="grow tight"><div class="row">${pillOf(v)}<b>${esc(v.next.title)}</b></div><a class="t clamp" style="font-weight:400" href="#/video/${encodeURIComponent(v.id)}">${esc(v.topic)}</a><p class="small muted clamp">${esc(istNote(v.next.detail))}${v.next.who === "you" && etaLine(v) ? ` ${esc(etaLine(v))}.` : ""}</p></div><a class="btn ${v.next.who === "you" ? "primary" : ""}" href="#/video/${encodeURIComponent(v.id)}">Open</a></div>`).join("")}</div>`
     : `<div class="card muted">${vids.length ? "Nothing waits for you right now." : `Start one yourself, or let the scout find topics under <a href="#/topics">Topics</a>.`}</div>`);
   put($("oAll"), vids.length ? `<div class="list">${vids.slice(0, 6).map(videoRow).join("")}</div>${vids.length > 6 ? `<p style="margin-top:11px"><a href="#/videos">All ${vids.length} videos</a></p>` : ""}` : "");
   $("oAllSec").hidden = !vids.length;
@@ -267,7 +268,7 @@ function overview() {
 }
 
 // ---------- videos ----------
-const FILTERS = { all: ["All", () => true], you: ["Needs you", (v) => v.next.who === "you"], work: ["Working", (v) => v.running], ready: ["Ready to publish", (v) => v.next.who === "ready"], done: ["Out or scheduled", (v) => v.next.who === "done" || v.next.who === "wait"] };
+const FILTERS = { all: ["All", () => true], you: ["Needs you", (v) => v.next.who === "you"], work: ["Working", (v) => v.running || v.next.who === "paused"], ready: ["Ready to publish", (v) => v.next.who === "ready"], done: ["Out or scheduled", (v) => v.next.who === "done" || v.next.who === "wait"] };
 function videos() {
   put($("vFilters"), Object.entries(FILTERS).map(([k, [name, f]]) => `<button type="button" data-act="filter" data-v="${k}" aria-pressed="${S.filter === k}">${name} ${S.o.videos.filter(f).length}</button>`).join(""));
   const found = S.o.videos.filter(FILTERS[S.filter][1]).filter((v) => v.topic.toLowerCase().includes(S.find.toLowerCase()));
@@ -308,7 +309,7 @@ function video() {
 
 function stepsPanel(d) {
   const by = Object.fromEntries(d.track.steps.map((s) => [s.name, s]));
-  const right = (s) => s.status === "running" ? (d.track.progress !== null ? `${Math.round(d.track.progress * 100)}%` : took(Math.max(1, d.track.elapsed ?? 1))) : s.status === "done" ? (s.took ? took(s.took) : "") : s.status === "waiting" ? "your turn" : s.status === "failed" ? "failed" : s.status === "blocked" ? "stopped" : s.estimate && canGuess(d) ? `~${dur(s.estimate)}` : "";
+  const right = (s) => s.status === "running" ? (d.track.progress !== null ? `${Math.round(d.track.progress * 100)}%` : took(Math.max(1, d.track.elapsed ?? 1))) : s.status === "done" ? (s.took ? took(s.took) : "") : s.status === "waiting" ? "your turn" : s.status === "failed" ? "failed" : s.status === "paused" ? "paused" : s.status === "blocked" ? "stopped" : s.estimate && canGuess(d) ? `~${dur(s.estimate)}` : "";
   const row = (s) => {
     const line = `<span class="l">${ICON[s.status]}<span>${esc(label(s.name))}</span><span>${right(s)}</span></span>`;
     const more = [istNote(s.message ?? ""), s.finishedAt && s.status === "done" ? `Finished ${when(s.finishedAt)}` : ""].filter(Boolean).join("\n");
@@ -359,6 +360,20 @@ function goesOut(d) {
 }
 const keepBack = () => { const c = $(`up-${S.id}`); return c && !c.checked ? ["--no-upload"] : []; };
 
+/** A usage limit ran out. Nothing is wrong, so it doesn't look like a failure. */
+function limitCard(d, c) {
+  const l = c.limit, whose = `${esc(l.by)}'s`, soon = Date.parse(l.resetsAt) <= Date.now();
+  if (l.kind !== "session") return `<div class="card warn stack"><h2>Paused: ${whose} usage limit</h2><p>${esc(l.by)} says: \u201c${esc(l.said)}\u201d</p>
+      <p class="soft">Nothing is lost. A limit like this can take days to reset, so it waits for you: continue once it has.</p><div class="row"><button class="btn primary" data-act="run">Continue</button></div></div>`;
+  const reset = `${whose} 5-hour limit ${soon ? "reset at" : "is used up. It resets at"} <b>${esc(when(l.resetsAt))}</b>.`;
+  return l.auto
+    ? `<div class="card stack"><h2>Paused: ${whose} 5-hour limit</h2><p>${reset} Nothing is lost.</p>
+      <p>It continues by itself ${l.continuesAt <= Date.now() ? "<b>in a moment</b>" : `at <b>${esc(when(l.continuesAt))}</b>`}. Keep this panel's window running and the computer awake. If the panel is closed then, it continues when you next open it.</p>
+      <div class="row"><button class="btn" data-act="autoOff">Don't continue by itself</button><button class="btn" data-act="run">Try now</button></div></div>`
+    : `<div class="card warn stack"><h2>Paused: ${whose} 5-hour limit</h2><p>${reset} Nothing is lost, and it waits for you.</p>
+      <div class="row"><button class="btn primary" data-act="run">Continue</button><button class="btn" data-act="autoOn">${soon ? "Continue by itself" : "Continue by itself after the reset"}</button></div></div>`;
+}
+
 function nextCard(d) {
   const c = d.current;
   if (d.sample) return `<div class="card stack"><h2>Test copy</h2>${player(d)}<p class="small muted">Made with the real model to try things out. It can only be watched here, because demo mode would replace it with the made-up company.</p></div>`;
@@ -397,6 +412,7 @@ function nextCard(d) {
         <div class="row"><select id="earthShot" aria-label="Shot">${shots.map((m) => `<option value="${esc(m[1])}">${esc(m[1])}: ${esc(m[2])}</option>`).join("")}</select><input type="file" id="earthFile" aria-label="Video of the zoom" accept=".mp4"><button class="btn" data-act="earthUpload">Use this video</button></div>
         <div class="row"><input type="text" id="earthPath" class="grow" aria-label="Folder of frames" placeholder="Or paste the path of the folder of frames"><button class="btn" data-act="earthPath">Use these frames</button></div></div></details></div>${latest}`;
   }
+  if (c.limit) return limitCard(d, c) + latest;
   if (c.status === "failed" || c.status === "blocked") {
     if (/Budget reached/.test(c.message ?? "")) return `<div class="card warn stack"><h2>Stopped at the spending limit</h2><p>It has used ${money(d.cost)} of ${money(d.limit)}, counted at API prices. On a subscription this isn't a separate bill. Nothing is lost: raise the limit and it carries on from here.</p>
         <div class="row"><a class="btn primary" href="#/setup/filmCard">Change the limit</a><button class="btn" data-act="run">Try again</button></div></div>${latest}`;
@@ -497,7 +513,7 @@ function topics() {
 }
 
 // ---------- activity ----------
-const jobPill = (j) => `<span class="pill ${{ running: "work", done: "ok", failed: "bad", stopped: "" }[j.status]}">${{ running: "Running", done: "Done", failed: "Failed", stopped: "Stopped" }[j.status]}</span>`;
+const jobPill = (j) => `<span class="pill ${{ running: "work", done: "ok", failed: "bad", stopped: "", paused: "" }[j.status]}">${{ running: "Running", done: "Done", failed: "Failed", stopped: "Stopped", paused: "Paused" }[j.status]}</span>`;
 function activity() {
   const jobs = S.o.jobs, j = jobs.find((x) => x.id === S.id) ?? jobs[0];
   put($("aJobs"), jobs.length ? jobs.map((x) => `<button type="button" class="job" data-act="log" data-v="${x.id}" ${x.id === j?.id ? 'aria-current="true"' : ""}><span class="clamp">${esc(x.title)}</span><span class="row small muted">${jobPill(x)}<span>${ago(x.startedAt)}</span>${x.endedAt ? `<span>${took(Math.max(1, (Date.parse(x.endedAt) - Date.parse(x.startedAt)) / 1000))}</span>` : ""}${x.demo ? "<span>demo</span>" : ""}</span></button>`).join("") : '<div class="empty small">Runs you start show up here, and stay after a restart.</div>');
@@ -650,6 +666,7 @@ async function publish(short, dry) {
   if (dry) return job([...args, "--dry-run"], `Publish check (${what}): ${v.topic}`, showLog);
   if (await ask(`Upload the ${what} to YouTube?`, `"${v.topic}" uploads as private now and goes public on ${when(at)}.`, "Upload")) return job(args, `Publish ${what}: ${v.topic}`);
 }
+const carryOn = async (auto) => { await send("/api/limit", { id: S.id, auto, ch: S.ch, demo: S.demo }); toast(auto ? "It will continue by itself" : "It waits for you now"); await refresh(); };
 const ACT = {
   new: openNew,
   closeDialog: (b) => b.closest("dialog").close(),
@@ -673,6 +690,7 @@ const ACT = {
   approve: () => job(["approve", S.id, ...keepBack()], `Approve: ${vid().topic}`),
   override: () => { const r = $("overrideReason").value.trim(); if (!r) throw new Error("Write the reason first"); return job(["approve", S.id, "--override", r, ...keepBack()], `Approve anyway: ${vid().topic}`); },
   run: () => job(["run", S.id], `Continue: ${vid().topic}`),
+  autoOff: () => carryOn(false), autoOn: () => carryOn(true),
   edit: async () => { $("scriptText").value = (await api(`/api/script?${qs()}&id=${encodeURIComponent(S.id)}`)).text; $("scriptDlg").showModal(); },
   scriptSave: async () => { await saveScript(); toast("Saved"); },
   scriptApprove: async () => { await saveScript(); $("scriptDlg").close(); await job(["approve", S.id], `Approve: ${vid().topic}`); },
@@ -842,7 +860,7 @@ async function refresh() {
   else if (made && made.status !== "running") { S.pendingNew = null; location.hash = `#/activity/${made.id}`; }
   // The heavier parts are fetched again only when something they show has changed.
   const v = S.view === "video" ? vid() : null;
-  const sig = v ? `${v.id}|${v.running}|${v.cost}|` + v.track.steps.map((s) => s.status + s.finishedAt).join() : S.view + o.jobs.map((j) => j.id + j.status).join();
+  const sig = v ? `${v.id}|${v.running}|${v.cost}|` + v.track.steps.map((s) => s.status + s.finishedAt + (s.limit?.auto ?? "")).join() : S.view + o.jobs.map((j) => j.id + j.status).join();
   if (sig !== S.detailSig) { const first = !S.detailSig; S.detailSig = sig; if (!first && VIEWS[S.view]?.load) await VIEWS[S.view].load(); if (!first && S.view !== "setup") loadSetup(); }
   if (S.view) draw();
 }
