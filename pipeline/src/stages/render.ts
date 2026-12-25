@@ -1,7 +1,7 @@
 // Stage 9: render. Builds the composition props from the shot list, dossier and word timings,
 // refuses to render if any asset lacks a ledger entry, then renders with Remotion.
 import { displayDate } from "../../render/shots/dates";
-import { renderQuality } from "../core/render-quality";
+import { renderFilm } from "../core/render-film";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +14,7 @@ import { locate } from "../data/gazetteer";
 import { chapterCards, eveningSpans, planCues, planEnter } from "../direct";
 import { findNumbers, signed } from "../checks/numbers";
 import { timeShots } from "../checks/visual";
+import { CHROMIUM_OPTIONS, prepareRenderBrowser } from "../core/gpu";
 import { log } from "../core/log";
 import type { Stage, StageContext } from "../core/runner";
 import { sha256 } from "../core/store";
@@ -616,13 +617,13 @@ export async function openComposition(ctx: StageContext, props: RenderProps, pub
   fs.mkdirSync(publicDir, { recursive: true });
   for (const f of publicFiles) fs.copyFileSync(f.from, path.join(publicDir, f.to));
   const { bundle } = await import("@remotion/bundler");
-  const { renderStill, selectComposition, ensureBrowser } = await import("@remotion/renderer");
+  const { renderStill, selectComposition } = await import("@remotion/renderer");
   log.info("preparing the browser (downloads once, about 100 MB)");
-  await ensureBrowser();
+  await prepareRenderBrowser(ctx.config);
   const serveUrl = await bundle({ entryPoint: ENTRY, publicDir });
-  const composition = await selectComposition({ serveUrl, id: "Documentary", inputProps: props });
+  const composition = await selectComposition({ serveUrl, id: "Documentary", inputProps: props, chromiumOptions: CHROMIUM_OPTIONS });
   const still = async (frame: number, output: string) => {
-    await renderStill({ serveUrl, composition, inputProps: props, frame: Math.max(0, Math.min(composition.durationInFrames - 1, frame)), output, imageFormat: "png", scale: 1600 / props.width, chromiumOptions: { gl: "angle" } });
+    await renderStill({ serveUrl, composition, inputProps: props, frame: Math.max(0, Math.min(composition.durationInFrames - 1, frame)), output, imageFormat: "png", scale: 1600 / props.width, chromiumOptions: CHROMIUM_OPTIONS });
   };
   return { serveUrl, composition, publicDir, still };
 }
@@ -637,19 +638,18 @@ export const renderStage: Stage = {
   run: async (ctx) => {
     const { props, publicFiles } = buildRenderProps(ctx);
     ctx.store.writeJson("render/props.json", props);
-    const { renderMedia } = await import("@remotion/renderer");
     const { serveUrl, composition, publicDir: pub } = await openComposition(ctx, props, publicFiles);
     const out = ctx.store.path("final.partial.mp4");
     let lastPct = -10;
     const started = Date.now();
-    await renderMedia({
+    await renderFilm(ctx.config, {
       serveUrl,
       composition,
-      inputProps: props,
-      ...renderQuality(ctx.config),
-      outputLocation: out,
-      onProgress: ({ progress }) => {
-        const pct = Math.floor(progress * 100);
+      inputProps: { ...props },
+      audio: props.audio ? path.join(pub, props.audio) : null,
+      output: out,
+      onProgress: (done) => {
+        const pct = Math.floor(done * 100);
         if (pct >= lastPct + 10) {
           lastPct = pct;
           log.info(`render: ${pct}%`);

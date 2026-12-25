@@ -210,9 +210,9 @@ There's nothing to do here except wait. After approval, the pipeline:
 5. **Mixes the sound:** an original score composed for this video, quiet desk sounds (pencil, paper, stamp) timed to the picture, and your narrator on top.
 6. **Builds the 3D scenes** in Blender (before the storyboard) and **renders** the video in 4K. The pipeline is set for quality first, so this is the long part:
    - each 3D scene takes about 18 minutes;
-   - the render takes about 14 minutes per minute of video, so about 3½ hours for a 15-minute documentary. The file is about 4 GB, so allow for the upload.
+   - the render takes about 3 to 3½ minutes per minute of video on the RTX 4050, so under an hour for a 15-minute documentary. The file is about 6 GB, so allow for the upload.
 
-   Start it in the evening and let it run overnight. For a quick draft, set `render.scale: 1` and `x264Preset: medium` in `config.yaml`: about 10 times faster, at lower quality.
+   For a quick draft, set `render.scale: 1` in `config.yaml`: faster still, at lower quality.
 7. **Runs QA,** including a **picture check**: a vision model looks at one frame of every shot, with the narration heard over it, and lists what a picture editor would fix: wrong numbers on screen, cut-off or overlapping text, a chart that doesn't match what's being said. Then it stops at checkpoint C.
 
 **If the voice stage fails:** this is the first live call to ElevenLabs from the pipeline. Check `npm run pipe -- doctor` first: you need `API key found` and a voice id. Then run `npm run pipe -- status <id>` and bring the error to Claude Code.

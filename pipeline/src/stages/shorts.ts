@@ -3,7 +3,7 @@
 // carries no music), and 61–90 seconds for TikTok and Facebook (TikTok pays only from 61 seconds).
 // The model writes; code checks the facts, voices it, measures the real durations, and asks for a
 // revision until both cuts fit.
-import { renderQuality } from "../core/render-quality";
+import { renderFilm } from "../core/render-film";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +12,7 @@ import type { RenderProps, RenderShot } from "../../render/types";
 import { findPhrases } from "../checks/lint";
 import { insightClaims } from "../checks/insight";
 import { untracedNumbers } from "../checks/numbers";
+import { CHROMIUM_OPTIONS, prepareRenderBrowser } from "../core/gpu";
 import { log } from "../core/log";
 import { durationMs } from "../core/media";
 import { channelBrief, loadPrompt } from "../core/prompts";
@@ -151,13 +152,14 @@ export function makeShortsStage(tts: () => TtsClient): Stage {
         built.push({ name: c.name, props: shortProps(ctx, c.segs, words, paragraphs, totalMs, longProps, draft.onScreenHook, pkg.chosen[0] ?? outline.workingTitle, `short-${c.name}.wav`) });
       }
       const { bundle } = await import("@remotion/bundler");
-      const { renderMedia, selectComposition } = await import("@remotion/renderer");
+      const { selectComposition } = await import("@remotion/renderer");
+      await prepareRenderBrowser(config);
       const serveUrl = await bundle({ entryPoint: ENTRY, publicDir: pub });
       const out: Record<string, { file: string; seconds: number }> = {};
       for (const b of built) {
-        const composition = await selectComposition({ serveUrl, id: "Short", inputProps: b.props });
+        const composition = await selectComposition({ serveUrl, id: "Short", inputProps: b.props, chromiumOptions: CHROMIUM_OPTIONS });
         const file = `shorts/short-${b.name}.mp4`;
-        await renderMedia({ serveUrl, composition, inputProps: b.props, ...renderQuality(config, { maxScale: 1 }), outputLocation: store.path(file) });
+        await renderFilm(config, { serveUrl, composition, inputProps: { ...b.props }, audio: b.props.narration ? path.join(pub, b.props.narration) : null, output: store.path(file), maxScale: 1 });
         out[b.name] = { file, seconds: (await durationMs(store.path(file))) / 1000 };
         store.writeJson(`shorts/props-${b.name}.json`, b.props);
       }

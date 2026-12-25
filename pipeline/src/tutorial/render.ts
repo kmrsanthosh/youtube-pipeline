@@ -1,11 +1,12 @@
 // Tutorial render: maps each section of the recording (intro, steps, outro) onto its narration
 // window. The recording was paced to the narration, so the rate is close to 1; a slow page load is
 // absorbed by playing a little faster (up to 1.6×) or holding the last frame.
-import { renderQuality } from "../core/render-quality";
+import { renderFilm } from "../core/render-film";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TutorialProps, TutorialSegment } from "../../render/Tutorial";
+import { CHROMIUM_OPTIONS, prepareRenderBrowser } from "../core/gpu";
 import { log } from "../core/log";
 import type { Stage, StageContext } from "../core/runner";
 import { DossierSchema, TimingsSchema } from "../schemas";
@@ -89,20 +90,20 @@ export const tutorialRenderStage: Stage = {
     fs.copyFileSync(store.path("record/recording.webm"), path.join(pub, "recording.webm"));
     fs.copyFileSync(store.path("voice/narration.wav"), path.join(pub, "narration.wav"));
     const { bundle } = await import("@remotion/bundler");
-    const { renderMedia, selectComposition, ensureBrowser } = await import("@remotion/renderer");
-    await ensureBrowser();
+    const { selectComposition } = await import("@remotion/renderer");
+    await prepareRenderBrowser(ctx.config);
     const serveUrl = await bundle({ entryPoint: ENTRY, publicDir: pub });
-    const composition = await selectComposition({ serveUrl, id: "Tutorial", inputProps: props });
+    const composition = await selectComposition({ serveUrl, id: "Tutorial", inputProps: props, chromiumOptions: CHROMIUM_OPTIONS });
     const out = store.path("final.partial.mp4");
     let last = -10;
-    await renderMedia({
+    await renderFilm(ctx.config, {
       serveUrl,
       composition,
-      inputProps: props,
-      ...renderQuality(ctx.config),
-      outputLocation: out,
-      onProgress: ({ progress }) => {
-        const pct = Math.floor(progress * 100);
+      inputProps: { ...props },
+      audio: props.narration ? path.join(pub, props.narration) : null,
+      output: out,
+      onProgress: (done) => {
+        const pct = Math.floor(done * 100);
         if (pct >= last + 10) {
           last = pct;
           log.info(`render: ${pct}%`);

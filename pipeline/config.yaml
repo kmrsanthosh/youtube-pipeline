@@ -157,6 +157,17 @@ sound:
   sfx: true                # a highlighter on a page, a page turning for a chapter: a handful per film
   sfxGainDb: 0             # turn all of them up or down
 
+gpu:
+  # This laptop has two graphics cards. Everything is drawn on the one whose name contains this
+  # (the RTX 4050); if it isn't available the render stops rather than using the Intel one.
+  # "" = any card.
+  require: NVIDIA
+  # Parts of the film are drawn side by side by this many browsers, each with this many tabs.
+  # Measured on the 4050: more tabs are no faster on 2D shots, and on 3D shots they overfill its
+  # 6 GB of memory and slow down.
+  browsers: 2
+  tabs: 3
+
 blender:
   # Tier-2 3D: signature shots rendered in Blender (EEVEE) from templates in scenes3d/.
   # command: auto finds blender.exe, BLENDER_BIN, or the Microsoft Store launcher.
@@ -176,9 +187,12 @@ render:
   height: 1080
   scale: 2
   burnSubtitles: false     # YouTube gets a caption file instead; Shorts will burn them in
-  crf: 16                  # lower = better; 16 leaves headroom for YouTube's re-encode
-  x264Preset: slow         # better picture for the same file size
-  frameFormat: png         # lossless frames (jpeg is faster but softens text and pen lines)
+  encoder: nvenc           # the RTX 4050's video encoder: twice as fast as x264 (the processor), which held 4K back
+  cq: 21                   # its quality, lower = better. Measured closer to the original than x264 at crf 16, for a
+                           # file about 1.5 times the size; 23 makes files as small as x264's and still matches it
+  crf: 16                  # used only by encoder: x264
+  x264Preset: slow         # used only by encoder: x264
+  frameFormat: jpeg        # at quality 100: twice as fast as png (lossless), with no visible difference in the finished video
 
 qa:
   visionCheck: true        # a vision model looks at a frame of every shot before checkpoint C

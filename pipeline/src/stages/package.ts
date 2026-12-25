@@ -11,6 +11,7 @@ import { insightClaims } from "../checks/insight";
 import { stopsTheRun } from "../core/llm-call";
 import { untracedNumbers } from "../checks/numbers";
 import { chapterStamp, titleProblems, validChapters } from "../checks/titles";
+import { CHROMIUM_OPTIONS, prepareRenderBrowser } from "../core/gpu";
 import { log } from "../core/log";
 import { ffmpeg } from "../core/media";
 import { channelBrief, loadPrompt } from "../core/prompts";
@@ -362,15 +363,16 @@ async function renderThumbnails(ctx: StageContext, specs: ThumbSpec[]) {
   });
   const { bundle } = await import("@remotion/bundler");
   const { renderStill, selectComposition } = await import("@remotion/renderer");
+  await prepareRenderBrowser(ctx.config);
   const serveUrl = await bundle({ entryPoint: ENTRY, publicDir: pub });
   const out: { file: string; words: string; display: string | null; style: string }[] = [];
   for (const [i, s] of specs.entries()) {
     const img = images[i] ?? null;
     const props = thumbnailProps(s, img, `${store.id}-${i}`);
-    const composition = await selectComposition({ serveUrl, id: "Thumbnail", inputProps: props });
+    const composition = await selectComposition({ serveUrl, id: "Thumbnail", inputProps: props, chromiumOptions: CHROMIUM_OPTIONS });
     const file = `package/thumbnail-${i + 1}.png`;
     fs.mkdirSync(store.path("package"), { recursive: true });
-    await renderStill({ serveUrl, composition, inputProps: props, output: store.path(file), imageFormat: "png" });
+    await renderStill({ serveUrl, composition, inputProps: props, output: store.path(file), imageFormat: "png", chromiumOptions: CHROMIUM_OPTIONS });
     out.push({ file, words: s.words, display: s.display, style: props.style });
   }
   fs.rmSync(pub, { recursive: true, force: true });

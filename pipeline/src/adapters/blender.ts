@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 
 export const TEMPLATE_SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "scenes3d", "render_shot.py");
 
+const GPU_CHECK = path.join(path.dirname(TEMPLATE_SCRIPT), "gpu_check.py");
+
 export interface BlenderSettings {
   template: "desk_bars" | "paper_stacks";
   bars: { label: string; value: number; highlight: boolean }[];
@@ -27,6 +29,10 @@ export interface BlenderResult {
   ok: boolean;
   seconds?: number;
   error?: string;
+  /** The graphics card it rendered on. */
+  gpu?: string;
+  /** It stopped before rendering, because Blender chose a card other than `gpu.require`. */
+  wrongCard?: boolean;
   blender?: string;
 }
 
@@ -51,10 +57,11 @@ export function findBlender(configured: string): { command: string; detached: bo
   return null;
 }
 
-export async function runBlender(bin: { command: string; detached: boolean }, settingsFile: string, outDir: string, timeoutMs: number): Promise<BlenderResult> {
+export async function runBlender(bin: { command: string; detached: boolean }, settingsFile: string, outDir: string, timeoutMs: number, requireGpu: string): Promise<BlenderResult> {
   const done = path.join(outDir, "done.json");
-  fs.rmSync(done, { force: true });
-  const args = ["-b", "--factory-startup", "--python", TEMPLATE_SCRIPT, "--", settingsFile];
+  const gpuFile = path.join(outDir, "gpu.txt");
+  for (const f of [done, gpuFile]) fs.rmSync(f, { force: true });
+  const args = ["-b", "--factory-startup", "--python", GPU_CHECK, "--python", TEMPLATE_SCRIPT, "--", settingsFile, requireGpu];
   const child = spawn(bin.command, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   let log = "";
   child.stdout?.on("data", (d: Buffer) => (log = (log + d.toString("utf8")).slice(-4000)));
@@ -66,7 +73,8 @@ export async function runBlender(bin: { command: string; detached: boolean }, se
   for (;;) {
     if (fs.existsSync(done)) {
       try {
-        return JSON.parse(fs.readFileSync(done, "utf8")) as BlenderResult;
+        const result = JSON.parse(fs.readFileSync(done, "utf8")) as BlenderResult;
+        return { ...result, gpu: fs.existsSync(gpuFile) ? fs.readFileSync(gpuFile, "utf8") : "unknown" };
       } catch {
         // being written; try again
       }

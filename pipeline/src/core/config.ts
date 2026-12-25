@@ -148,6 +148,15 @@ export const ConfigSchema = z.object({
   blender: z
     .object({ enabled: z.boolean(), command: z.string(), maxShots: z.number().int(), samples: z.number().int(), timeoutMinutes: z.number() })
     .default({ enabled: false, command: "auto", maxShots: 4, samples: 48, timeoutMinutes: 20 }),
+  gpu: z
+    .object({
+      /** Part of the graphics card's name that must do the drawing. Empty accepts any card. */
+      require: z.string(),
+      /** Browsers drawing parts of the film side by side, and the tabs in each. */
+      browsers: z.number().int().min(1).max(6).default(2),
+      tabs: z.number().int().min(1).max(16).default(3),
+    })
+    .default({ require: "NVIDIA", browsers: 2, tabs: 3 }),
   publish: z
     .object({
       categoryId: z.string(),
@@ -185,11 +194,15 @@ export const ConfigSchema = z.object({
     width: z.number().int(),
     height: z.number().int(),
     burnSubtitles: z.boolean(),
+    /** nvenc: the NVIDIA card's own video encoder. x264: the processor, which at 4K holds the render back. */
+    encoder: z.enum(["nvenc", "x264"]).default("x264"),
+    /** nvenc's quality level, as crf is x264's: lower is better and bigger. */
+    cq: z.number().int().min(1).max(51).default(21),
     crf: z.number().int(),
     /** Output size multiplier: 2 renders the 1080p design at 3840x2160. */
     scale: z.number().min(1).max(3).default(1),
     x264Preset: z.enum(["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"]).default("medium"),
-    /** png: lossless frames before encoding; jpeg adds compression artefacts to text and grain. */
+    /** jpeg is captured at quality 100, which the finished video can't be told apart from; png is lossless and half as fast. */
     frameFormat: z.enum(["png", "jpeg"]).default("png"),
   }),
   qa: z

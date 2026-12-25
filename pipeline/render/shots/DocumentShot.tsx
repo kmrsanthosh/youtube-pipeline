@@ -1,8 +1,8 @@
-import React, { useLayoutEffect, useRef, useState } from "react";
-import { Img, interpolate, staticFile } from "remotion";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Img, interpolate, staticFile, useDelayRender } from "remotion";
 import { Ink, MarginNote, inkOpts, rand, seedOf } from "../hand";
 import { Cam, Sheet, easeInOut, useShot } from "../stage";
-import { C, mono, serif } from "../theme";
+import { C, fontsLoaded, mono, serif } from "../theme";
 import { SWEEP } from "../timing";
 import type { ShotData } from "../types";
 
@@ -67,6 +67,18 @@ const TypedPage: React.FC<{ data: Extract<ShotData, { type: "document" }>; note:
     const b = { x: m.offsetLeft + m.offsetWidth / 2, y: m.offsetTop + m.offsetHeight / 2, right: m.offsetLeft + m.offsetWidth, h: m.offsetHeight };
     if (Math.abs(b.y - box.y) > 1 || Math.abs(b.h - box.h) > 1 || Math.abs(b.right - box.right) > 1) setBox(b);
   });
+  // The first frame a browser tab draws can be laid out before the fonts arrive, which wraps the
+  // text differently and points the camera wrong. It waits for them and measures again: a film is
+  // drawn in parts by several tabs, so a "first frame" can fall anywhere in it.
+  const { delayRender, continueRender } = useDelayRender();
+  const [hold] = useState(() => delayRender("fonts for the page"));
+  const [fonts, setFonts] = useState(false);
+  useEffect(() => {
+    void fontsLoaded.then(() => setFonts(true));
+  }, []);
+  useLayoutEffect(() => {
+    if (fonts) continueRender(hold);
+  }, [fonts, hold, continueRender]);
   const start = Math.min(cue(0), Math.max(12, dur * 0.4));
   const sweep = easeInOut(f, start, start + Math.min(SWEEP + box.h / 8, dur * 0.4));
   const tilt = (rand(`${id}tilt`) - 0.5) * 2.2;

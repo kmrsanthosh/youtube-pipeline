@@ -5,6 +5,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { Browser } from "playwright";
+import { GPU_ARGS } from "../core/gpu";
 import type { PageCamera, PageShot } from "../ports/assets";
 
 const WIDTH = 1040;
@@ -171,7 +172,7 @@ export class BrowserPageCamera implements PageCamera {
   async capture(url: string, quote: string, file: string, pdf?: string): Promise<PageShot | null> {
     if (!pdf && /\.pdf($|\?)/i.test(url)) return null;
     const { chromium } = await import("playwright");
-    const browser = await chromium.launch({ headless: true });
+    const browser = await chromium.launch({ headless: true, args: GPU_ARGS });
     try {
       if (pdf) return await pdfPage(browser, pdf, quote, file);
       const page = await browser.newPage({ userAgent: UA, viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: SCALE, colorScheme: "light" });

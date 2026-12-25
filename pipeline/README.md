@@ -380,11 +380,15 @@ The pipeline is tuned for the best video, not the fastest.
 **Picture**
 - **Rendering:** 4K (3840×2160), rendered from the 1080p design with `render.scale: 2`. YouTube encodes 4K uploads at a much higher bitrate, so the video looks sharper even to people watching in 1080p.
 - **Encoding:**
-  - frames are captured losslessly as PNG, not JPEG;
+  - frames are captured as JPEG at quality 100. PNG (`render.frameFormat: png`) is lossless and half as fast, and the finished video measures the same;
   - colour is tagged BT.709, the HD standard YouTube expects;
-  - x264 `slow` preset at CRF 16, with 320 kbps audio.
+  - the RTX 4050's own encoder (`render.encoder: nvenc`) at its best preset and `render.cq: 21`, with 320 kbps audio. On a test shot it stayed closer to the original than x264 `slow` at CRF 16, in a file about 1.5 times the size.
+- **Graphics card:** everything is drawn on the RTX 4050, never the Intel one (`src/core/gpu.ts`).
+  - Before each render, the pipeline asks its browser which card it got, and stops if it isn't the one `gpu.require` names. Blender is checked the same way. `doctor` shows the card.
+  - Each film is drawn in parts by `gpu.browsers` browsers side by side, joined without encoding again; the sound goes on whole at the end (`src/core/render-film.ts`).
+  - A part can start anywhere, so a shot must look right in the first frame a browser draws. After adding or changing a shot that measures text or loads something, run `npx tsx scripts/check-first-frames.ts`.
 - **3D shots:** Blender renders at full 4K, with a 60-minute limit per shot.
-- **Cost:** about 14 minutes of rendering per minute of video and about 35 Mbps (some 4 GB for 15 minutes), plus about 18 minutes per 3D shot. For drafts, set `scale: 1` and `x264Preset: medium`.
+- **Cost:** about 3 to 3.5 minutes of rendering per minute of video and about 50 Mbps (some 6 GB for 15 minutes; `cq: 23` makes smaller files), plus about 18 minutes per 3D shot. For drafts, set `scale: 1`.
 - **Picture check (QA):** a vision model looks at one frame of every shot, given the shot's data and the narration heard over it.
   - It blocks wrong numbers on screen, cut-off or overlapping text, broken charts and unrelated photos.
   - It warns about faint text, awkward line breaks and marks that collide with text.

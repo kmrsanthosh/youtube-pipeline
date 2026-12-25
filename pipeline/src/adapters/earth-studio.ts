@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { BrowserContext, Page } from "playwright";
+import { GPU_ARGS } from "../core/gpu";
 import { log } from "../core/log";
 
 const STUDIO = "https://earth.google.com/studio/";
@@ -89,7 +90,7 @@ export class EarthStudio implements EarthRenderer {
       headless: false,
       viewport: null,
       // The window may sit behind your other work without the render slowing down.
-      args: ["--window-size=1400,900", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling"],
+      args: [...GPU_ARGS, "--window-size=1400,900", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling"],
     });
     const page = context.pages()[0] ?? (await context.newPage());
     try {

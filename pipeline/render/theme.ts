@@ -3,9 +3,14 @@ import { loadFont as loadNewsreader } from "@remotion/google-fonts/Newsreader";
 import { loadFont as loadPlexSans } from "@remotion/google-fonts/IBMPlexSans";
 import { loadFont as loadPlexMono } from "@remotion/google-fonts/IBMPlexMono";
 
-export const serif = loadNewsreader("normal", { weights: ["400", "600"], subsets: ["latin"] }).fontFamily;
-export const sans = loadPlexSans("normal", { weights: ["400", "500", "600"], subsets: ["latin"] }).fontFamily;
-export const mono = loadPlexMono("normal", { weights: ["400", "500"], subsets: ["latin"] }).fontFamily;
+const newsreader = loadNewsreader("normal", { weights: ["400", "600"], subsets: ["latin"] });
+const plexSans = loadPlexSans("normal", { weights: ["400", "500", "600"], subsets: ["latin"] });
+const plexMono = loadPlexMono("normal", { weights: ["400", "500"], subsets: ["latin"] });
+export const serif = newsreader.fontFamily;
+export const sans = plexSans.fontFamily;
+export const mono = plexMono.fontFamily;
+/** Resolves when they are in. document.fonts.ready doesn't wait: each font joins the page only once it has loaded. */
+export const fontsLoaded = Promise.all([newsreader, plexSans, plexMono].map((f) => f.waitUntilDone()));
 
 export const C = {
   paper: "#EFE8DB",

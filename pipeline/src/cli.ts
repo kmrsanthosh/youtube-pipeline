@@ -217,6 +217,9 @@ async function main() {
             : "Claude API credentials: no key in the environment. If you signed in with `ant auth login`, that works too;\n  otherwise run `ant auth login` (or set ANTHROPIC_API_KEY) before a real run.",
         );
       }
+      const { browserCard, cardName, rightCard, wrongCard } = await import("./core/gpu");
+      const card = await browserCard().catch((e: Error) => `could not be checked: ${e.message}`);
+      console.log(rightCard(card, config.gpu.require) ? `Graphics card: ${cardName(card)}` : `Graphics card: WRONG. ${wrongCard("Renders", cardName(card), config.gpu.require)}`);
       console.log(config.research.secUserAgent ? "EDGAR: enabled" : "EDGAR: off (set research.secUserAgent in config.yaml to enable)");
       const v = config.voice;
       const voiceLine =

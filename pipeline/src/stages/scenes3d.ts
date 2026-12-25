@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { findBlender, runBlender, TEMPLATE_SCRIPT, type BlenderSettings } from "../adapters/blender";
+import { wrongCard } from "../core/gpu";
 import { log } from "../core/log";
 import { ffmpeg } from "../core/media";
 import type { Stage } from "../core/runner";
@@ -78,7 +79,9 @@ export const scenes3dStage: Stage = {
         fs.mkdirSync(frameDir, { recursive: true });
         const settingsFile = path.join(cacheDir, "settings.json");
         fs.writeFileSync(settingsFile, JSON.stringify({ ...base, out_dir: frameDir }, null, 2));
-        const r = await runBlender(bin, settingsFile, frameDir, config.blender.timeoutMinutes * 60_000);
+        const r = await runBlender(bin, settingsFile, frameDir, config.blender.timeoutMinutes * 60_000, config.gpu.require);
+        // Not a reason for the flatter Remotion version: the card has to be put right.
+        if (r.wrongCard) throw new Error(wrongCard("Blender", r.gpu ?? "unknown", config.gpu.require));
         if (!r.ok) {
           log.warn(`scenes3d: ${shot.id} failed (${r.error}); it falls back to the Remotion 3D version`);
           continue;
@@ -87,7 +90,7 @@ export const scenes3dStage: Stage = {
         fs.copyFileSync(path.join(frameDir, "track.json"), path.join(cacheDir, "track.json"));
         fs.rmSync(frameDir, { recursive: true, force: true });
         rendered++;
-        log.info(`scenes3d: ${shot.id} rendered in ${r.seconds}s`);
+        log.info(`scenes3d: ${shot.id} rendered in ${r.seconds}s on ${r.gpu}`);
       }
       const rel = `scenes3d/${shot.id}.mp4`;
       fs.mkdirSync(store.path("scenes3d"), { recursive: true });

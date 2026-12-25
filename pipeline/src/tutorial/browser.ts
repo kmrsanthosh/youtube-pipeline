@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { chromium, type BrowserContext, type Locator, type Page } from "playwright";
+import { GPU_ARGS } from "../core/gpu";
 
 export const VIEWPORT = { width: 1600, height: 900 };
 
@@ -84,6 +85,7 @@ export async function openBrowser(o: BrowserOptions): Promise<{ context: Browser
     headless: o.headless,
     viewport: VIEWPORT,
     deviceScaleFactor: 1,
+    args: GPU_ARGS,
     ...(o.recordDir ? { recordVideo: { dir: o.recordDir, size: VIEWPORT } } : {}),
   });
   await context.addInitScript(initScript(o.maskSelectors, o.maskPatterns));
