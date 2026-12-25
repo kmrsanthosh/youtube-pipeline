@@ -9,7 +9,7 @@ import { loadKeys } from "./core/env";
 import { readHistory } from "./core/history";
 import { Llm } from "./core/llm-call";
 import { log } from "./core/log";
-import { videoSlots } from "./core/schedule";
+import { slotText, videoSlots } from "./core/schedule";
 import { demoWouldOverwrite } from "./core/settings";
 import { FileCostSink, readCosts } from "./core/runner";
 import { VideoStore } from "./core/store";
@@ -20,7 +20,7 @@ import { addEarthClip, earthTasks, skipEarth } from "./stages/earth";
 import { FINAL_FILES } from "./stages/qa";
 import { approveScript } from "./stages/review";
 import { authorize } from "./adapters/youtube";
-import { appealKit, dashboard, publish, publishShort, pullAnalytics, weeklyMemo } from "./ops";
+import { appealKit, checkPublished, dashboard, publish, publishShort, pullAnalytics, reschedule, weeklyMemo } from "./ops";
 import { goldenAdd, goldenList, runEval } from "./evals";
 import { QaSchema } from "./schemas";
 import { runScout } from "./stages/scout";
@@ -66,6 +66,11 @@ Phase 3 (publish, own and learn):
                                  (next = the next free weekly slot, publish.schedule in config.yaml)
   publish <id> --short --at next|<ISO time> [--dry-run]
                                  Upload the YouTube Short (after the long video), linking to it
+  publish <id> [--short] --move --at next|<ISO time>
+                                 Change when an uploaded video goes public
+  publish-check [id]             Ask YouTube what became of uploaded videos (dates, public, rejected)
+                                 Approving the final cut uploads by itself (publish.auto in
+                                 config.yaml); approve <id> --no-upload keeps one back
   voice-design "<description>" [--text "<sample, 100-1000 chars>"]
                                  Generate ElevenLabs narrator voices from a description (previews)
   voice-design --save <n> --name "<name>"
@@ -110,6 +115,8 @@ async function main() {
       thumbnail: { type: "string" },
       "dry-run": { type: "boolean", default: false },
       short: { type: "boolean", default: false },
+      move: { type: "boolean", default: false },
+      "no-upload": { type: "boolean", default: false },
       skip: { type: "boolean", default: false },
       label: { type: "string" },
       save: { type: "string" },
@@ -307,9 +314,9 @@ async function main() {
           break;
         }
         store.updateState((s) => {
-          s.approvals.C = { at: new Date().toISOString(), mode: "manual", hash: store.hashFiles(FINAL_FILES), override: values.override ?? null };
+          s.approvals.C = { at: new Date().toISOString(), mode: "manual", hash: store.hashFiles(FINAL_FILES), override: values.override ?? null, upload: config.publish.auto && !values["no-upload"] };
         });
-        console.log(`Final cut approved${values.override ? ` with override: ${values.override}` : ""}.`);
+        console.log(`Final cut approved${values.override ? ` with override: ${values.override}` : ""}. ${demo ? "" : store.state().approvals.C?.upload ? "It uploads by itself once it's packaged." : "It won't upload by itself."}`);
         await run(store);
         break;
       }
@@ -429,22 +436,37 @@ async function main() {
 
     case "publish": {
       const store = openVideo(arg);
+      if (demo && !values["dry-run"]) fail("demo videos are never uploaded; add --dry-run to see the request");
       if (!values.at) fail("give the publish time: --at next (the next free weekly slot) or --at 2027-01-10T15:00:00Z (the video uploads private and goes public then)");
       const slots = values.at === "next" ? videoSlots(dataRoot, store.id, runConfig.publish.schedule) : null;
       const at = slots ? (values.short ? slots.short : slots.video) : values.at!;
-      if (slots) console.log(`Next free slot: ${new Date(at).toLocaleString("en-US", { timeZone: runConfig.publish.schedule.timeZone, dateStyle: "full", timeStyle: "short" })} in ${runConfig.publish.schedule.timeZone} (${new Date(at).toLocaleString()} here)`);
+      if (values.move) {
+        if (demo) fail("demo videos are never on YouTube");
+        const rec = await reschedule(store, { at, short: values.short });
+        console.log(`Goes public ${slotText(rec.publishAt)}.`);
+        break;
+      }
+      if (slots) console.log(`Next free slot: ${slotText(at)}`);
       const ctx = buildContext(root, store, adapters(), { config: runConfig, tutorial });
       if (values.short) {
         const rec = await publishShort(ctx, { at, dryRun: values["dry-run"] });
-        if (rec) console.log(`Short uploaded: ${rec.url} (private, goes public ${rec.publishAt}). In Studio, set its Related video to the long video.`);
+        if (rec) console.log(`Short uploaded: ${rec.url} (private, goes public ${slotText(rec.publishAt)}). In Studio, set its Related video to the long video.`);
         break;
       }
       const rec = await publish(ctx, { at, thumbnail: Number(values.thumbnail ?? 1), dryRun: values["dry-run"] });
       if (rec) {
-        console.log(`Uploaded: ${rec.url} (private, goes public ${rec.publishAt})`);
+        console.log(`Uploaded: ${rec.url} (private, goes public ${slotText(rec.publishAt)})`);
         console.log(`Thumbnail ${rec.thumbnail ? "set" : "NOT set"} · captions ${rec.captions ? "added" : "NOT added"} · playlist ${rec.playlist ? "added" : "none"}`);
         console.log(`Now the Studio checklist: ${store.path("package/studio-checklist.md")}`);
       }
+      break;
+    }
+
+    case "publish-check": {
+      if (demo) fail("demo videos are never on YouTube");
+      const out = await checkPublished(dataRoot, arg ? [openVideo(arg).id] : VideoStore.list(dataRoot));
+      if (!out.length) console.log("Nothing is uploaded yet.");
+      for (const o of out) console.log(`${o.id}${o.short ? " (Short)" : ""}: ${o.record.problem ?? (o.record.public ? "public" : `private, goes public ${slotText(o.record.publishAt)}`)}  ${o.record.url}`);
       break;
     }
 

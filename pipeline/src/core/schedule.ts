@@ -39,15 +39,28 @@ export function nextSlot(slot: Slot, timeZone: string, after: Date, taken: strin
   }
 }
 
-/** Publish times already given to this channel's other videos. */
+/** Written before an upload starts and removed once its record is saved: it holds the slot, and marks an upload that may have been cut off. */
+export const pendingOf = (record: string) => record.replace(/\.json$/, ".pending.json");
+
+/** Publish times already given to this channel's other videos, one whose upload is still under way included. */
 function takenTimes(dataRoot: string, file: string, exceptId: string): string[] {
   const dir = path.join(dataRoot, "videos");
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir).flatMap((id) => {
-    const f = path.join(dir, id, file);
-    return id !== exceptId && fs.existsSync(f) ? [(JSON.parse(fs.readFileSync(f, "utf8")) as { publishAt: string }).publishAt] : [];
+    const f = [file, pendingOf(file)].map((x) => path.join(dir, id, x)).find((x) => fs.existsSync(x));
+    return id !== exceptId && f ? [(JSON.parse(fs.readFileSync(f, "utf8")) as { publishAt: string }).publishAt] : [];
   });
 }
+
+/** The clock every time is shown on. Slots are still kept on the audience's clock (`publish.schedule.timeZone`). */
+const HOME_ZONE = "Asia/Kolkata";
+
+/** "Sunday, January 3 at 8:30 PM IST" */
+export const slotText = (iso: string) =>
+  `${new Date(iso).toLocaleString("en-US", { timeZone: HOME_ZONE, weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })} IST`;
+
+/** "2027-01-03 20:30", in Indian time. */
+export const homeStamp = (at: Date | string) => new Date(at).toLocaleString("sv-SE", { timeZone: HOME_ZONE }).slice(0, 16);
 
 /** The next free slots for a video and its Short. The Short always follows its long video. */
 export function videoSlots(dataRoot: string, id: string, schedule: { timeZone: string; video: Slot; short: Slot }, now = new Date()): { video: string; short: string } {

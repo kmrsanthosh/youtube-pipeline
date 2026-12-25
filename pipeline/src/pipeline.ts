@@ -33,6 +33,8 @@ import { codifyStage, exploreStage, makeDocsStage, recordStage, specReviewStage,
 import { exportStage } from "./stages/export";
 import { finalStage, qaStage } from "./stages/qa";
 import { ownedStage } from "./stages/owned";
+import { makeUploadStage } from "./stages/upload";
+import { authedClient, signedIn, YouTubePublisher, type Publisher } from "./adapters/youtube";
 import { makePackageStage } from "./stages/package";
 import { YouTubeSearchField, type SearchField } from "./adapters/search-gap";
 import { YouTubeSuggest, type SearchSuggest } from "./adapters/search-demand";
@@ -55,7 +57,7 @@ import { scriptStage } from "./stages/script";
  * Phase 1, the script factory: research → checkpoint B → hand-off files.
  * Phase 2, the video factory: visual plan → assets → voice → render → QA → checkpoint C.
  */
-export const STAGE_NAMES = ["research", "outline", "script", "editor", "factcheck", "review", "export", "visualplan", "assets", "voice", "earth", "scenes3d", "storyboard", "sound", "render", "qa", "final", "package", "owned", "shorts"] as const;
+export const STAGE_NAMES = ["research", "outline", "script", "editor", "factcheck", "review", "export", "visualplan", "assets", "voice", "earth", "scenes3d", "storyboard", "sound", "render", "qa", "final", "package", "owned", "shorts", "upload"] as const;
 
 export function documentaryStages(adapters: Adapters): Stage[] {
   const stages = [
@@ -79,13 +81,14 @@ export function documentaryStages(adapters: Adapters): Stage[] {
     makePackageStage(adapters.suggest ?? null, adapters.field ?? null),
     ownedStage,
     makeShortsStage(adapters.tts),
+    makeUploadStage(adapters.youtube),
   ];
   if (stages.map((s) => s.name).join() !== STAGE_NAMES.join()) throw new Error("stage list and STAGE_NAMES disagree");
   return stages;
 }
 
 /** The tutorial channel (plan: Tutorial pipeline), sharing the editor, checks, voice, QA and packaging. */
-export const TUTORIAL_STAGE_NAMES = ["docs", "spec", "specreview", "explore", "codify", "script", "editor", "factcheck", "review", "export", "voice", "record", "verify", "render", "qa", "final", "package", "owned"] as const;
+export const TUTORIAL_STAGE_NAMES = ["docs", "spec", "specreview", "explore", "codify", "script", "editor", "factcheck", "review", "export", "voice", "record", "verify", "render", "qa", "final", "package", "owned", "upload"] as const;
 
 export function tutorialStages(adapters: Adapters, config: Config): Stage[] {
   const stages = [
@@ -107,6 +110,7 @@ export function tutorialStages(adapters: Adapters, config: Config): Stage[] {
     finalStage,
     makePackageStage(adapters.suggest ?? null, adapters.field ?? null),
     ownedStage,
+    makeUploadStage(adapters.youtube),
   ];
   if (stages.map((s) => s.name).join() !== TUTORIAL_STAGE_NAMES.join()) throw new Error("tutorial stage list and names disagree");
   return stages;
@@ -127,6 +131,8 @@ export interface Adapters {
   /** Makes zooms in Google Earth Studio; missing in the demo and tests. */
   earth?: () => EarthRenderer | null;
   tts: () => TtsClient;
+  /** The channel finished films go to: null when nobody is signed in. Missing in the demo and tests, which never upload. */
+  youtube?: (dataRoot: string) => Publisher | null;
   /** YouTube search suggestions for packaging; null in the demo and tests. */
   suggest?: SearchSuggest | null;
   /** Who ranks for a search now; needs YOUTUBE_API_KEY. */
@@ -212,6 +218,7 @@ export function realAdapters(config: Config): Adapters {
     aerial: () => (config.assets.aerial ? new OpenAerial(config.assets.wikimediaUserAgent) : null),
     earth: () => new EarthStudio(path.join(pipelineRoot(), "data", "browser", "earth-studio")),
     tts: () => ttsFor(config),
+    youtube: (dataRoot) => (signedIn(dataRoot) ? new YouTubePublisher(authedClient(dataRoot)) : null),
     field: process.env.YOUTUBE_API_KEY ? new YouTubeSearchField(process.env.YOUTUBE_API_KEY, { language: config.publish.defaultLanguage }) : null,
     suggest: new YouTubeSuggest({ language: config.publish.defaultLanguage }),
   };

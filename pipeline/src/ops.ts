@@ -1,9 +1,9 @@
 // Phase 3 operations that act outside the video folder or on many videos: publishing, analytics,
-// the weekly memo, the appeal kit and the dashboard. Publishing is never automatic.
+// the weekly memo, the appeal kit and the dashboard. The upload stage publishes through here too.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { authedClient, insertParams, YouTubeAnalytics, YouTubePublisher, type UploadRequest } from "./adapters/youtube";
+import { authedClient, insertParams, plainError, refusedByYouTube, YouTubeAnalytics, YouTubePublisher, type Publisher, type UploadRequest } from "./adapters/youtube";
 import { chapterStamp } from "./checks/titles";
 import { timedSentences, traceRetention, type RetentionReport } from "./checks/retention";
 import type { Config } from "./core/config";
@@ -11,17 +11,65 @@ import type { Llm } from "./core/llm-call";
 import { log } from "./core/log";
 import { channelBrief } from "./core/prompts";
 import type { HistoryRow } from "./core/runner";
-import { readCosts } from "./core/runner";
+import { readCosts, type StageContext } from "./core/runner";
+import { homeStamp, pendingOf } from "./core/schedule";
 import { VideoStore } from "./core/store";
-import type { RunContext } from "./pipeline";
 import { PackageSchema, PublishRecordSchema, QaSchema, TimingsSchema, type PublishRecord } from "./schemas";
 import { writeGuide } from "./stages/owned";
+import { fitDescription } from "./stages/package";
 import { FINAL_FILES } from "./stages/qa";
 import { DossierSchema, OutlineSchema, ScriptSchema } from "./schemas";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 // ---------- Publish ----------
+
+/** YouTube refuses a whole upload over one angle bracket. */
+const allowed = (s: string) => s.replace(/[<>]/g, "");
+
+/**
+ * Uploads once. The marker written first holds the slot, and tells a later try that this one may have
+ * reached YouTube before the connection dropped: then the video is looked up, not sent again.
+ */
+async function uploadOnce(store: VideoStore, record: string, yt: Publisher, req: UploadRequest, onProgress?: (pct: number) => void): Promise<{ videoId: string; publishAt: string }> {
+  const marker = pendingOf(record);
+  if (store.has(marker)) {
+    const before = store.readJson<{ title: string; startedAt: string; publishAt: string }>(marker);
+    const found = await yt.findRecent(before.title, before.startedAt).catch((e) => {
+      throw plainError(e);
+    });
+    if (found) {
+      log.info(`the earlier upload did reach YouTube (${found}); using it`);
+      return { videoId: found, publishAt: before.publishAt };
+    }
+  }
+  store.writeJson(marker, { title: req.title, publishAt: req.publishAt, startedAt: new Date().toISOString() });
+  try {
+    return { videoId: await yt.upload(req, onProgress), publishAt: req.publishAt };
+  } catch (e) {
+    if (refusedByYouTube(e)) fs.rmSync(store.path(marker), { force: true });
+    throw plainError(e);
+  }
+}
+
+const logUpload = (onProgress?: (fraction: number) => void) => {
+  let last = -10;
+  return (pct: number) => {
+    onProgress?.(pct / 100);
+    if (pct >= last + 10) {
+      last = pct;
+      log.info(`upload: ${pct}%`);
+    }
+  };
+};
+
+export interface PublishOptions {
+  at: string;
+  dryRun: boolean;
+  /** The channel to upload to; the signed-in one when left out. */
+  to?: Publisher;
+  onProgress?: (fraction: number) => void;
+}
 
 export function buildUpload(store: VideoStore, config: Config, publishAt: string, thumbnail: number) {
   const approval = store.state().approvals.C;
@@ -36,8 +84,8 @@ export function buildUpload(store: VideoStore, config: Config, publishAt: string
   if (!thumb) throw new Error(`--thumbnail must be 1–${pkg.thumbnails.length}`);
   const req: UploadRequest = {
     file: store.path("final.mp4"),
-    title: pkg.chosen[0]!,
-    description: pkg.description,
+    title: allowed(pkg.chosen[0]!),
+    description: fitDescription(allowed(pkg.description)),
     tags: pkg.tags,
     categoryId: pkg.categoryId,
     language: pkg.defaultLanguage,
@@ -45,12 +93,12 @@ export function buildUpload(store: VideoStore, config: Config, publishAt: string
     notifySubscribers: config.publish.notifySubscribers,
     containsSyntheticMedia: pkg.flags.containsSyntheticMedia,
     hasPaidProductPlacement: pkg.flags.hasPaidProductPlacement,
-    localizations: pkg.localizations,
+    localizations: Object.fromEntries(Object.entries(pkg.localizations ?? {}).map(([k, v]) => [k, { title: allowed(v.title), description: fitDescription(allowed(v.description)) }])),
   };
   return { req, pkg, thumbFile: store.path(thumb.file) };
 }
 
-export async function publish(ctx: RunContext, opts: { at: string; thumbnail: number; dryRun: boolean }): Promise<PublishRecord | null> {
+export async function publish(ctx: StageContext, opts: PublishOptions & { thumbnail: number }): Promise<PublishRecord | null> {
   const { store, config } = ctx;
   if (store.has("publish.json") && !opts.dryRun) {
     const p = PublishRecordSchema.parse(store.readJson("publish.json"));
@@ -63,18 +111,12 @@ export async function publish(ctx: RunContext, opts: { at: string; thumbnail: nu
     console.log(`\nThen: thumbnails.set (${path.basename(thumbFile)}), captions.insert (package/captions.srt)${pkg.playlistId ? `, playlistItems.insert (${pkg.playlistId})` : ""}.`);
     return null;
   }
-  const yt = new YouTubePublisher(authedClient(ctx.dataRoot));
-  let last = -10;
-  const videoId = await yt.upload(req, (pct) => {
-    if (pct >= last + 10) {
-      last = pct;
-      log.info(`upload: ${pct}%`);
-    }
-  });
+  const yt = opts.to ?? new YouTubePublisher(authedClient(ctx.dataRoot));
+  const { videoId, publishAt } = await uploadOnce(store, "publish.json", yt, req, logUpload(opts.onProgress));
   const rec: PublishRecord = {
     videoId,
     url: `https://youtu.be/${videoId}`,
-    publishAt: req.publishAt,
+    publishAt,
     uploadedAt: new Date().toISOString(),
     title: req.title,
     thumbnail: false,
@@ -83,6 +125,7 @@ export async function publish(ctx: RunContext, opts: { at: string; thumbnail: nu
   };
   // Save the id at once, so a failure below never leads to a second upload.
   store.writeJson("publish.json", rec);
+  fs.rmSync(store.path(pendingOf("publish.json")), { force: true });
   const step = async (name: keyof PublishRecord, fn: () => Promise<void>) => {
     try {
       await fn();
@@ -105,7 +148,7 @@ export async function publish(ctx: RunContext, opts: { at: string; thumbnail: nu
  * description links to the long video, which must be uploaded first; in Studio you then set the
  * Short's Related video (no API for that).
  */
-export async function publishShort(ctx: RunContext, opts: { at: string; dryRun: boolean }): Promise<PublishRecord | null> {
+export async function publishShort(ctx: StageContext, opts: PublishOptions): Promise<PublishRecord | null> {
   const { store, config } = ctx;
   if (!store.has("shorts/shorts.json")) throw new Error("no Shorts yet: run the pipeline through the shorts stage");
   if (store.has("shorts/publish.json") && !opts.dryRun) throw new Error(`the Short is already uploaded: ${store.readJson<{ url: string }>("shorts/publish.json").url}`);
@@ -118,9 +161,9 @@ export async function publishShort(ctx: RunContext, opts: { at: string; dryRun: 
   if (Number.isNaN(when.getTime()) || when.getTime() < Date.now() + 15 * 60_000) throw new Error("--at must be a date and time at least 15 minutes in the future");
   const req: UploadRequest = {
     file: store.path(short.cuts.youtube.file),
-    title: short.title,
+    title: allowed(short.title),
     // Topic hashtags stay (they lead to hashtag pages); YouTube shows the first three.
-    description: [short.caption.replace(/#\w+/g, "").trim(), "", `The full story: ${long?.url ?? "<long video link>"}`, "", ctx.bible.disclosure.description ?? "", "", (short.caption.match(/#[\p{L}\p{N}_]+/gu) ?? []).slice(0, 3).join(" ")].join("\n").trim(),
+    description: allowed([short.caption.replace(/#\w+/g, "").trim(), "", `The full story: ${long?.url ?? "<long video link>"}`, "", ctx.bible.disclosure.description ?? "", "", (short.caption.match(/#[\p{L}\p{N}_]+/gu) ?? []).slice(0, 3).join(" ")].join("\n").trim()),
     tags: pkg.tags.slice(0, 8),
     categoryId: pkg.categoryId,
     language: pkg.defaultLanguage,
@@ -133,12 +176,61 @@ export async function publishShort(ctx: RunContext, opts: { at: string; dryRun: 
     console.log(JSON.stringify({ ...insertParams(req) }, null, 2));
     return null;
   }
-  const yt = new YouTubePublisher(authedClient(ctx.dataRoot));
-  const videoId = await yt.upload(req);
-  const rec: PublishRecord = { videoId, url: `https://youtube.com/shorts/${videoId}`, publishAt: req.publishAt, uploadedAt: new Date().toISOString(), title: req.title, thumbnail: false, captions: false, playlist: false };
+  const yt = opts.to ?? new YouTubePublisher(authedClient(ctx.dataRoot));
+  const { videoId, publishAt } = await uploadOnce(store, "shorts/publish.json", yt, req, logUpload(opts.onProgress));
+  const rec: PublishRecord = { videoId, url: `https://youtube.com/shorts/${videoId}`, publishAt, uploadedAt: new Date().toISOString(), title: req.title, thumbnail: false, captions: false, playlist: false };
   // Captions are burned into the Short itself, so no caption file is uploaded.
   store.writeJson("shorts/publish.json", rec);
+  fs.rmSync(store.path(pendingOf("shorts/publish.json")), { force: true });
   return rec;
+}
+
+const RECORDS = ["publish.json", "shorts/publish.json"] as const;
+
+/** Changes when an uploaded video, or its Short, goes public. */
+export async function reschedule(store: VideoStore, opts: { at: string; short: boolean; to?: Publisher }): Promise<PublishRecord> {
+  const file = opts.short ? RECORDS[1] : RECORDS[0];
+  if (!store.has(file)) throw new Error(`${opts.short ? "the Short" : "this video"} isn't uploaded yet`);
+  const rec = store.read(file, PublishRecordSchema);
+  const when = new Date(opts.at);
+  if (Number.isNaN(when.getTime()) || when.getTime() < Date.now() + 15 * 60_000) throw new Error("pick a time at least 15 minutes from now");
+  if (opts.short && store.has(RECORDS[0]) && when < new Date(store.read(RECORDS[0], PublishRecordSchema).publishAt)) throw new Error("the Short links to the long video, so it can't go public first");
+  if (!opts.short && store.has(RECORDS[1]) && when > new Date(store.read(RECORDS[1], PublishRecordSchema).publishAt)) throw new Error("its Short would go public first and link to a private video: move the Short to a later time, then this");
+  const yt = opts.to ?? new YouTubePublisher(authedClient(store.root));
+  await yt.move(rec.videoId, when.toISOString()).catch((e) => {
+    throw plainError(e);
+  });
+  const next: PublishRecord = { ...rec, publishAt: when.toISOString(), problem: null };
+  store.writeJson(file, next);
+  return next;
+}
+
+/** Asks YouTube about uploaded videos and saves what it says: a date changed in Studio, a video now public, a rejection. */
+export async function checkPublished(dataRoot: string, ids: string[], to?: Publisher): Promise<{ id: string; short: boolean; record: PublishRecord }[]> {
+  const all = ids.flatMap((id) => {
+    const store = new VideoStore(dataRoot, id);
+    return RECORDS.filter((f) => store.has(f)).map((file) => ({ id, store, file, record: store.read(file, PublishRecordSchema) }));
+  });
+  if (!all.length) return [];
+  const yt = to ?? new YouTubePublisher(authedClient(dataRoot));
+  const said = await yt.status(all.map((x) => x.record.videoId)).catch((e) => {
+    throw plainError(e);
+  });
+  return all.map(({ id, store, file, record }) => {
+    const s = said.get(record.videoId);
+    const problem = !s
+      ? "It isn't on YouTube any more."
+      : s.upload === "rejected" || s.upload === "failed"
+        ? `YouTube ${s.upload === "rejected" ? "rejected it" : "couldn't process it"}${s.reason ? ` (${s.reason})` : ""}.`
+        : s.privacy === "private" && !s.publishAt
+          ? "It is private with no publish date."
+          : s.privacy === "unlisted"
+            ? "It is unlisted: only people with the link can see it."
+            : null;
+    const next: PublishRecord = { ...record, publishAt: s?.publishAt ? new Date(s.publishAt).toISOString() : record.publishAt, public: s?.privacy === "public", problem, checkedAt: new Date().toISOString() };
+    store.writeJson(file, next);
+    return { id, short: file === RECORDS[1], record: next };
+  });
 }
 
 // ---------- Analytics ----------
@@ -194,7 +286,7 @@ export function searchTermsMarkdown(terms: { term: string; views: number }[], te
   return ["## Searches that found it", ...(terms.length ? terms.slice(0, 15).map((t) => `- "${t.term}": ${t.views} views${missing(t.term).length ? ` (not in the title or description: ${missing(t.term).join(", ")})` : ""}`) : ["- none reported yet"])].join("\n");
 }
 
-export async function weeklyMemo(llm: Llm, ctx: Pick<RunContext, "bible" | "dataRoot">, history: HistoryRow[]): Promise<string> {
+export async function weeklyMemo(llm: Llm, ctx: Pick<StageContext, "bible" | "dataRoot">, history: HistoryRow[]): Promise<string> {
   const reports = history
     .map((h) => {
       const f = path.join(ctx.dataRoot, "videos", h.id, "analytics", "latest.md");
@@ -308,14 +400,14 @@ export function dashboard(dataRoot: string, stageNames: readonly string[]): stri
     const pub = store.has("publish.json") ? PublishRecordSchema.parse(store.readJson("publish.json")) : null;
     const a = analytics.get(id);
     if (a?.estimatedRevenue) totalRevenue += a.estimatedRevenue;
-    return `<tr><td>${esc(id)}<br><span>${esc(st.topic)}</span></td><td>${esc(stage)}</td><td>${qa}</td><td>${pub ? `<a href="${esc(pub.url)}">${esc(pub.publishAt.slice(0, 10))}</a>` : ""}</td><td class="n">${a ? a.views.toLocaleString("en-US") : ""}</td><td class="n">${a ? Math.round(a.averageViewPercentage) + "%" : ""}</td><td class="n">$${cost.toFixed(2)}</td><td class="n">${a?.estimatedRevenue != null ? "$" + a.estimatedRevenue.toFixed(2) : ""}</td></tr>`;
+    return `<tr><td>${esc(id)}<br><span>${esc(st.topic)}</span></td><td>${esc(stage)}</td><td>${qa}</td><td>${pub ? `<a href="${esc(pub.url)}">${esc(homeStamp(pub.publishAt).slice(0, 10))}</a>` : ""}</td><td class="n">${a ? a.views.toLocaleString("en-US") : ""}</td><td class="n">${a ? Math.round(a.averageViewPercentage) + "%" : ""}</td><td class="n">$${cost.toFixed(2)}</td><td class="n">${a?.estimatedRevenue != null ? "$" + a.estimatedRevenue.toFixed(2) : ""}</td></tr>`;
   });
   const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Pipeline dashboard</title>
 <style>body{margin:0;background:#EFE8DB;color:#1C1B19;font:15px/1.5 system-ui,sans-serif}main{max-width:1100px;margin:0 auto;padding:32px 20px}
 h1{font:600 30px Georgia,serif;margin:0 0 6px}table{width:100%;border-collapse:collapse;background:#FBF8F2}th,td{text-align:left;padding:9px 10px;border-bottom:1px solid #E2D8C6;vertical-align:top}
 th{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#615C54}td span{color:#615C54;font-size:13px}.n{text-align:right;font-variant-numeric:tabular-nums}
 .cards{display:flex;gap:14px;margin:18px 0 26px}.card{background:#FBF8F2;padding:14px 18px;border-radius:6px;min-width:160px}.card b{display:block;font:600 26px Georgia,serif}a{color:#64819A}</style></head>
-<body><main><h1>Pipeline dashboard</h1><p>${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC · model costs are API-rate estimates when running on a subscription</p>
+<body><main><h1>Pipeline dashboard</h1><p>${homeStamp(new Date())} IST · model costs are API-rate estimates when running on a subscription</p>
 <div class="cards"><div class="card">Videos<b>${ids.length}</b></div><div class="card">Model cost<b>$${totalCost.toFixed(2)}</b></div><div class="card">Est. revenue<b>$${totalRevenue.toFixed(2)}</b></div></div>
 <table><tr><th>Video</th><th>Stage</th><th>QA</th><th>Published</th><th class="n">Views</th><th class="n">Avg viewed</th><th class="n">Cost</th><th class="n">Revenue</th></tr>${rows.join("")}</table></main></body></html>`;
   const file = path.join(dataRoot, "data", "dashboard.html");

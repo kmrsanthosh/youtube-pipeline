@@ -42,13 +42,17 @@ export const packageStage: Stage = {
   inputs: () => ["dossier.json", "outline.json", "script.json", "voice/timings.json", "assets/ledger.json", ...FINAL_FILES],
   outputs: ["package/package.json", "package/description.txt", "package/studio-checklist.md"],
   prompts: ["package"],
-  configKeys: ["publish", "links"],
-  extraHash: (ctx) => JSON.stringify([ctx.store.state().approvals.C ?? null, ...(ctx.store.has("sponsor.json") ? [ctx.store.readText("sponsor.json")] : [])]),
+  configKeys: ["links"],
+  // When and whether it uploads says nothing about the package: changing a slot must not rewrite titles.
+  extraHash: (ctx) => JSON.stringify([{ ...ctx.config.publish, auto: undefined, schedule: undefined }, ctx.store.state().approvals.C ?? null, ...(ctx.store.has("sponsor.json") ? [ctx.store.readText("sponsor.json")] : [])]),
   run: (ctx) => runPackage(ctx, null, null),
 };
 
 async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, field: SearchField | null): Promise<StageOutcome> {
     const { store, config, bible } = ctx;
+    // Once it's on YouTube, a new title or description here would only disagree with the one there.
+    // `rerun --from package` clears the step's record first, so asking for a new package still works.
+    if (store.has("publish.json") && store.state().stages.package?.status === "done" && packageStage.outputs.every((o) => store.has(o))) return { status: "done", message: "kept: the film is already on YouTube with this title and description" };
     if (!store.state().approvals.C) throw new Error("packaging needs the final cut approved (checkpoint C)");
     const dossier = store.read("dossier.json", DossierSchema);
     const outline = store.read("outline.json", OutlineSchema);
@@ -138,7 +142,7 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, fiel
       ? `Tested with ${tutorial.tool} (${store.readJson<{ toolVersion: string }>("spec.json").toolVersion}) on ${store.readJson<{ recordedAt: string }>("record/recording.json").recordedAt.slice(0, 10)}, on a real account.`
       : null;
     const sponsor = store.has("sponsor.json") ? SponsorSchema.parse(store.readJson("sponsor.json")) : null;
-    const description = [
+    const written = [
       ...(affiliate ? [`Try ${tutorial!.tool}: ${affiliate.url} (affiliate link: I may earn a commission if you sign up, at no cost to you${affiliate.terms ? `; ${affiliate.terms}` : ""}).`, ""] : []),
       // The first ~150 characters show in search results: say plainly what the video is about.
       out.summaryLine.trim(),
@@ -164,7 +168,8 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, fiel
     ]
       .join("\n")
       .trim();
-    if (description.length > 5000) log.warn(`description is ${description.length} characters; YouTube allows 5,000, so trim the source list in Studio`);
+    const description = fitDescription(written);
+    if (description !== written) log.warn(`description: ${bytes(written)} bytes, and YouTube allows ${DESCRIPTION_BYTES.toLocaleString("en-US")}, so the last sources were left out (all of them are in outputs/sources.md)`);
 
     // Upload flags. Stylized charts and 3D need no label; realistic AI visuals do.
     const realisticAi = ledger.some((e) => e.aiGenerated && (e.kind === "ai_image" || e.kind === "ai_video"));
@@ -210,6 +215,25 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, fiel
     store.writeText("package/studio-checklist.md", studioChecklist(store.id, pkg));
     const langs = Object.keys(pkg.localizations);
     return { status: "done", message: `title: "${chosen[0]}"; search phrase "${out.searchPhrase}"; ${thumbs.length} thumbnails; ${chapters.length} chapters${langs.length ? `; translated into ${langs.join(", ")}` : ""}` };
+}
+
+/** YouTube counts bytes, not letters: Hindi takes three for each. A longer one makes the whole upload fail. */
+export const DESCRIPTION_BYTES = 5000;
+export const bytes = (s: string) => Buffer.byteLength(s, "utf8");
+
+/** Leaves out sources from the end of the list until it fits. Credits stay: their licences require them. */
+export function fitDescription(text: string): string {
+  if (bytes(text) <= DESCRIPTION_BYTES) return text;
+  const lines = text.split("\n");
+  const from = lines.indexOf("Sources") + 1;
+  if (!from) return text;
+  let to = from;
+  while (lines[to]?.startsWith("- ")) to++;
+  for (let kept = to - from - 1; kept >= 0; kept--) {
+    const short = [...lines.slice(0, from + kept), `- and ${to - from - kept} more`, ...lines.slice(to)].join("\n");
+    if (bytes(short) <= DESCRIPTION_BYTES || kept === 0) return short;
+  }
+  return text;
 }
 
 const SAME_SHAPE = "same title shape as the last video";
@@ -304,7 +328,7 @@ async function localize(ctx: StageContext, title: string, summaryLine: string, h
       chapters.forEach((c, i) => {
         if (l.chapters[i]) body = body.replace(`${c.at} ${c.title}`, `${c.at} ${l.chapters[i]}`);
       });
-      result[l.language] = { title: l.title, description: (prefix + [l.summaryLine.trim(), "", l.hook.trim()].join("\n") + body).slice(0, 5000) };
+      result[l.language] = { title: l.title, description: fitDescription(prefix + [l.summaryLine.trim(), "", l.hook.trim()].join("\n") + body) };
     }
     return result;
   } catch (e) {

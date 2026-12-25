@@ -33,6 +33,8 @@ export const VideoStateSchema = z.object({
         /** Fingerprint of what was approved; any later change voids the approval. */
         hash: z.string(),
         override: z.string().nullable().default(null),
+        /** Final cut only: approving it also said to upload it. Older approvals never did, so they upload nothing by themselves. */
+        upload: z.boolean().optional(),
       }),
     )
     .default({}),

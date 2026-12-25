@@ -87,6 +87,9 @@ const Hook: React.FC<{ text: string }> = ({ text }) => {
 };
 const HOOK = 57;
 
+/** The accent, light enough to read as text on the dark desk (the logo's coin). */
+const BRIGHT = "#F07A3A";
+
 /** Whole phrases, so the eye reads once and goes back to the picture. Only figures take the accent. */
 const Captions: React.FC<{ pages: ShortProps["pages"] }> = ({ pages }) => {
   const f = useCurrentFrame();
@@ -94,9 +97,9 @@ const Captions: React.FC<{ pages: ShortProps["pages"] }> = ({ pages }) => {
   if (!page) return null;
   const long = page.words.map((w) => w.text).join(" ").length > 30;
   return (
-    <div style={{ position: "absolute", top: 1376, left: 64, width: 850, textAlign: "center", fontFamily: sans, fontWeight: 700, fontSize: long ? 66 : 76, lineHeight: 1.12 }}>
+    <div style={{ position: "absolute", top: 1376, left: 64, width: 850, textAlign: "center", fontFamily: sans, fontWeight: 700, fontSize: long ? 66 : 76, lineHeight: 1.12, textShadow: "0 2px 14px rgba(0,0,0,0.75)" }}>
       {page.words.map((w, i) => (
-        <span key={i} style={{ color: /\d/.test(w.text) ? C.signal : C.ink }}>
+        <span key={i} style={{ color: /\d/.test(w.text) ? BRIGHT : C.sheet }}>
           {w.text}{" "}
         </span>
       ))}

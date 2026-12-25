@@ -1,0 +1,292 @@
+// What the control panel says about a video: the phase it is in, how long the rest will take, and
+// what happens next. Plain functions over what the pipeline saves, so they can be tested.
+import type { Live, Timing } from "../core/progress";
+import type { VideoState } from "../core/store";
+
+export interface Phase {
+  name: string;
+  stages: string[];
+}
+
+export const PHASES: Phase[] = [
+  { name: "Script", stages: ["research", "outline", "script", "editor", "factcheck"] },
+  { name: "Your review", stages: ["review"] },
+  { name: "Pictures and voice", stages: ["export", "visualplan", "assets", "voice", "earth", "scenes3d", "storyboard", "sound"] },
+  { name: "Render", stages: ["render", "qa"] },
+  { name: "Your final check", stages: ["final"] },
+  { name: "Packaging", stages: ["package", "owned", "shorts"] },
+  { name: "Upload", stages: ["upload"] },
+];
+export const TUTORIAL_PHASES: Phase[] = [
+  { name: "Spec", stages: ["docs", "spec"] },
+  { name: "Your spec review", stages: ["specreview"] },
+  { name: "Walkthrough", stages: ["explore", "codify"] },
+  { name: "Script", stages: ["script", "editor", "factcheck"] },
+  { name: "Your review", stages: ["review"] },
+  { name: "Recording", stages: ["export", "voice", "record", "verify"] },
+  { name: "Render", stages: ["render", "qa"] },
+  { name: "Your final check", stages: ["final"] },
+  { name: "Packaging", stages: ["package", "owned"] },
+  { name: "Upload", stages: ["upload"] },
+];
+const CHECKPOINTS: Record<string, "S" | "B" | "C"> = { specreview: "S", review: "B", final: "C" };
+
+// ---------- how long a step takes ----------
+
+/**
+ * Seconds a step takes: a fixed part, and a part for each minute of film. The documentary numbers
+ * are fitted to two real films (4 and 16 minutes, December 2026); render is measured on the RTX 4050.
+ * The steps only tutorials have are guesses until one has been timed.
+ */
+const TYPICAL: Record<string, [fixed: number, perFilmMinute: number]> = {
+  research: [370, 0], outline: [20, 4], script: [0, 60], editor: [18, 8], factcheck: [10, 21],
+  visualplan: [360, 56], assets: [870, 59], voice: [0, 26], earth: [360, 0], scenes3d: [360, 22], storyboard: [60, 29], sound: [14, 3],
+  render: [60, 174], qa: [0, 38], package: [45, 2], owned: [17, 2], shorts: [300, 0], upload: [60, 60],
+  docs: [300, 0], spec: [90, 0], explore: [300, 0], codify: [120, 0], record: [60, 60], verify: [90, 0],
+};
+const typical = (stage: string, filmMinutes: number) => {
+  const [fixed, per] = TYPICAL[stage] ?? [0, 0];
+  return fixed + per * filmMinutes;
+};
+
+export interface TimedFilm {
+  minutes: number;
+  timings: Timing[];
+}
+
+/** Seconds each step should take for a film of this length: the typical time, corrected by how this computer's films really went. */
+export function estimator(films: TimedFilm[]): (stage: string, filmMinutes: number) => { seconds: number; from: number } {
+  const ratios = new Map<string, number[]>();
+  for (const f of films) {
+    // A redo reuses most of the earlier work, so a film's longest run of a step is the real one.
+    const longest = new Map<string, number>();
+    for (const t of f.timings) longest.set(t.stage, Math.max(longest.get(t.stage) ?? 0, t.seconds));
+    for (const [stage, s] of longest) {
+      const usual = typical(stage, f.minutes);
+      if (usual > 0) ratios.set(stage, [...(ratios.get(stage) ?? []), s / usual]);
+    }
+  }
+  return (stage, minutes) => {
+    const r = (ratios.get(stage) ?? []).sort((a, b) => a - b);
+    const mid = r.length ? (r[(r.length - 1) >> 1]! + r[r.length >> 1]!) / 2 : 1;
+    return { seconds: typical(stage, minutes) * mid, from: r.length };
+  };
+}
+
+/** Seconds left in a step that started `elapsed` seconds ago. */
+export function remaining(estimate: number, elapsed: number, progress: number | null): number {
+  if (progress !== null && progress >= 0.05) {
+    const atThisRate = (elapsed * (1 - progress)) / progress;
+    // The further along it is, the more its own speed says and the less the estimate does.
+    return Math.max(progress * atThisRate + (1 - progress) * estimate * (1 - progress), 5);
+  }
+  return Math.max(estimate - elapsed, estimate * 0.1);
+}
+
+export type StepStatus = "done" | "running" | "waiting" | "failed" | "blocked" | "next" | "pending";
+export interface Step {
+  name: string;
+  status: StepStatus;
+  message: string | null;
+  finishedAt: string | null;
+  /** Seconds it took, when it was timed. */
+  took: number | null;
+  /** Seconds it should take. */
+  estimate: number;
+}
+
+export interface Track {
+  steps: Step[];
+  /** The step that is running, waiting, failed or next; null when everything is done. */
+  at: string | null;
+  running: boolean;
+  elapsed: number | null;
+  progress: number | null;
+  /** Seconds left in the running step. */
+  left: number | null;
+  /** Running longer than it should by a good margin. */
+  slow: boolean;
+  /** The next step that stops for you, and the seconds of work until then. */
+  stop: { stage: string; seconds: number } | null;
+  /** Every stop still ahead, the one it is at included. */
+  stops: { stage: string; seconds: number }[];
+  /** Seconds of work until every step is done, not counting the time it waits for you. */
+  total: number;
+  /** Share of all the work that is done, 0 to 1. */
+  done: number;
+  /** How many timed films the estimate rests on: the fewest behind any step before the next stop, and before the end. */
+  basis: number;
+  basisAll: number;
+}
+
+export interface TrackInput {
+  names: readonly string[];
+  state: Pick<VideoState, "stages">;
+  live: Live | null;
+  timings: Timing[];
+  filmMinutes: number;
+  estimate: ReturnType<typeof estimator>;
+  /** Checkpoints set to approve themselves in config.yaml. */
+  auto?: ("B" | "C" | "S")[];
+  now?: number;
+}
+
+export function track(i: TrackInput): Track {
+  const now = i.now ?? Date.now();
+  const stage = i.live?.stage && i.names.includes(i.live.stage) ? i.live.stage : null;
+  const firstOpen = i.names.findIndex((n) => i.state.stages[n]?.status !== "done");
+  const liveAt = stage ? i.names.indexOf(stage) : -1;
+  const at = liveAt >= 0 ? liveAt : firstOpen;
+  const steps: Step[] = i.names.map((name, k) => {
+    const s = i.state.stages[name];
+    let status: StepStatus = s?.status ?? "pending";
+    if (k === liveAt) status = "running";
+    // A step that runs again changes what the later ones were made from, so they run again too.
+    else if (liveAt >= 0 && k > liveAt) status = "pending";
+    // A run is under way: whatever stopped the last one is about to be tried again.
+    else if (i.live && status !== "done") status = "pending";
+    // Left over from an earlier run that got further: it isn't there now.
+    else if (k > at && at >= 0 && status !== "done") status = "pending";
+    if (status === "pending" && k === at) status = "next";
+    const kept = status === "done" || status === "waiting" || status === "failed" || status === "blocked";
+    return {
+      name,
+      status,
+      message: kept ? (s?.message ?? null) : null,
+      finishedAt: kept ? (s?.finishedAt ?? null) : null,
+      took: status === "done" ? (i.timings.filter((t) => t.stage === name).at(-1)?.seconds ?? null) : null,
+      estimate: i.estimate(name, i.filmMinutes).seconds,
+    };
+  });
+
+  const elapsed = stage && i.live?.stageSince ? Math.max(0, (now - Date.parse(i.live.stageSince)) / 1000) : null;
+  const progress = stage ? (i.live?.progress ?? null) : null;
+  const left = liveAt >= 0 ? remaining(steps[liveAt]!.estimate, elapsed ?? 0, progress) : null;
+  let total = 0;
+  const stops: Track["stops"] = [];
+  let basis = Infinity;
+  let basisAll = Infinity;
+  for (let k = at; k >= 0 && k < steps.length; k++) {
+    const s = steps[k]!;
+    if (s.status === "done") continue;
+    const letter = CHECKPOINTS[s.name];
+    if (letter) {
+      if (!i.auto?.includes(letter)) stops.push({ stage: s.name, seconds: total });
+      continue;
+    }
+    total += k === liveAt ? left! : s.estimate;
+    if (s.estimate > 0) {
+      const from = i.estimate(s.name, i.filmMinutes).from;
+      basisAll = Math.min(basisAll, from);
+      // Waiting at a stop, the work that counts is what follows it.
+      if (stops.filter((x) => x.seconds > 0).length === 0) basis = Math.min(basis, from);
+    }
+  }
+  const all = steps.reduce((n, s) => n + s.estimate, 0);
+  return {
+    steps,
+    at: at >= 0 ? i.names[at]! : null,
+    running: Boolean(i.live),
+    elapsed,
+    progress,
+    left,
+    slow: elapsed !== null && steps[liveAt]!.estimate > 0 && elapsed > Math.max(steps[liveAt]!.estimate * 1.5, steps[liveAt]!.estimate + 60),
+    stop: stops[0] ?? null,
+    stops,
+    total,
+    done: all > 0 ? Math.max(0, Math.min(1, 1 - total / all)) : 1,
+    basis: Number.isFinite(basis) ? basis : 0,
+    basisAll: Number.isFinite(basisAll) ? basisAll : 0,
+  };
+}
+
+// ---------- what happens next ----------
+
+export interface Next {
+  /** you: it waits for you. work: the pipeline is busy. ready: your call, nothing is blocked. wait: a date. done: nothing left. */
+  who: "you" | "work" | "ready" | "wait" | "done";
+  title: string;
+  detail: string;
+}
+
+export const LABELS: Record<string, { name: string; doing: string }> = {
+  research: { name: "Research", doing: "Finding and checking sources" },
+  outline: { name: "Outline", doing: "Planning the story" },
+  script: { name: "Script", doing: "Writing the script" },
+  editor: { name: "Editor pass", doing: "Rewriting in the channel's voice" },
+  factcheck: { name: "Fact check", doing: "Checking every fact against its source" },
+  review: { name: "Your script review", doing: "Preparing the review page" },
+  export: { name: "Export", doing: "Writing the teleprompter and sources" },
+  visualplan: { name: "Visual plan", doing: "Choosing what is on screen" },
+  assets: { name: "Images", doing: "Finding pictures and film" },
+  voice: { name: "Voice", doing: "Recording the narration" },
+  earth: { name: "Google Earth", doing: "Making the zooms" },
+  scenes3d: { name: "3D scenes", doing: "Drawing 3D scenes in Blender" },
+  storyboard: { name: "Storyboard check", doing: "Looking over every shot" },
+  sound: { name: "Music and sound", doing: "Composing and mixing" },
+  render: { name: "Render", doing: "Rendering the film" },
+  qa: { name: "Quality check", doing: "Checking the finished film" },
+  final: { name: "Your final check", doing: "Preparing the final check" },
+  package: { name: "Package", doing: "Making titles, thumbnails and the description" },
+  owned: { name: "Newsletter and posts", doing: "Writing the newsletter and posts" },
+  shorts: { name: "Shorts", doing: "Making the Shorts" },
+  upload: { name: "Upload", doing: "Uploading to YouTube" },
+  docs: { name: "Docs", doing: "Reading the official docs" },
+  spec: { name: "Spec", doing: "Writing the tutorial spec" },
+  specreview: { name: "Your spec review", doing: "Preparing the spec review" },
+  explore: { name: "Explore the tool", doing: "Trying the task in the real tool" },
+  codify: { name: "Write the steps", doing: "Writing down the exact steps" },
+  record: { name: "Screen recording", doing: "Recording the screen" },
+  verify: { name: "Verify", doing: "Checking the recording" },
+};
+export const label = (stage: string) => LABELS[stage]?.name ?? stage;
+
+export interface Upload {
+  publishAt?: string | null;
+  problem?: string | null;
+}
+
+export function nextStep(v: { sample: boolean; track: Track; live: boolean; published: Upload | null; shortPublished: Upload | null; hasShort: boolean; hasAnalytics: boolean; now?: number }): Next {
+  const now = v.now ?? Date.now();
+  const { track: t } = v;
+  if (v.live) {
+    const stop = t.stop ? `Then it needs you: ${label(t.stop.stage).replace(/^Your /, "")}.` : "Then it's finished.";
+    const working = t.steps.find((s) => s.status === "running");
+    return { who: "work", title: working ? (LABELS[working.name]?.doing ?? label(working.name)) : "Checking what is already done", detail: stop };
+  }
+  if (v.sample) return { who: "done", title: "Test copy", detail: "Only for watching." };
+  const at = t.steps.find((s) => s.name === t.at);
+  if (at) {
+    const m = at.message ?? "";
+    if (at.status === "waiting") {
+      const ask: Record<string, [string, string]> = {
+        review: ["Review the script", "Read it beside its sources, then approve it or ask for changes."],
+        specreview: ["Check the spec", "The next step works in your account, so read it first."],
+        final: ["Watch the video", "Then approve it, or send it back with a note."],
+        voice: ["Add the narration", "It waits for your recording."],
+        upload: ["Sign in to YouTube", "Then it uploads and schedules by itself."],
+        earth: ["Make the Google Earth shots", "Sign in to Earth Studio once, or use free pictures."],
+      };
+      const [title, detail] = ask[at.name] ?? [`Look at ${label(at.name)}`, m];
+      return { who: "you", title, detail };
+    }
+    if (/Budget reached/.test(m)) return { who: "you", title: "Raise the spending limit", detail: `It stopped at ${label(at.name)}. Nothing is lost.` };
+    if (at.status === "failed") return { who: "you", title: `Fix the problem at ${label(at.name)}`, detail: m.split("\n")[0]!.slice(0, 200) };
+    if (at.status === "blocked") return { who: "you", title: `Unblock ${label(at.name)}`, detail: m.split("\n")[0]!.slice(0, 200) };
+    return { who: "you", title: "Continue", detail: `Paused before ${label(at.name)}. Finished steps aren't repeated.` };
+  }
+  const trouble = v.published?.problem ? `The film: ${v.published.problem}` : v.shortPublished?.problem ? `The Short: ${v.shortPublished.problem}` : null;
+  if (trouble) return { who: "you", title: "Look at it on YouTube", detail: trouble };
+  if (!v.published) return { who: "ready", title: "Publish it", detail: "Approved and packaged. Pick a date and upload." };
+  if (v.hasShort && !v.shortPublished) return { who: "ready", title: "Upload the Short", detail: "It links to the long video." };
+  const goes = v.published.publishAt ? Date.parse(v.published.publishAt) : NaN;
+  if (goes > now) return { who: "wait", title: "Scheduled", detail: "Do the Studio checklist before it goes public." };
+  if (!v.hasAnalytics) return { who: "ready", title: "Pull analytics", detail: "See where viewers left." };
+  return { who: "done", title: "Published", detail: "Nothing left to do." };
+}
+
+/** How long the film is, or will be, in minutes: the recorded voice, else the script's words, else the usual length. */
+export function filmMinutes(voiceMs: number | null, words: number | null, script: { minWords: number; maxWords: number }, wordsPerMinute: number): number {
+  if (voiceMs) return voiceMs / 60_000;
+  return (words ?? (script.minWords + script.maxWords) / 2) / wordsPerMinute;
+}

@@ -571,6 +571,11 @@ export const PublishRecordSchema = z.object({
   thumbnail: z.boolean(),
   captions: z.boolean(),
   playlist: z.boolean(),
+  /** What YouTube said when it was last asked (`publish-check`). */
+  checkedAt: z.string().optional(),
+  public: z.boolean().optional(),
+  /** Something on YouTube's side that needs you: rejected, deleted, or private with no date. */
+  problem: z.string().nullable().optional(),
 });
 export type PublishRecord = z.infer<typeof PublishRecordSchema>;
 

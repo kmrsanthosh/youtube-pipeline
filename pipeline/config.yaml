@@ -199,7 +199,9 @@ qa:
   storyboard: true         # and at a quick still of every shot before the long render, repairing what it can
 
 publish:
-  # Uploads always go up private with a scheduled publish time; `pipe publish` is never automatic.
+  # Approving the final cut also uploads the film and its Short: private, each with a publish time in
+  # its next free weekly slot. false = nothing uploads until you ask (`publish`, or the panel).
+  auto: true
   categoryId: "27"            # Education
   defaultLanguage: en
   notifySubscribers: true
@@ -211,13 +213,13 @@ publish:
   # someone searching in Spanish or Hindi finds the video (YouTube's auto-dubbing serves the audio).
   # Names, numbers, sources and disclosures stay as written. Empty list = English only.
   localizations: [es, pt, fr, de, hi]
-  # The weekly slot each video goes public in (`publish <id> --at next`, and the control panel's
-  # suggestion). On the audience's clock, so it stays put when US clocks change. A slot another video
-  # already holds is skipped. The evidence is in README, "When to publish"; revisit after ~10 videos.
+  # The weekly slot each video goes public in; also in the control panel, under Setup, YouTube. On the
+  # audience's clock, so it stays put when US clocks change. A slot another video already holds is
+  # skipped. The evidence is in README, "When to publish"; revisit after ~10 videos.
   schedule:
     timeZone: America/New_York
-    video: { day: sunday, time: "10:00" }   # 8:30 p.m. in India (7:30 p.m. during US summer time)
-    short: { day: friday, time: "16:00" }   # the first Friday after its long video
+    video: { day: sunday, time: "10:00" }
+    short: { day: friday, time: "16:00" }   # the first one after its long video
 
 links:
   site: ""                     # e.g. https://yourdomain.com; written guides live at <site>/<video id>/

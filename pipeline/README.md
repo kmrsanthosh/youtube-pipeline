@@ -2,7 +2,7 @@
 
 > **New here? Start with [GETTING-STARTED.md](GETTING-STARTED.md)**: the steps from an empty channel to your first finished video.
 >
-> **Prefer buttons to commands?** Double-click `Start control panel.cmd` (or `npm run ui`). The Halfpenny control panel (`src/ui/`) runs the same commands as background jobs, shows each video's next step, and streams progress. It listens on 127.0.0.1 only, refuses other host names, needs a per-session token for every action, and never serves `data/secrets/` or browser profiles.
+> **Prefer buttons to commands?** Double-click `Start control panel.cmd` (or `npm run ui`). The Halfpenny control panel (`src/ui/`) runs the same commands as background jobs, shows each video's next step, and follows runs live, whether the panel or a terminal started them. Its estimates (`src/ui/tracking.ts`) learn from `timings.jsonl`, which each run writes in the video's folder. It listens on 127.0.0.1 only, refuses other host names, needs a per-session token for every action, and never serves `data/secrets/` or browser profiles.
 
 The code for [the pipeline plan](../plans/Automated%20video%20pipeline%20plan.md). **Built so far:**
 - **Phase 1, the script factory:** a topic becomes a fact-checked script that you approve.
@@ -11,9 +11,9 @@ The code for [the pipeline plan](../plans/Automated%20video%20pipeline%20plan.md
 ```
 research → outline → script → editor → factcheck → review (checkpoint B) → export
   → visualplan → assets → voice → earth (Google Earth zooms, if any) → scenes3d (Blender) → storyboard → sound → render → qa → final (checkpoint C)
-  → package → owned → shorts
+  → package → owned → shorts → upload (private, with a publish date)
 ```
-then `publish`, `analytics`, `memo`, `appeal-kit` and `dashboard` as commands. Publishing is never automatic.
+then `analytics`, `memo`, `appeal-kit` and `dashboard` as commands. Nothing uploads before you approve the finished film.
 
 ## Setup
 
@@ -233,7 +233,7 @@ The demo docs say "Save" but the app's button is "Save note". The explorer hits 
 
 ## Phase 3: publish, own and learn
 
-### After checkpoint C, two stages run by themselves
+### After checkpoint C, the rest runs by itself
 
 **package** writes everything the upload needs into `package/`:
 - **Titles:** ten candidates, checked in code. A title is rejected for:
@@ -254,12 +254,21 @@ The demo docs say "Save" but the app's button is "Save note". The explorer hits 
 - `owned/facebook.txt`: a caption with no links and at most five hashtags, plus the disclosure line.
 - `owned/disclosures.md`: the AI disclosure lines for each platform, which you set in the channel bible.
 
+**upload** sends the film to YouTube, then its Short. Both go up **private**, each with a publish time in its next free slot (see "When to publish"), so you still have hours or days to look at them there.
+- It uploads only a film that a person approved with the upload in mind. The panel's final check says when it would go public and has a tick box; in a terminal, `approve <id> --no-upload` keeps one back. A film approved by QA alone (`checkpoints.C: auto`), or approved before this step existed, waits for you.
+- `publish.auto: false` in `config.yaml` (or Setup, YouTube) turns it off for every film.
+- It never uploads twice. If the connection drops, it first looks for the video on your channel. Once a film is up, packaging keeps its title and description.
+- Without a sign-in it waits and says so. Demo videos are never sent.
+
 ### Commands
 
 | Command | What it does |
 |---|---|
 | `youtube-auth` | Signs you in to YouTube once (details below) |
 | `publish <id> --at next [--thumbnail 2] [--dry-run]` | Uploads the video **private**, scheduled for the next free weekly slot (see "When to publish"; `--at 2027-01-10T15:00:00Z` picks an exact time), then sets the thumbnail, captions and playlist. `--dry-run` prints the exact request and sends nothing. It refuses to upload a video twice. |
+| `publish <id> --short --at next` | The same for its Short, once the film is up |
+| `publish <id> [--short] --move --at <time>` | Changes when an uploaded video goes public |
+| `publish-check [id]` | Asks YouTube about uploaded videos and saves the answer: a date changed in Studio, public, rejected, deleted |
 | `analytics [id]` | Pulls views, watch time, average percentage viewed, revenue (if monetized) and the retention curve. Every drop is traced to the sentence playing at that moment and written to `analytics/latest.md` |
 | `memo` | The weekly analyst memo (`data/memos/<date>.md`): what held viewers, where they left, and three testable changes |
 | `appeal-kit <id>` | Zips the evidence of human authorship (your approvals and edits, the drafts, sources, licenses, QA, costs) with a cover note. Use it if a monetization review starts; appeals are due within 21 days |
@@ -267,15 +276,24 @@ The demo docs say "Save" but the app's button is "Save note". The explorer hits 
 
 ### When to publish
 
-The default slots are `publish.schedule` in `config.yaml`: long videos on **Sunday at 10 a.m. New York time**, Shorts on the following **Friday at 4 p.m.** `--at next` and the control panel use the next slot no other video holds, at least six hours away.
+The slots are `publish.schedule` in `config.yaml`, and in the panel under Setup, YouTube: long videos on **Sunday at 10 a.m. New York time**, Shorts on the following **Friday at 4 p.m.** Each video takes the next slot no other video holds, at least six hours away. The panel shows and takes every time in Indian time (IST); the slots themselves stay on New York's clock, so they come an hour earlier in India during US summer time.
 
-Timing is a small lever. What was checked on 2026-12-23:
+Timing is a small lever. YouTube's own help page says publish time "is not known to impact a video's long-term performance". What was checked on 2026-12-25:
 
-- **Our own measurement:** 2,657 long videos from 23 comparable channels over three years, each compared with its neighbours on the same channel. Weekend videos had about 6% more views than the channel's norm (95% range -1% to +11%), Tuesday about 6% fewer (-10% to -2%). No hour stood out clearly; 10 a.m. to noon New York was about +3% (0% to +5%).
-- **vidIQ (40.2 million US uploads):** Sunday about 3.5% above a channel's average day, Wednesday about 2.2% below; the hour hardly matters after 30 days.
-- **Buffer (1.8 million videos, measured by engagement):** long videos do best on Sunday at 10 a.m., Shorts on Friday at 4 p.m. The Shorts slot rests on this one study.
+**Long videos**
+- **vidIQ (40.2 million US uploads, views after 30 days against the channel's own average):** Sunday +3.5%, Saturday +2.2%, Wednesday -2.2%. The best and worst hours end within a few percent of each other.
+- **Buffer (1.8 million videos, by engagement):** Sunday 10 a.m. is the best slot of the week, then Sunday 9 a.m.
+- **SocialPilot (301,000 videos, by engagement):** Sunday morning is the best single slot, though it prefers 2 to 4 p.m. on weekdays.
+- **Our own measurement:** 2,657 long videos from 23 comparable channels, each against its neighbours on the same channel. Weekends +6% (95% range -1% to +11%); weekend uploads from 9 to 11 a.m. +7% (-5% to +23%); Tuesday -6% (-10% to -2%).
 
-These are correlations: channels may save stronger videos for weekends. After about ten videos, compare with Studio's Audience tab, "When your viewers are on YouTube", and change the slot if Halfpenny's viewers differ.
+**Shorts**
+- **Day:** Buffer and SocialPilot both rank Friday first, with 4 to 7 p.m. on top. Our own measurement of 750 Shorts from ten comparable channels agrees on the day: Friday +7% (+3% to +30%), the only day clearly above the norm.
+- **Hour:** the studies that compare views within one channel disagree. PostEverywhere (6,500 Shorts) has Friday 4 to 7 p.m. at +12%, and evenings below average. FeedHive (8,000) has 8 a.m. to noon at +18% and 2 to 4 p.m. at +24%, with no clear best day. PostFast (5,900) has 3 p.m. and 6 p.m. below normal. Our own data shows no best hour. Friday at 4 p.m. is a fair choice, not a proven one.
+- **Not at the same time as the long video:** vidIQ advises four hours apart. Which goes first makes no measurable difference (OverseerOS, 3,953 long videos).
+
+**Holidays:** long videos published from December 24 to January 2 did 11% worse in our data, but the range (-36% to +15%) is too wide to act on.
+
+These are correlations: channels may save stronger videos for weekends. Your own viewers beat any study. After about ten videos, open Studio's Audience tab, "When your viewers are on YouTube", and set the slot about two hours before the busiest part. YouTube's API doesn't offer that chart or any figure by the hour, so the pipeline can't do this step. It doesn't try to learn the best time from your own views either: at one film a week, a gap of a few percent would take years to show.
 
 ### YouTube setup (once)
 
@@ -361,7 +379,7 @@ Tokens stay in `data/secrets/`, which git ignores. Custom thumbnails need a phon
   - Code checks every number against the claims, voices it, measures the real lengths, and asks for a revision until both cuts fit.
   - The long video's shots are laid out again for an upright phone (`render/shots/PortraitShots.tsx`), with a two-second hook, phrase captions and a "full story" card at the end.
 
-  Files are in `shorts/`. Upload the YouTube cut with `publish <id> --short --at <time>` after the long video, then set its Related video in Studio.
+  Files are in `shorts/`. The upload step sends the YouTube cut after the long video; then set its Related video in Studio.
 - **License gate:** rendering stops if any shot's asset or the narration lacks a ledger record.
 - **QA checks:**
   - length;

@@ -14,6 +14,7 @@ import { insightClaims } from "../checks/insight";
 import { untracedNumbers } from "../checks/numbers";
 import { CHROMIUM_OPTIONS, prepareRenderBrowser } from "../core/gpu";
 import { log } from "../core/log";
+import { piece, progress } from "../core/progress";
 import { durationMs } from "../core/media";
 import { channelBrief, loadPrompt } from "../core/prompts";
 import type { Stage, StageContext } from "../core/runner";
@@ -156,10 +157,11 @@ export function makeShortsStage(tts: () => TtsClient): Stage {
       await prepareRenderBrowser(config);
       const serveUrl = await bundle({ entryPoint: ENTRY, publicDir: pub });
       const out: Record<string, { file: string; seconds: number }> = {};
-      for (const b of built) {
+      for (const [i, b] of built.entries()) {
+        piece(i, built.length);
         const composition = await selectComposition({ serveUrl, id: "Short", inputProps: b.props, chromiumOptions: CHROMIUM_OPTIONS });
         const file = `shorts/short-${b.name}.mp4`;
-        await renderFilm(config, { serveUrl, composition, inputProps: { ...b.props }, audio: b.props.narration ? path.join(pub, b.props.narration) : null, output: store.path(file), maxScale: 1 });
+        await renderFilm(config, { serveUrl, composition, inputProps: { ...b.props }, audio: b.props.narration ? path.join(pub, b.props.narration) : null, output: store.path(file), maxScale: 1, onProgress: progress });
         out[b.name] = { file, seconds: (await durationMs(store.path(file))) / 1000 };
         store.writeJson(`shorts/props-${b.name}.json`, b.props);
       }
@@ -254,7 +256,7 @@ function postingNotes(d: ShortLlmT, out: Record<string, { file: string; seconds:
   return [
     `# Shorts: ${d.title}`,
     "",
-    `- **YouTube** (${out.youtube!.seconds.toFixed(0)}s): ${out.youtube!.file}. Upload with \`npm run pipe -- publish <id> --short --at <time>\` after the long video is up; then in Studio set its **Related video** to the long video.`,
+    `- **YouTube** (${out.youtube!.seconds.toFixed(0)}s): ${out.youtube!.file}. It uploads after the long video, by itself or with \`npm run pipe -- publish <id> --short --at next\`; then in Studio set its **Related video** to the long video.`,
     `- **TikTok and Facebook** (${out.long!.seconds.toFixed(0)}s): ${out.long!.file}. Caption: ${d.caption}`,
     "",
     "No music in either cut: licensed tracks can be registered in Content ID, and a claim on a Short over 60 seconds blocks it worldwide.",

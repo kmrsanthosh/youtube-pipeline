@@ -6,6 +6,7 @@ import path from "node:path";
 import { z } from "zod";
 import { stopsTheRun } from "../core/llm-call";
 import { log } from "../core/log";
+import { progress } from "../core/progress";
 import type { Stage, StageContext } from "../core/runner";
 import { sha256 } from "../core/store";
 import { estimateWordStarts, scriptWords, timeShots } from "../checks/visual";
@@ -102,7 +103,8 @@ export function makeAssetsStage(images: () => ImageSearch | null, footage: () =>
         if (title) used.add(sameSubject(title));
       };
 
-      for (const shot of plan.shots) {
+      for (const [i, shot] of plan.shots.entries()) {
+        progress(i / plan.shots.length);
         if (shot.type === "quote" && shot.photoQuery && search) {
           // A portrait beside the quote, when an archive has one that is titled with the speaker's name.
           const p = await findPhoto(ctx, search, shot, used, today, momentOf(shot));

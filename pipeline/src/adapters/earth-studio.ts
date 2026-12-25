@@ -8,6 +8,7 @@ import path from "node:path";
 import type { BrowserContext, Page } from "playwright";
 import { GPU_ARGS } from "../core/gpu";
 import { log } from "../core/log";
+import { progress } from "../core/progress";
 
 const STUDIO = "https://earth.google.com/studio/";
 
@@ -191,6 +192,7 @@ export class EarthStudio implements EarthRenderer {
         fs.writeFileSync(path.join(dir, path.posix.basename(f.path)), data);
         have.set(f.path, f.size);
         moved = Date.now();
+        progress(have.size / frames);
         if (have.size % 30 === 0) log.info(`Earth Studio: ${have.size} of about ${frames} frames`);
       }
       const said = await text(page);

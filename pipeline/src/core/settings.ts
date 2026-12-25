@@ -1,11 +1,20 @@
 // What the control panel may change in config.yaml, and to what. Everything else is edited in the file.
+import { DAYS } from "./schedule";
 import { getYamlValue, setYamlValue } from "./yaml-edit";
+
+const day = (v: unknown) => (DAYS as readonly unknown[]).includes(v);
+const time = (v: unknown) => typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 
 export const SETTINGS: Record<string, { path: string[]; ok: (v: unknown) => boolean }> = {
   music: { path: ["sound", "music"], ok: (v) => ["auto", "library", "generated", "none"].includes(v as string) },
   musicWhere: { path: ["sound", "musicWhere"], ok: (v) => ["moments", "throughout"].includes(v as string) },
   musicUnderLu: { path: ["sound", "musicUnderLu"], ok: (v) => typeof v === "number" && v >= -40 && v <= -15 },
   sfx: { path: ["sound", "sfx"], ok: (v) => typeof v === "boolean" },
+  autoUpload: { path: ["publish", "auto"], ok: (v) => typeof v === "boolean" },
+  videoDay: { path: ["publish", "schedule", "video", "day"], ok: day },
+  videoTime: { path: ["publish", "schedule", "video", "time"], ok: time },
+  shortDay: { path: ["publish", "schedule", "short", "day"], ok: day },
+  shortTime: { path: ["publish", "schedule", "short", "time"], ok: time },
   perVideoUsd: { path: ["budgets", "perVideoUsd"], ok: (v) => typeof v === "number" && v >= 1 && v <= 200 },
 };
 

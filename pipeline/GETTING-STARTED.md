@@ -6,10 +6,13 @@ A step-by-step guide from an empty channel to your first finished documentary. E
 
 Double-click **`Start control panel.cmd`** in the `pipeline` folder, or run `npm run ui`. A page opens in your browser at `http://127.0.0.1:4321/` with everything in this guide as buttons:
 
-- **Videos:** start a video, see where each one is, and act on it. The panel shows the next step for each video: review and edit the script, approve, watch the finished video, fix something, re-voice paragraphs, publish.
-- **Weekly:** find topics, the weekly memo, analytics and the dashboard.
-- **Setup & voice:** the health check, designing your narrator, YouTube sign-in, tool sign-in for tutorials, and the settings files.
-- **Activity** (bottom): live progress of whatever is running.
+- **Overview:** what is running and how far along it is, when it needs you next, what is waiting for you, and what goes public when.
+- **Videos:** every video with its next step. Open one to act on it (review and edit the script, approve, watch, publish), read its files and log, or change something: redo a step with a note, or re-voice paragraphs.
+- **Topics:** find topics, the weekly memo, analytics and the dashboard.
+- **Activity:** everything you started, with its log. It stays after you restart the panel.
+- **Setup:** keys, the AI model, your narrator, sound and spending, YouTube sign-in, tool sign-in for tutorials, the settings files and the health check.
+
+On every screen, a bar is work the pipeline does by itself and a coin is a point where it stops for you. Times are estimates: they start from two earlier films and get closer as the panel times yours. Turn on **Alert me** for a desktop notification when a video needs you, finishes or fails.
 
 Keep the black window open while you use the panel; closing it stops the panel and anything running. The panel only listens on your own computer.
 
@@ -244,6 +247,8 @@ Then watch again at 1.25× speed and note the timestamps of anything wrong:
 - **Visuals:** do the charts make their point? Do the handwritten margin notes land?
 - **Sound:** is it even, and is the music not too loud? The levels were set by measurement, not by ear, so trust yours. In `config.yaml`, under `sound`: a lower `musicUnderLu` (say -23) makes the music quieter under the voice, `sfxGainDb: -4` softens the desk sounds, and `music: none` or `sfx: false` turns either off.
 
+**Approving also uploads the film to YouTube,** as private with a publish date (Step 8). Untick the box on the final check if you don't want that yet.
+
 Read `qa.md`. Items marked ✗ block approval. Lines starting "picture at 3:40" come from the picture check; the frame it looked at is in `qa\frames\`, so you can see exactly what it means.
 
 **To fix something**, re-run from the stage that made it, with a note:
@@ -308,22 +313,26 @@ Do this when your first videos are ready.
 
 ## Step 8. Publish
 
-Always check first with a dry run, which sends nothing:
+You don't have to do anything: **approving the final cut uploads it**, once it's packaged, and then its Short. Both go up **private** and turn public by themselves:
+
+- the film in your next free weekly slot, Sunday at 10 a.m. in New York (8:30 p.m. in India, 7:30 p.m. during US summer time);
+- its Short on the Friday after, at 4 p.m. in New York.
+
+The panel's final check shows the exact dates before you approve. Films you finish early queue up one Sunday after another.
+
+- **To keep a film back,** untick "Upload and schedule it when I approve" on the final check (`approve <id> --no-upload` in a terminal). Upload it later from its page.
+- **To change the days or times, or turn this off,** open Setup, YouTube. Dates already set don't move.
+- **To move one video,** open it and use "Change the time".
+- **To see what YouTube says,** press "Check with YouTube". It picks up dates you changed in Studio, and tells you if a video was rejected.
+- The thumbnail, captions and playlist are set automatically.
+
+By hand, in a terminal, starting with a dry run that sends nothing:
 
 ```
 npm run pipe -- publish <id> --at next --dry-run
+npm run pipe -- publish <id> --at next --thumbnail 2
+npm run pipe -- publish <id> --short --at next
 ```
-
-Then for real:
-
-```
-npm run pipe -- publish <id> --at next
-```
-
-- `next` is your next free weekly slot: Sunday at 10 a.m. in New York, which is 8:30 p.m. in India (7:30 p.m. during US summer time). Change the slot under `publish.schedule` in `config.yaml`, or give an exact UTC time instead: `--at 2027-01-10T15:00:00Z`.
-- The video uploads **private** and goes public at that time.
-- The thumbnail, captions and playlist are set automatically.
-- To use a different thumbnail, add `--thumbnail 2` (or 3).
 
 The upload also sends the title and description translated into Spanish, Portuguese, French, German and Hindi, so viewers searching in those languages find the video. YouTube's auto-dubbing provides the audio. To change the languages, edit `publish.localizations` in `config.yaml`.
 
@@ -334,13 +343,7 @@ Then open `package\studio-checklist.md` and do the 5–7 minutes of settings You
 - the ad-suitability questionnaire;
 - the auto-dubbing check.
 
-If you have a Short:
-
-```
-npm run pipe -- publish <id> --short --at next
-```
-
-It goes public the Friday after the long video. Then set the Short's **Related video** to the long video in Studio.
+In Studio, set the Short's **Related video** to the long video.
 
 Send the newsletter from `owned\newsletter.md` and post the Facebook cut with `owned\facebook.txt`.
 

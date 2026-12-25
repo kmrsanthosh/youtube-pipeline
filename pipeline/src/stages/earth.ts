@@ -9,6 +9,7 @@ import { lead } from "../../render/timing";
 import { type Dive, earthProject, groundAt } from "../adapters/earth-project";
 import { type EarthRenderer, NotSignedIn } from "../adapters/earth-studio";
 import { log } from "../core/log";
+import { piece } from "../core/progress";
 import { exec, ffmpeg, ffprobePath, probeVideo } from "../core/media";
 import type { Stage, StageContext } from "../core/runner";
 import { sha256, slugify } from "../core/store";
@@ -216,8 +217,10 @@ export const makeEarthStage = (rendererFor: () => EarthRenderer | null): Stage =
     let trouble = "";
     if (renderer?.signedIn()) {
       const done = new Set<string>();
+      const clips = new Set(toMake().map((t) => t.slug)).size;
       for (const t of toMake()) {
         if (done.has(t.slug)) continue;
+        piece(done.size, clips);
         done.add(t.slug);
         try {
           await makeClip(ctx, renderer, t);

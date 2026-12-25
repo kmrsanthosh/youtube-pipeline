@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { wordCount } from "../checks/lint";
 import { log } from "../core/log";
+import { progress } from "../core/progress";
 import { channelBrief, loadPrompt } from "../core/prompts";
 import type { Stage, StageContext } from "../core/runner";
 import { sha256 } from "../core/store";
@@ -411,6 +412,7 @@ export const recordStage: Stage = {
       sectionStartMs.push(offset);
       const risky = spec.risky ? null : new RegExp(t.riskyPattern, "i");
       for (const [i, s] of c.steps.entries()) {
+        progress(i / c.steps.length);
         const para = timings.paragraphs[i + 1];
         if (!para) throw new Error(`no narration section for step ${i + 1}`);
         const dur = para.endMs - para.startMs;

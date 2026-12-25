@@ -10,6 +10,7 @@ import { z } from "zod";
 import path from "node:path";
 import { tokenize } from "../checks/visual";
 import { log } from "../core/log";
+import { progress } from "../core/progress";
 import { SR, db, lufs, readWav, writeWav } from "../audio/dsp";
 import { durationMs, ffmpeg, normalizeLoudness } from "../core/media";
 import { chapterCards } from "../direct";
@@ -211,6 +212,7 @@ export async function voicePieces(ctx: StageContext, client: TtsClient, items: {
     if (fs.existsSync(metaFile) && fs.existsSync(`${base}.48k.wav`)) {
       meta = JSON.parse(fs.readFileSync(metaFile, "utf8"));
     } else {
+      progress(i / items.length);
       log.info(`voice ${p.id} (${i + 1}/${items.length})`);
       meta = await client.synthesize(spoken, `${base}.audio`, { previousText: items[i - 1]?.text, nextText: items[i + 1]?.text });
       await ffmpeg(["-i", meta.outFile, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", `${base}.48k.wav`]);

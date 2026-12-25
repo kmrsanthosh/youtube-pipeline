@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import type { TutorialProps, TutorialSegment } from "../../render/Tutorial";
 import { CHROMIUM_OPTIONS, prepareRenderBrowser } from "../core/gpu";
 import { log } from "../core/log";
+import { progress } from "../core/progress";
 import type { Stage, StageContext } from "../core/runner";
 import { DossierSchema, TimingsSchema } from "../schemas";
 import { DemoSpecLlm, RecordingSchema, TutorialRequestSchema } from "./schemas";
@@ -103,6 +104,7 @@ export const tutorialRenderStage: Stage = {
       audio: props.narration ? path.join(pub, props.narration) : null,
       output: out,
       onProgress: (done) => {
+        progress(done);
         const pct = Math.floor(done * 100);
         if (pct >= last + 10) {
           last = pct;

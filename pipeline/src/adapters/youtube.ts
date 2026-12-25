@@ -9,6 +9,7 @@ import path from "node:path";
 import { youtube, type youtube_v3 } from "@googleapis/youtube";
 import { youtubeAnalytics } from "@googleapis/youtubeanalytics";
 import { OAuth2Client, type Credentials } from "google-auth-library";
+import { pipelineRoot } from "../core/config";
 
 export const SCOPES = [
   "https://www.googleapis.com/auth/youtube.upload",
@@ -22,7 +23,8 @@ export function secretsDir(dataRoot: string): string {
 }
 
 function readClient(dataRoot: string): { clientId: string; clientSecret: string } {
-  const file = path.join(secretsDir(dataRoot), "youtube-client.json");
+  // The tutorial channel signs in on its own, but may share the documentary channel's Google app.
+  const file = [dataRoot, pipelineRoot()].map((r) => path.join(secretsDir(r), "youtube-client.json")).find((f) => fs.existsSync(f)) ?? path.join(secretsDir(dataRoot), "youtube-client.json");
   if (!fs.existsSync(file)) {
     throw new Error(
       `No OAuth client at ${file}. In Google Cloud: enable the YouTube Data API v3 and YouTube Analytics API, ` +
@@ -122,7 +124,58 @@ export function insertParams(r: UploadRequest): youtube_v3.Params$Resource$Video
   };
 }
 
-export class YouTubePublisher {
+/** What YouTube says about an uploaded video. */
+export interface RemoteStatus {
+  privacy: string;
+  publishAt: string | null;
+  /** uploaded, processed, failed, rejected or deleted, with YouTube's reason when it gives one. */
+  upload: string;
+  reason: string | null;
+}
+
+/** The YouTube calls publishing needs; tests use a stand-in. */
+export interface Publisher {
+  upload(r: UploadRequest, onProgress?: (pct: number) => void): Promise<string>;
+  setThumbnail(videoId: string, png: string): Promise<void>;
+  addCaptions(videoId: string, srt: string, language: string): Promise<void>;
+  addToPlaylist(videoId: string, playlistId: string): Promise<void>;
+  /** A video with exactly this title that reached the channel at or after `since`. */
+  findRecent(title: string, since: string): Promise<string | null>;
+  status(videoIds: string[]): Promise<Map<string, RemoteStatus>>;
+  /** Changes when a video that isn't public yet goes public. */
+  move(videoId: string, publishAt: string): Promise<void>;
+}
+
+export const signedIn = (dataRoot: string) => fs.existsSync(path.join(secretsDir(dataRoot), "youtube-token.json"));
+
+type ApiError = Error & { status?: number; code?: number | string; errors?: { reason?: string }[]; response?: { status?: number; data?: { error?: unknown } } };
+
+/** YouTube answered and said no, so nothing was uploaded. Anything else (a dropped connection) leaves that open. */
+export function refusedByYouTube(e: unknown): boolean {
+  const s = Number((e as ApiError).response?.status ?? (e as ApiError).status);
+  return s >= 400 && s < 500;
+}
+
+/** True when the saved sign-in no longer works. */
+export const signInExpired = (e: unknown) => /invalid_grant|invalid_token|unauthorized_client|Not signed in to YouTube/i.test((e as Error).message) || (e as ApiError).response?.data?.error === "invalid_grant" || Number((e as ApiError).response?.status) === 401;
+
+/** The usual refusals in plain words. */
+export function plainError(e: unknown): Error {
+  const err = e as ApiError;
+  const reason = err.errors?.[0]?.reason ?? "";
+  const say: Record<string, string> = {
+    quotaExceeded: "Google's daily limit for this app is used up. It resets at midnight Pacific time; run it again after that",
+    uploadLimitExceeded: "YouTube's daily upload limit for this channel is reached. Run it again tomorrow",
+    youtubeSignupRequired: "the signed-in Google account has no YouTube channel. Sign in again with the account that owns it",
+    invalidPublishAt: "YouTube refused the publish time",
+    invalidDescription: "YouTube refused the description (too long, or it holds < or >)",
+    invalidTitle: "YouTube refused the title (100 characters at most, no < or >)",
+    invalidTags: "YouTube refused the tags",
+  };
+  return say[reason] ? new Error(`${say[reason]}.`, { cause: e }) : err;
+}
+
+export class YouTubePublisher implements Publisher {
   private readonly yt: youtube_v3.Youtube;
   constructor(auth: OAuth2Client) {
     this.yt = youtube({ version: "v3", auth });
@@ -152,6 +205,34 @@ export class YouTubePublisher {
 
   async addToPlaylist(videoId: string, playlistId: string) {
     await this.yt.playlistItems.insert({ part: ["snippet"], requestBody: { snippet: { playlistId, resourceId: { kind: "youtube#video", videoId } } } });
+  }
+
+  async findRecent(title: string, since: string): Promise<string | null> {
+    const mine = await this.yt.channels.list({ part: ["contentDetails"], mine: true });
+    const uploads = mine.data.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
+    if (!uploads) return null;
+    const list = await this.yt.playlistItems.list({ part: ["snippet"], playlistId: uploads, maxResults: 25 });
+    // A minute's grace: this computer's clock and YouTube's differ a little.
+    const from = Date.parse(since) - 60_000;
+    return list.data.items?.find((i) => i.snippet?.title === title && Date.parse(i.snippet.publishedAt ?? "") >= from)?.snippet?.resourceId?.videoId ?? null;
+  }
+
+  async status(videoIds: string[]): Promise<Map<string, RemoteStatus>> {
+    const out = new Map<string, RemoteStatus>();
+    for (let i = 0; i < videoIds.length; i += 50) {
+      const r = await this.yt.videos.list({ part: ["status"], id: videoIds.slice(i, i + 50) });
+      for (const v of r.data.items ?? []) if (v.id) out.set(v.id, { privacy: v.status?.privacyStatus ?? "", publishAt: v.status?.publishAt ?? null, upload: v.status?.uploadStatus ?? "", reason: v.status?.rejectionReason ?? v.status?.failureReason ?? null });
+    }
+    return out;
+  }
+
+  async move(videoId: string, publishAt: string) {
+    const now = (await this.yt.videos.list({ part: ["status"], id: [videoId] })).data.items?.[0]?.status;
+    if (!now) throw new Error("that video isn't on YouTube any more");
+    if (now.privacyStatus !== "private") throw new Error(`that video is already ${now.privacyStatus}; YouTube can only schedule a private one`);
+    // An update replaces the whole status, so everything else goes back as it was.
+    const { selfDeclaredMadeForKids, containsSyntheticMedia, embeddable, license, publicStatsViewable } = now;
+    await this.yt.videos.update({ part: ["status"], requestBody: { id: videoId, status: { privacyStatus: "private", publishAt, selfDeclaredMadeForKids, containsSyntheticMedia, embeddable, license, publicStatsViewable } } });
   }
 }
 

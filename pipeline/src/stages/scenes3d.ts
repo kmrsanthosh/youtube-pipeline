@@ -7,6 +7,7 @@ import path from "node:path";
 import { findBlender, runBlender, TEMPLATE_SCRIPT, type BlenderSettings } from "../adapters/blender";
 import { wrongCard } from "../core/gpu";
 import { log } from "../core/log";
+import { progress } from "../core/progress";
 import { ffmpeg } from "../core/media";
 import type { Stage } from "../core/runner";
 import { parseUnit } from "../checks/units";
@@ -48,7 +49,8 @@ export const scenes3dStage: Stage = {
     const cacheRoot = path.resolve(ctx.dataRoot, "data", "blender-cache");
     let rendered = 0;
     let cached = 0;
-    for (const { s: shot, next } of wanted) {
+    for (const [i, { s: shot, next }] of wanted.entries()) {
+      progress(i / wanted.length);
       const data = shot.data;
       if (data.type !== "scene3d") continue;
       const pre = lead(shot.enter);

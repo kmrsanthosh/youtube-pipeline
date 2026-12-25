@@ -7,6 +7,7 @@ import type { DataConnector, Fetcher } from "../ports/fetcher";
 import type { Bible, Config } from "./config";
 import type { CostRow, CostSink, Llm } from "./llm-call";
 import { log } from "./log";
+import { LiveRun } from "./progress";
 import { sha256, type VideoStore } from "./store";
 
 export interface HistoryRow {
@@ -102,6 +103,15 @@ export interface RunResult {
 }
 
 export async function runStages(ctx: StageContext, stages: Stage[], opts: { until?: string } = {}): Promise<RunResult> {
+  const live = new LiveRun(ctx.store);
+  try {
+    return await runEach(ctx, stages, opts, live);
+  } finally {
+    live.close();
+  }
+}
+
+async function runEach(ctx: StageContext, stages: Stage[], opts: { until?: string }, live: LiveRun): Promise<RunResult> {
   for (const stage of stages) {
     const hash = stageHash(ctx, stage);
     const prev = ctx.store.state().stages[stage.name];
@@ -110,11 +120,13 @@ export async function runStages(ctx: StageContext, stages: Stage[], opts: { unti
       log.info(`✓ ${stage.name} (up to date)`);
     } else {
       log.info(`▶ ${stage.name}`);
+      live.begin(stage.name);
       let outcome: StageOutcome;
       try {
         outcome = await stage.run(ctx);
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
+        live.finish(false);
         ctx.store.updateState((s) => {
           s.stages[stage.name] = { status: "failed", inputHash: hash, finishedAt: new Date().toISOString(), message };
         });
@@ -131,6 +143,7 @@ export async function runStages(ctx: StageContext, stages: Stage[], opts: { unti
           ...(outcome.message ? { message: outcome.message } : {}),
         };
       });
+      live.finish(outcome.status === "done");
       if (outcome.status !== "done") {
         log.info(`■ ${stage.name}: ${outcome.status}${outcome.message ? ` — ${outcome.message}` : ""}`);
         return { stopped: outcome.status, stage: stage.name, message: outcome.message };

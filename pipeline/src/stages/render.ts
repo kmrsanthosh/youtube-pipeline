@@ -16,6 +16,7 @@ import { findNumbers, signed } from "../checks/numbers";
 import { timeShots } from "../checks/visual";
 import { CHROMIUM_OPTIONS, prepareRenderBrowser } from "../core/gpu";
 import { log } from "../core/log";
+import { progress } from "../core/progress";
 import type { Stage, StageContext } from "../core/runner";
 import { sha256 } from "../core/store";
 import { DossierSchema, LedgerSchema, OutlineSchema, ScriptSchema, TimingsSchema, type Dossier, type LedgerEntry, type Outline, type Shot } from "../schemas";
@@ -649,6 +650,7 @@ export const renderStage: Stage = {
       audio: props.audio ? path.join(pub, props.audio) : null,
       output: out,
       onProgress: (done) => {
+        progress(done);
         const pct = Math.floor(done * 100);
         if (pct >= lastPct + 10) {
           lastPct = pct;

@@ -14,10 +14,14 @@ import { loadBible, loadConfig, pipelineRoot } from "../core/config";
 import { keyStatus, saveKey } from "../core/env";
 import { MARK, WORD } from "../../render/brand";
 import { applySettings, badSetting, SETTINGS } from "../core/settings";
+import { readLive, readTimings } from "../core/progress";
 import { readCosts } from "../core/runner";
 import { videoSlots } from "../core/schedule";
+import { uploadsItself } from "../stages/upload";
 import { VideoStore } from "../core/store";
+import type { PublishRecord } from "../schemas";
 import { STAGE_NAMES, TUTORIAL_STAGE_NAMES } from "../pipeline";
+import { estimator, filmMinutes, label, nextStep, PHASES, track, TUTORIAL_PHASES } from "./tracking";
 
 const root = pipelineRoot();
 const PORT = Number(process.env.UI_PORT ?? 4321);
@@ -39,9 +43,9 @@ const relOf = (abs: string) => path.relative(root, abs).replace(/\\/g, "/");
 
 // ---------- jobs: CLI runs started from the panel ----------
 
-const COMMANDS = new Set(["doctor", "scout", "new", "run", "approve", "rerun", "retake", "status", "costs", "youtube-auth", "publish", "analytics", "memo", "appeal-kit", "dashboard", "voice-design", "voice-file", "earth", "earth-login", "golden", "eval", "browser-login", "drift"]);
-const UNSCOPED = new Set(["doctor", "scout", "voice-design", "youtube-auth", "eval"]);
-const VIDEO_COMMANDS = new Set(["run", "approve", "rerun", "retake", "publish", "voice-file", "earth", "appeal-kit", "analytics"]);
+const COMMANDS = new Set(["doctor", "scout", "new", "run", "approve", "rerun", "retake", "status", "costs", "youtube-auth", "publish", "publish-check", "analytics", "memo", "appeal-kit", "dashboard", "voice-design", "voice-file", "earth", "earth-login", "golden", "eval", "browser-login", "drift"]);
+const UNSCOPED = new Set(["doctor", "scout", "voice-design", "eval"]);
+const VIDEO_COMMANDS = new Set(["run", "approve", "rerun", "retake", "publish", "publish-check", "voice-file", "earth", "appeal-kit", "analytics"]);
 
 interface Job {
   id: string;
@@ -55,8 +59,31 @@ interface Job {
   lines: string[];
   child: ChildProcess | null;
 }
-const jobs: Job[] = [];
 const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
+
+// Kept on disk, so the history and the end of each log survive a restart of the panel.
+const JOBS_FILE = path.join(root, "data", "panel", "jobs.json");
+const KEPT_LINES = 400;
+const jobs: Job[] = loadJobs();
+
+function loadJobs(): Job[] {
+  try {
+    const saved = JSON.parse(fs.readFileSync(JOBS_FILE, "utf8")) as Job[];
+    return saved.map((j) => (j.status === "running" ? { ...j, child: null, status: "stopped", endedAt: j.endedAt ?? null, lines: [...j.lines, "— the panel was closed while this ran —"] } : { ...j, child: null }));
+  } catch {
+    return [];
+  }
+}
+
+function saveJobs() {
+  try {
+    fs.mkdirSync(path.dirname(JOBS_FILE), { recursive: true });
+    fs.writeFileSync(`${JOBS_FILE}.tmp`, JSON.stringify(jobs.map(({ child: _, ...j }) => ({ ...j, lines: j.lines.slice(-KEPT_LINES) }))));
+    fs.renameSync(`${JOBS_FILE}.tmp`, JOBS_FILE);
+  } catch (e) {
+    console.error(`Couldn't save the job history: ${(e as Error).message}`);
+  }
+}
 
 function startJob(args: string[], scope: Scope, title: string): Job {
   const cmd = args[0]!;
@@ -80,7 +107,11 @@ function startJob(args: string[], scope: Scope, title: string): Job {
     partial += chunk.toString("utf8");
     const parts = partial.split(/\r?\n/);
     partial = parts.pop() ?? "";
-    for (const l of parts) job.lines.push(l.replace(ANSI, ""));
+    for (const l of parts) {
+      job.lines.push(l.replace(ANSI, ""));
+      // A new video says its id first: from then on this job belongs to it.
+      if (cmd === "new" && !job.videoId) job.videoId = /^Created (?:tutorial )?(\S+)/.exec(job.lines.at(-1)!)?.[1] ?? null;
+    }
     if (job.lines.length > 5000) job.lines.splice(0, job.lines.length - 5000);
   };
   child.stdout.on("data", onData);
@@ -90,13 +121,16 @@ function startJob(args: string[], scope: Scope, title: string): Job {
     if (job.status === "running") job.status = code === 0 ? "done" : "failed";
     job.endedAt = new Date().toISOString();
     job.child = null;
+    saveJobs();
   });
   child.on("error", (e) => {
     job.lines.push(`Could not start: ${e.message}`);
     job.status = "failed";
   });
   jobs.unshift(job);
-  if (jobs.length > 60) jobs.splice(60).forEach((j) => j.child?.kill());
+  // Old finished jobs make room; one that is still running is never dropped.
+  for (let i = jobs.length - 1; i >= 0 && jobs.length > 60; i--) if (jobs[i]!.status !== "running") jobs.splice(i, 1);
+  saveJobs();
   return job;
 }
 
@@ -110,25 +144,83 @@ function stopJob(job: Job) {
 }
 
 const busy = (scope: Scope, videoId: string) => jobs.find((j) => j.status === "running" && j.videoId === videoId && j.scope.demo === scope.demo && j.scope.tutorial === scope.tutorial);
-const jobView = (j: Job) => ({ id: j.id, args: j.args, title: j.title, videoId: j.videoId, demo: j.scope.demo, tutorial: j.scope.tutorial, status: j.status, startedAt: j.startedAt, endedAt: j.endedAt, lastLine: j.lines.at(-1) ?? "" });
+/** Also true for a run started in a terminal: two runs at once would overwrite each other. */
+const working = (scope: Scope, videoId: string) => Boolean(busy(scope, videoId) || readLive(path.join(dataRootOf(scope), "videos", videoId)));
+const jobView = (j: Job) => ({ id: j.id, args: j.args, title: j.title, videoId: j.videoId, demo: j.scope.demo, tutorial: j.scope.tutorial, status: j.status, startedAt: j.startedAt, endedAt: j.endedAt, lastLine: j.lines.findLast((l) => l.trim()) ?? "", tail: j.status === "failed" ? j.lines.filter((l) => l.trim()).slice(-8) : [] });
 
 // ---------- reading videos ----------
 
-function summary(scope: Scope, id: string) {
-  const dataRoot = dataRootOf(scope);
-  const st = new VideoStore(dataRoot, id).state();
-  let current: { stage: string; status: string; message: string | null } | null = null;
-  for (const n of namesOf(scope)) {
-    const s = st.stages[n];
-    if (!s || s.status !== "done") {
-      current = { stage: n, status: s?.status ?? "pending", message: s?.message ?? null };
-      break;
-    }
+/** Parsed JSON, read again only when the file changes: the page asks every two seconds. */
+const parsed = new Map<string, { at: number; value: unknown }>();
+function readOnce<T>(file: string, pick: (raw: never) => T): T | null {
+  try {
+    const at = fs.statSync(file).mtimeMs;
+    const hit = parsed.get(file);
+    if (hit?.at === at) return hit.value as T;
+    const value = pick(JSON.parse(fs.readFileSync(file, "utf8")) as never);
+    parsed.set(file, { at, value });
+    return value;
+  } catch {
+    return null; // not there, or being written
   }
-  const cost = readCosts(path.join(dataRoot, "videos", id, "costs.jsonl")).reduce((n, c) => n + c.usd, 0);
-  const running = busy(scope, id);
-  const limit = loadConfig(root).budgets.perVideoUsd;
-  return { id, limit, sample: scope.demo && cost > 0, topic: st.topic, createdAt: st.createdAt, current, cost, running: running ? running.id : null };
+}
+
+function minutesOf(dir: string): { minutes: number; measured: boolean } {
+  const config = loadConfig(root);
+  const voice = readOnce(path.join(dir, "voice", "timings.json"), (t: { durationMs: number }) => t.durationMs);
+  const words = readOnce(path.join(dir, "script.json"), (s: { paragraphs: { text: string }[] }) => s.paragraphs.reduce((n, p) => n + p.text.split(/\s+/).length, 0));
+  return { minutes: filmMinutes(voice, words, config.script, config.visuals.wordsPerMinute), measured: voice !== null };
+}
+
+/** Learns from every timed film in this scope; the demo has its own, because its steps are pretend. */
+const estimatorFor = (scope: Scope) => {
+  const dataRoot = dataRootOf(scope);
+  return estimator(VideoStore.list(dataRoot).map((id) => path.join(dataRoot, "videos", id)).map((dir) => ({ minutes: minutesOf(dir).minutes, timings: readTimings(dir) })));
+};
+
+function summary(scope: Scope, id: string, estimate = estimatorFor(scope)) {
+  const store = new VideoStore(dataRootOf(scope), id);
+  const config = loadConfig(root);
+  const st = store.state();
+  const live = readLive(store.dir);
+  const cost = readCosts(store.path("costs.jsonl")).reduce((n, c) => n + c.usd, 0);
+  const job = busy(scope, id);
+  const film = minutesOf(store.dir);
+  const uploads = uploadsItself(st, config);
+  // A film that waits for you to upload it has no upload step to show.
+  const t = track({ names: namesOf(scope).filter((n) => n !== "upload" || uploads), state: st, live, timings: readTimings(store.dir), filmMinutes: film.minutes, estimate, auto: (["B", "C"] as const).filter((c) => config.checkpoints[c] === "auto") });
+  const published = readOnce(store.path("publish.json"), (x: PublishRecord) => x);
+  const shortPublished = readOnce(store.path("shorts/publish.json"), (x: PublishRecord) => x);
+  const sample = scope.demo && cost > 0;
+  const isWorking = Boolean(job || live);
+  const at = t.steps.find((s) => s.name === t.at);
+  return {
+    id,
+    limit: config.budgets.perVideoUsd,
+    sample,
+    topic: st.topic,
+    createdAt: st.createdAt,
+    current: at ? { stage: at.name, status: at.status === "next" || at.status === "running" ? "pending" : at.status, message: at.message } : null,
+    cost,
+    running: isWorking,
+    /** The panel's own job, which it can stop; a run started in a terminal has none. */
+    jobId: job?.id ?? null,
+    live: live ? { since: live.since, note: live.note } : null,
+    film,
+    track: { ...t, running: isWorking },
+    next: nextStep({ sample, track: t, live: isWorking, published, shortPublished, hasShort: !scope.tutorial && store.has("shorts/short-youtube.mp4"), hasAnalytics: store.has("analytics/latest.md") }),
+    published,
+    shortPublished,
+    /** It goes to YouTube by itself, now or once you approve the final cut. */
+    uploads,
+    thumb: store.has("package/thumbnail-1.png") ? relOf(store.path("package/thumbnail-1.png")) : null,
+  };
+}
+
+/** What the other channel is up to, for the dot on its switch. */
+function glance(scope: Scope) {
+  const videos = VideoStore.list(dataRootOf(scope)).map((id) => summary(scope, id));
+  return { working: videos.filter((v) => v.running).length, you: videos.filter((v) => v.next.who === "you").length };
 }
 
 const FILES: [string, string][] = [
@@ -156,6 +248,16 @@ const FILES: [string, string][] = [
   ["Analytics", "analytics/latest.md"],
 ];
 
+/** Model use by the step that asked for it ("script.draft (revision 1)" belongs to script). */
+function costsByStep(file: string): { step: string; usd: number }[] {
+  const by = new Map<string, number>();
+  for (const c of readCosts(file)) {
+    const step = /^[a-z0-9]+/i.exec(c.label)?.[0] ?? c.label;
+    by.set(step, (by.get(step) ?? 0) + c.usd);
+  }
+  return [...by].map(([step, usd]) => ({ step, usd })).sort((a, b) => b.usd - a.usd);
+}
+
 function detail(scope: Scope, id: string) {
   const store = new VideoStore(dataRootOf(scope), id);
   const st = store.state();
@@ -167,16 +269,17 @@ function detail(scope: Scope, id: string) {
   } catch {
     /* no script yet */
   }
-  const read = (f: string) => (store.has(f) ? JSON.parse(fs.readFileSync(store.path(f), "utf8")) : null);
   return {
     ...summary(scope, id),
     angle: st.angleHint,
-    stages: namesOf(scope).map((n) => ({ name: n, ...(st.stages[n] ?? { status: "pending" }) })),
     files,
     folder: store.dir,
     paragraphs,
-    published: read("publish.json"),
-    shortPublished: read("shorts/publish.json"),
+    qa: readOnce(store.path("qa.json"), (x: { checks: { name: string; ok: boolean; detail: string; severity: string }[] }) => x.checks),
+    issues: readOnce(store.path("factcheck.json"), (x: { issues: { paragraph: string | null; type: string; detail: string; severity: string }[] }) => x.issues) ?? [],
+    notes: st.notes,
+    approvals: st.approvals,
+    costs: costsByStep(store.path("costs.jsonl")),
     slots: videoSlots(dataRootOf(scope), id, loadConfig(root).publish.schedule),
   };
 }
@@ -196,8 +299,8 @@ const TYPES: Record<string, string> = {
   ".txt": "text/plain; charset=utf-8",
   ".srt": "text/plain; charset=utf-8",
   ".json": "application/json; charset=utf-8",
-  ".css": "text/css",
-  ".js": "text/javascript",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
@@ -314,6 +417,8 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
       return res.end(html);
     }
+    const asset = /^\/ui\/(app\.css|app\.js)$/.exec(p);
+    if (asset && req.method === "GET") return sendFile(req, res, path.join(root, "src", "ui", asset[1]!));
     if (p.startsWith("/files/") && req.method === "GET") {
       const abs = safeFile(decodeURIComponent(p.slice("/files/".length)));
       if (!abs) return json(res, 404, { error: "not found" });
@@ -322,9 +427,20 @@ const server = http.createServer(async (req, res) => {
 
     const scope = scopeOf(q);
     if (p === "/api/overview" && req.method === "GET") {
-      const ids = VideoStore.list(dataRootOf(scope));
-      const videos = ids.map((id) => summary(scope, id)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-      return json(res, 200, { videos, jobs: jobs.map(jobView), stages: namesOf(scope) });
+      const estimate = estimatorFor(scope);
+      const videos = VideoStore.list(dataRootOf(scope)).map((id) => summary(scope, id, estimate)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      const phases = scope.tutorial ? TUTORIAL_PHASES : PHASES;
+      return json(res, 200, {
+        videos,
+        jobs: jobs.map(jobView),
+        phases,
+        labels: Object.fromEntries([...STAGE_NAMES, ...TUTORIAL_STAGE_NAMES].map((n) => [n, label(n)])),
+        other: glance({ ...scope, tutorial: !scope.tutorial }),
+        slots: videoSlots(dataRootOf(scope), "", loadConfig(root).publish.schedule),
+        schedule: loadConfig(root).publish.schedule,
+        auto: loadConfig(root).publish.auto,
+        now: new Date().toISOString(),
+      });
     }
     if (p === "/api/video" && req.method === "GET") {
       const id = q.get("id") ?? "";
@@ -336,7 +452,7 @@ const server = http.createServer(async (req, res) => {
       if (!store.exists()) return json(res, 404, { error: "no such video" });
       if (req.method === "GET") return json(res, 200, { text: store.has("script.md") ? fs.readFileSync(store.path("script.md"), "utf8") : "" });
       if (req.method === "PUT") {
-        if (busy(scope, store.id)) return json(res, 409, { error: "the pipeline is working on this video; wait for it to stop" });
+        if (working(scope, store.id)) return json(res, 409, { error: "the pipeline is working on this video; wait for it to stop" });
         if (store.state().stages.review?.status !== "waiting") return json(res, 409, { error: "the script can only be edited while it waits for your review (checkpoint B)" });
         const { text } = JSON.parse(await body(req)) as { text: string };
         if (typeof text !== "string" || !text.trim()) return json(res, 400, { error: "empty script" });
@@ -351,7 +467,7 @@ const server = http.createServer(async (req, res) => {
       if (!Array.isArray(args) || !args.length || !args.every((a) => typeof a === "string" && a.length < 8000 && !a.includes("\0"))) return json(res, 400, { error: "bad arguments" });
       if (!COMMANDS.has(args[0] as string)) return json(res, 400, { error: `unknown command ${args[0]}` });
       const s: Scope = { tutorial: b.ch === "tut", demo: b.demo === true };
-      if (VIDEO_COMMANDS.has(args[0] as string) && args[1] && busy(s, args[1] as string)) return json(res, 409, { error: "this video is already being worked on; wait for it to finish or stop it" });
+      if (VIDEO_COMMANDS.has(args[0] as string) && args[1] && working(s, args[1] as string)) return json(res, 409, { error: "this video is already being worked on; wait for it to finish or stop it" });
       const job = startJob(args as string[], s, typeof b.title === "string" ? b.title : (args as string[]).join(" "));
       return json(res, 200, jobView(job));
     }
@@ -484,6 +600,7 @@ server.on("error", (e: NodeJS.ErrnoException) => {
 });
 const shutdown = () => {
   for (const j of jobs) if (j.status === "running") stopJob(j);
+  saveJobs();
   setTimeout(() => process.exit(0), 300);
 };
 process.on("SIGINT", shutdown);

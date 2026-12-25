@@ -1,0 +1,221 @@
+// Uploading by itself: when it does, when it must not, and never twice. Nothing here reaches YouTube.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Publisher, RemoteStatus, UploadRequest } from "../src/adapters/youtube";
+import { loadBible, loadConfig, type Config } from "../src/core/config";
+import type { StageContext } from "../src/core/runner";
+import { nextSlot, videoSlots } from "../src/core/schedule";
+import { applySettings, badSetting } from "../src/core/settings";
+import { VideoStore } from "../src/core/store";
+import { getYamlValue } from "../src/core/yaml-edit";
+import { checkPublished, reschedule } from "../src/ops";
+import type { PublishRecord } from "../src/schemas";
+import { bytes, DESCRIPTION_BYTES, fitDescription, packageStage } from "../src/stages/package";
+import { FINAL_FILES } from "../src/stages/qa";
+import { makeUploadStage, uploadsItself } from "../src/stages/upload";
+
+vi.mock("../src/stages/owned", async (real) => ({ ...(await real<object>()), writeGuide: async () => {} }));
+
+const ROOT = path.resolve(__dirname, "..");
+const config = loadConfig(ROOT);
+const bible = loadBible(ROOT, "documentary");
+const roots: string[] = [];
+let root: string;
+beforeEach(() => {
+  process.env.PIPELINE_QUIET = "1";
+  root = fs.mkdtempSync(path.join(os.tmpdir(), "upload-"));
+  roots.push(root);
+});
+afterAll(() => roots.forEach((r) => fs.rmSync(r, { recursive: true, force: true })));
+
+class FakeYouTube implements Publisher {
+  uploads: UploadRequest[] = [];
+  moved: [string, string][] = [];
+  remote = new Map<string, RemoteStatus>();
+  recent: string | null = null;
+  fail: Error | null = null;
+  async upload(r: UploadRequest, onProgress?: (pct: number) => void) {
+    if (this.fail) throw this.fail;
+    onProgress?.(100);
+    this.uploads.push(r);
+    const id = `vid${this.uploads.length}`;
+    this.remote.set(id, { privacy: "private", publishAt: r.publishAt, upload: "uploaded", reason: null });
+    return id;
+  }
+  async setThumbnail() {}
+  async addCaptions() {}
+  async addToPlaylist() {}
+  async findRecent() {
+    return this.recent;
+  }
+  async status(ids: string[]) {
+    return new Map([...this.remote].filter(([id]) => ids.includes(id)));
+  }
+  async move(id: string, at: string) {
+    this.moved.push([id, at]);
+  }
+}
+
+/** A finished, packaged film with a Short, approved with or without the word to upload it. */
+function film(topic: string, upload: boolean | undefined): VideoStore {
+  const store = VideoStore.create(root, topic, null);
+  store.writeText("final.mp4", topic);
+  store.writeJson("qa.json", {});
+  store.writeText("package/captions.srt", "");
+  store.writeText("package/thumbnail-1.png", "");
+  store.writeJson("package/package.json", {
+    titles: [], chosen: [`${topic} <b>`], thumbnails: [{ file: "package/thumbnail-1.png", words: "x", display: null, style: "number" }], description: "About it.", tags: [], chapters: [],
+    flags: { containsSyntheticMedia: false, selfDeclaredMadeForKids: false, hasPaidProductPlacement: false }, categoryId: "27", defaultLanguage: "en", playlistId: null,
+    localizations: { hi: { title: "हि", description: "हि".repeat(20) } },
+  });
+  for (const f of ["dossier.json", "outline.json", "script.json"]) store.writeJson(f, {});
+  store.writeText("shorts/short-youtube.mp4", topic);
+  store.writeJson("shorts/shorts.json", { title: `${topic} short`, caption: "Watch. #retail", cuts: { youtube: { file: "shorts/short-youtube.mp4", seconds: 45 } } });
+  store.updateState((s) => {
+    s.stages.package = { status: "done", inputHash: "", finishedAt: "" };
+    s.approvals.C = { at: "", mode: "manual", hash: store.hashFiles(FINAL_FILES), override: null, ...(upload === undefined ? {} : { upload }) };
+  });
+  // The guide reads these through their schemas; it is mocked, so any shape does.
+  store.read = ((rel: string, schema: { parse: (x: unknown) => unknown }) => (/^(dossier|outline|script)\.json$/.test(rel) ? {} : schema.parse(store.readJson(rel)))) as typeof store.read;
+  return store;
+}
+const run = (store: VideoStore, to: Publisher | null | undefined, c: Config = config) =>
+  makeUploadStage(to === undefined ? undefined : () => to).run({ root: ROOT, dataRoot: root, config: c, bible, store } as unknown as StageContext);
+const rec = (s: VideoStore, f = "publish.json") => s.readJson<PublishRecord>(f);
+
+describe("uploading by itself", () => {
+  it("sends the film and then its Short, private, in the next free slots", async () => {
+    const yt = new FakeYouTube();
+    const [a, b] = [film("one", true), film("two", true)];
+    expect(await run(a, yt)).toMatchObject({ status: "done", message: expect.stringMatching(/goes public Sunday, .* IST; its Short Saturday/) });
+    expect(yt.uploads.map((u) => u.title)).toEqual(["one b", "one short"]);
+    expect(yt.uploads[1]!.description).toContain("https://youtu.be/vid1");
+    expect(Date.parse(rec(a, "shorts/publish.json").publishAt)).toBeGreaterThan(Date.parse(rec(a).publishAt));
+    expect(fs.readdirSync(a.dir).concat(fs.readdirSync(a.path("shorts"))).filter((f) => f.includes("pending"))).toEqual([]);
+    await run(b, yt);
+    expect(Date.parse(rec(b).publishAt) - Date.parse(rec(a).publishAt)).toBeGreaterThan(6 * 86_400_000);
+    // Again: everything is up, so nothing is sent.
+    await run(a, yt);
+    expect(yt.uploads).toHaveLength(4);
+  });
+
+  it("sends nothing you didn't approve for uploading", async () => {
+    const yt = new FakeYouTube();
+    const before = film("approved before this existed", undefined); // the Macy's film
+    before.writeJson("publish.json", { videoId: "old", url: "", publishAt: "2026-12-27T15:00:00.000Z", uploadedAt: "", title: "", thumbnail: true, captions: true, playlist: false });
+    const kept = film("kept back", false);
+    const off = film("switched off", true);
+    await run(before, yt);
+    await run(kept, yt);
+    await run(off, yt, { ...config, publish: { ...config.publish, auto: false } });
+    expect(await run(film("demo", true), undefined)).toMatchObject({ status: "done", message: expect.stringContaining("nothing was sent") });
+    expect(yt.uploads).toEqual([]);
+    const robot = film("approved by QA alone", undefined);
+    robot.updateState((s) => void (s.approvals.C!.mode = "auto"));
+    expect(uploadsItself(robot.state(), config)).toBe(false);
+  });
+
+  it("refuses a film that changed after you approved it", async () => {
+    const yt = new FakeYouTube();
+    const s = film("changed", true);
+    s.writeText("final.mp4", "another cut");
+    await expect(run(s, yt)).rejects.toThrow(/changed since you approved/);
+    expect(yt.uploads).toEqual([]);
+  });
+
+  it("waits for a sign-in, and when the old one has expired", async () => {
+    const s = film("signed out", true);
+    expect(await run(s, null)).toMatchObject({ status: "waiting" });
+    const yt = new FakeYouTube();
+    yt.fail = new Error("invalid_grant");
+    expect(await run(s, yt)).toMatchObject({ status: "waiting", message: expect.stringContaining("Sign in") });
+  });
+
+  it("doesn't send a film again when the connection dropped after it arrived", async () => {
+    const yt = new FakeYouTube();
+    const s = film("cut off", true);
+    yt.fail = new Error("socket hang up");
+    await expect(run(s, yt)).rejects.toThrow("socket hang up");
+    expect(s.has("publish.pending.json")).toBe(true);
+    // The unfinished upload holds its slot against other films.
+    const other = videoSlots(root, "other", config.publish.schedule).video;
+    expect(other).not.toBe(s.readJson<{ publishAt: string }>("publish.pending.json").publishAt);
+    yt.fail = null;
+    yt.recent = "arrived";
+    await run(s, yt);
+    expect(rec(s).videoId).toBe("arrived");
+    expect(yt.uploads.map((u) => u.title)).toEqual(["cut off short"]);
+  });
+
+  it("tries again from scratch when YouTube said no, and says why in plain words", async () => {
+    const yt = new FakeYouTube();
+    const s = film("quota", true);
+    yt.fail = Object.assign(new Error("Forbidden"), { response: { status: 403 }, errors: [{ reason: "quotaExceeded" }] });
+    await expect(run(s, yt)).rejects.toThrow(/daily limit/);
+    expect(s.has("publish.pending.json")).toBe(false);
+  });
+});
+
+describe("after the upload", () => {
+  it("moves dates, keeping the Short after its film", async () => {
+    const yt = new FakeYouTube();
+    const s = film("moving", true);
+    await run(s, yt);
+    const day = (n: number) => new Date(Date.parse(rec(s).publishAt) + n * 86_400_000).toISOString();
+    await expect(reschedule(s, { at: day(9), short: false, to: yt })).rejects.toThrow(/Short would go public first/);
+    await expect(reschedule(s, { at: day(-1), short: true, to: yt })).rejects.toThrow(/can't go public first/);
+    await reschedule(s, { at: day(9), short: true, to: yt });
+    await reschedule(s, { at: day(7), short: false, to: yt });
+    expect(yt.moved.map(([id]) => id)).toEqual(["vid2", "vid1"]);
+  });
+
+  it("takes over what YouTube says: a date changed in Studio, a rejection, a deletion", async () => {
+    const yt = new FakeYouTube();
+    const s = film("checked", true);
+    await run(s, yt);
+    yt.remote.set("vid1", { privacy: "private", publishAt: "2027-06-06T14:00:00Z", upload: "processed", reason: null });
+    yt.remote.set("vid2", { privacy: "private", publishAt: null, upload: "rejected", reason: "duplicate" });
+    await checkPublished(root, [s.id], yt);
+    expect(rec(s)).toMatchObject({ publishAt: "2027-06-06T14:00:00.000Z", public: false, problem: null });
+    expect(rec(s, "shorts/publish.json").problem).toMatch(/rejected it \(duplicate\)/);
+    yt.remote.set("vid1", { privacy: "public", publishAt: null, upload: "processed", reason: null });
+    yt.remote.delete("vid2");
+    await checkPublished(root, [s.id], yt);
+    expect(rec(s)).toMatchObject({ public: true, problem: null, publishAt: "2027-06-06T14:00:00.000Z" });
+    expect(rec(s, "shorts/publish.json").problem).toMatch(/isn't on YouTube/);
+  });
+});
+
+describe("what goes with it", () => {
+  it("cuts a long description to YouTube's limit, last sources first, and keeps every credit", () => {
+    const text = ["Hook", "", "Sources", ...Array.from({ length: 90 }, (_, i) => `- Source ${i} (Someone): https://example.com/${"x".repeat(40)}`), "", "Credits", "- Photo by A, CC BY 4.0", "", "Made with AI tools."].join("\n");
+    const out = fitDescription(text);
+    expect(bytes(out)).toBeLessThanOrEqual(DESCRIPTION_BYTES);
+    expect(bytes(out)).toBeGreaterThan(DESCRIPTION_BYTES - 100);
+    expect(out).toContain("- Source 0 ");
+    expect(out).toMatch(/- and \d+ more\n\nCredits\n- Photo by A, CC BY 4\.0/);
+    expect(fitDescription("short")).toBe("short");
+  });
+
+  it("keeps the package of a film already on YouTube, and doesn't repackage when a slot changes", async () => {
+    const s = film("kept package", true);
+    for (const f of packageStage.outputs) if (!s.has(f)) s.writeText(f, "");
+    const ctx = (c: Config) => ({ root: ROOT, dataRoot: root, config: c, bible, store: s }) as unknown as StageContext;
+    const moved = { ...config, publish: { ...config.publish, auto: false, schedule: { ...config.publish.schedule, video: { day: "monday" as const, time: "09:00" } } } };
+    expect(packageStage.extraHash!(ctx(moved))).toBe(packageStage.extraHash!(ctx(config)));
+    s.writeJson("publish.json", {});
+    expect(await packageStage.run(ctx(config))).toMatchObject({ status: "done", message: expect.stringContaining("kept") });
+  });
+
+  it("lets the panel change the slots and the switch, and nothing else about them", () => {
+    const text = fs.readFileSync(path.join(ROOT, "config.yaml"), "utf8");
+    const out = applySettings(text, { autoUpload: false, videoDay: "saturday", videoTime: "09:30", shortDay: "monday", shortTime: "17:00" });
+    expect(getYamlValue(out, ["publish", "schedule"])).toEqual({ timeZone: "America/New_York", video: { day: "saturday", time: "09:30" }, short: { day: "monday", time: "17:00" } });
+    expect(getYamlValue(out, ["publish", "auto"])).toBe(false);
+    expect(applySettings(out, { autoUpload: true, videoDay: "sunday", videoTime: "10:00", shortDay: "friday", shortTime: "16:00" })).toBe(text);
+    expect([badSetting({ videoDay: "someday" }), badSetting({ shortTime: "25:00" }), badSetting({ autoUpload: "yes" })]).toEqual(["videoDay", "shortTime", "autoUpload"]);
+    expect(nextSlot({ day: "saturday", time: "09:30" }, "America/New_York", new Date("2026-12-25T00:00:00Z")).toISOString()).toBe("2026-12-26T14:30:00.000Z");
+  });
+});

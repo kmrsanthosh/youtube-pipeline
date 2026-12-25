@@ -29,3 +29,4 @@ data/costs*.jsonl
 *.partial.mp4
 data/voice-design/
 data/archive-searches/
+data/panel/

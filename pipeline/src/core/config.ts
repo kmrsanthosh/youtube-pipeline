@@ -166,9 +166,11 @@ export const ConfigSchema = z.object({
       containsSyntheticMedia: z.union([z.literal("auto"), z.boolean()]),
       /** Languages to translate the title and description into (YouTube localizations). */
       localizations: z.array(z.string()).default([]),
+      /** Upload and schedule a film, then its Short, once you approve the final cut. */
+      auto: z.boolean().default(true),
       schedule: ScheduleSchema.default(SCHEDULE),
     })
-    .default({ categoryId: "27", defaultLanguage: "en", notifySubscribers: true, playlists: {}, containsSyntheticMedia: "auto", localizations: [], schedule: SCHEDULE }),
+    .default({ categoryId: "27", defaultLanguage: "en", notifySubscribers: true, playlists: {}, containsSyntheticMedia: "auto", localizations: [], auto: true, schedule: SCHEDULE }),
   links: z.object({ site: z.string(), newsletter: z.string(), channel: z.string().default("") }).default({ site: "", newsletter: "", channel: "" }),
   tutorial: z
     .object({
