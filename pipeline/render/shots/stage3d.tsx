@@ -1,5 +1,6 @@
 // The black stage the 3D scenes share: its light, its floor and camera, coins and people, and the type
 // set over it. Drawn live with three.js, so everything is exact at any size.
+import "../three-quiet";
 import { useThree } from "@react-three/fiber";
 import { ThreeCanvas } from "@remotion/three";
 import React, { useMemo } from "react";
@@ -87,7 +88,7 @@ const Rig: React.FC<{ cam: V3; aim: V3; env: number }> = ({ cam, aim, env }) => 
 
 const FOV = 32;
 export const Set: React.FC<{ cam: V3; aim: V3; env?: number; fog?: [number, number]; spot?: V3; spotPower?: number; children: React.ReactNode }> = ({ cam, aim, env = 0.42, fog = [11, 21], spot = [-3, 9, 5], spotPower = 420, children }) => (
-  <ThreeCanvas width={1920} height={1080} camera={{ position: cam, fov: FOV, near: 0.1, far: 120 }} shadows>
+  <ThreeCanvas width={1920} height={1080} camera={{ position: cam, fov: FOV, near: 0.1, far: 120 }} shadows="percentage">
     <color attach="background" args={[STAGE]} />
     <fog attach="fog" args={[STAGE, ...fog]} />
     <Rig cam={cam} aim={aim} env={env} />

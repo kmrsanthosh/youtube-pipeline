@@ -1,6 +1,7 @@
 // The 3D bar scene: a Blender render of the data when there is one, else the same scene drawn live
 // with three.js. Values are HTML over the picture, pinned to the foot of each bar as the camera
 // moves, so the numbers stay crisp and stay with the thing they describe.
+import "../three-quiet";
 import { useThree } from "@react-three/fiber";
 import { ThreeCanvas } from "@remotion/three";
 import React from "react";
@@ -11,6 +12,7 @@ import { Cam, ease, useShot } from "../stage";
 import { C, sans, serif } from "../theme";
 import { GROW } from "../timing";
 import type { Bar, ShotData } from "../types";
+import { WHITE } from "./stage3d";
 
 type S = Extract<ShotData, { type: "scene3d" }>;
 const SPACING = 1.75;
@@ -37,9 +39,10 @@ const Labels: React.FC<{ bars: Bar[]; at: [number, number][] }> = ({ bars, at })
   );
 };
 
-const Title: React.FC<{ text: string | null }> = ({ text }) => {
+/** Dark ink on the Blender clip's light desk; `light` on our own dark one. */
+const Title: React.FC<{ text: string | null; light?: boolean }> = ({ text, light }) => {
   const { f } = useShot();
-  return text ? <div style={{ position: "absolute", left: 110, top: 84, width: 1500, fontFamily: serif, fontWeight: 600, fontSize: 72, lineHeight: 1.06, color: C.ink, opacity: ease(f, -4, 8) }}>{text}</div> : null;
+  return text ? <div style={{ position: "absolute", left: 110, top: 84, width: 1500, fontFamily: serif, fontWeight: 600, fontSize: 72, lineHeight: 1.06, color: light ? WHITE : C.ink, opacity: ease(f, -4, 8) }}>{text}</div> : null;
 };
 
 const NoteToValue: React.FC<{ note: string; bars: Bar[]; at: [number, number][] }> = ({ note, bars, at }) => {
@@ -90,7 +93,7 @@ const ThreeScene: React.FC<{ data: S; heading: string | null; note: string | nul
   return (
     <Cam push={0.4}>
       <div style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080 }}>
-        <ThreeCanvas width={1920} height={1080} camera={{ position: cam, fov: 36 }} shadows flat>
+        <ThreeCanvas width={1920} height={1080} camera={{ position: cam, fov: 36 }} shadows="percentage" flat>
           <Aim position={cam} at={aim} />
           <ambientLight intensity={1.15} color="#FFF3E0" />
           <directionalLight position={[-5, 9, 6]} intensity={2.1} color="#FFF1DA" castShadow shadow-mapSize-width={4096} shadow-mapSize-height={4096} shadow-radius={7} shadow-camera-left={-9} shadow-camera-right={9} shadow-camera-top={9} shadow-camera-bottom={-9} />
@@ -109,7 +112,7 @@ const ThreeScene: React.FC<{ data: S; heading: string | null; note: string | nul
           })}
         </ThreeCanvas>
       </div>
-      <Title text={heading} />
+      <Title text={heading} light />
       <Labels bars={data.bars} at={at} />
       {note ? <NoteToValue note={note} bars={data.bars} at={at} /> : null}
     </Cam>
