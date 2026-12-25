@@ -221,9 +221,9 @@ export class FakeLlm implements LlmClient {
           ],
           hook: "A two-minute walkthrough of creating a tagged note and exporting it, recorded on the real app, including the button the docs get wrong.",
           thumbnails: [
-            { words: "Docs say Save", claim: null, style: "number" },
-            { words: "Export in 7 clicks", claim: null, style: "number" },
-            { words: "Tested today", claim: null, style: "number" },
+            { words: "Docs say Save", claim: null, style: "object" },
+            { words: "Export in 7 clicks", claim: null, style: "object" },
+            { words: "Tested today", claim: null, style: "object" },
           ],
           tags: ["Notely tutorial", "export notes", "Notely tags"],
           searchPhrase: "notely export notes",
@@ -424,6 +424,13 @@ export class FakeLlm implements LlmClient {
           financeTopic: false,
           series: "How X Makes Money",
         });
+      case "thumbnail_judge": {
+        const count = new Set(all.match(/Thumbnail \d+, small/g)).size;
+        return done({
+          looks: Array.from({ length: count }, (_, i) => ({ thumbnail: i + 1, sees: "demo", question: "demo", readable: true, oneThing: true, misleads: null, score: 5, fix: null })),
+          pairs: [{ title: 1, thumbnail: 1, why: "demo" }, { title: 2, thumbnail: 2, why: "demo" }],
+        });
+      }
       case "owned":
         return done({
           newsletter: {

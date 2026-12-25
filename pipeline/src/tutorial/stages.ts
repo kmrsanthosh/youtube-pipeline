@@ -276,6 +276,7 @@ export const codifyStage: Stage = {
       chosenAngle: 0,
       structure: "walkthrough",
       workingTitle: `How to ${r.task} in ${r.tool}`,
+      thumbnail: "",
       titleShape: ctx.bible.title_shapes[0] ?? "",
       computedInsight: {
         question: "How many actions did the task really take?",

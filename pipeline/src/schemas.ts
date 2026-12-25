@@ -7,6 +7,8 @@ export const SlateLlm = z.object({
   topics: z.array(
     z.object({
       question: z.string().describe("The topic framed as a story question"),
+      title: z.string().describe("The YouTube title it would go out with, 30 to 55 characters").default(""),
+      thumbnail: z.string().describe("What the thumbnail shows: one real, recognisable thing or person, and at most four words").default(""),
       pitch: z.string(),
       lane: z.enum(["brand_decline", "fraud", "news_explainer", "hidden_mechanism", "tech_history", "business_model", "other"]),
       evergreen: z.boolean(),
@@ -137,6 +139,7 @@ export const OutlineLlm = z.object({
   chosenAngle: z.number().int().describe("Index into angles"),
   structure: z.string().describe("A structure id from the allowed list"),
   workingTitle: z.string(),
+  thumbnail: z.string().describe("The one picture that would sell this film beside its working title: a real thing or person that can be photographed, and at most four words").default(""),
   titleShape: z.string(),
   computedInsight: z.object({
     question: z.string(),
@@ -505,23 +508,38 @@ export const PackageLlm = z.object({
         shape: z.string(),
         why: z.string(),
         keptBy: z.string().describe("5 to 15 words copied exactly from the opening of the script that begin to keep this title's promise").default(""),
-        thumbnail: z.number().int().describe("Which thumbnail idea (1 to 3) this title belongs with").default(1),
+        thumbnail: z.number().int().describe("Which thumbnail idea (1 to 6) this title belongs with").default(1),
       }),
     )
-    .describe("Ten candidates"),
+    .describe("Twelve candidates, best first"),
   hook: z.string().describe("The description's opening paragraph: two or three sentences that make someone want to watch"),
   thumbnails: z
     .array(
       z.object({
-        words: z.string().describe("Two to four words, large on the thumbnail; empty for a photo that says it alone"),
-        claim: z.string().nullable().describe("Number claim id for the big number, or null"),
-        style: z.enum(["photo", "number", "quote_scrap", "object"]),
-        photo: z.string().nullable().describe("Photo style: the id of one of the film's photographs, from the list").default(null),
-        thing: z.enum(THINGS).nullable().describe("Object style: the one object that stands for the story, or null for the video's 3D scene").default(null),
-        mark: z.enum(["none", "cross", "circle"]).describe("Object style: crossed out, circled, or neither").default("none"),
+        idea: z.string().describe("What a stranger sees, and the question it puts in their head").default(""),
+        style: z.enum(["photo", "split", "board", "object"]),
+        words: z.string().describe("One to four words, large on the thumbnail; empty when the picture says it alone"),
+        claim: z.string().nullable().describe("Number claim id for a big figure above the words, or null"),
+        photos: z
+          .array(
+            z.object({
+              id: z.string().describe("A photograph from the list"),
+              x: z.number().describe("Centre of the subject, as a fraction of the width"),
+              y: z.number().describe("Centre of the subject, as a fraction of the height"),
+              height: z.number().describe("How much of the picture's height the subject takes, 0.05 to 1"),
+              width: z.number().describe("How much of the picture's width it takes, 0.05 to 1: all of a name on a sign, not a part of it"),
+            }),
+          )
+          .describe("photo: one; split: two, left then right; board: the main one first, then two or three others; object: none")
+          .default([]),
+        spotlight: z.boolean().describe("photo: everything but the subject goes dark and grey, for a busy picture").default(false),
+        mark: z.enum(["none", "circle", "arrow", "cross"]).describe("photo and object: at most one thing pointing at the subject").default("none"),
+        label: z.string().nullable().describe("photo: one or two words on a small tag tied to the subject, or null").default(null),
+        labels: z.array(z.string()).describe("split: one or two words for each side, or empty").default([]),
+        thing: z.enum(THINGS).nullable().describe("object: the drawn object, or null for the video's 3D scene").default(null),
       }),
     )
-    .describe("Three thumbnail ideas, different from each other"),
+    .describe("Six thumbnail ideas, different from each other"),
   searchPhrase: z.string().describe("The one search phrase this video should be found for, from the search list when one fits honestly"),
   summaryLine: z.string().describe("The description's first sentence, under 150 characters: plainly what the video is about, containing the search phrase or its key words"),
   tags: z.array(z.string()),
@@ -530,6 +548,33 @@ export const PackageLlm = z.object({
   financeTopic: z.boolean().describe("True if the video discusses stocks, investing or personal finance decisions"),
   series: z.string().nullable().describe("Which of the channel's series this belongs to (exact name), or null"),
 });
+
+/** A look at the drawn thumbnails, small, beside the titles. */
+export const ThumbnailJudgeLlm = z.object({
+  looks: z.array(
+    z.object({
+      thumbnail: z.number().int().describe("The thumbnail's number"),
+      sees: z.string(),
+      question: z.string(),
+      readable: z.boolean(),
+      oneThing: z.boolean(),
+      misleads: z.string().nullable(),
+      score: z.number(),
+      fix: z
+        .object({
+          words: z.string().nullable().describe("New words, an empty string for none, or null to keep them"),
+          dropFigure: z.boolean(),
+          dropLabel: z.boolean(),
+          mark: z.enum(["none", "circle", "arrow", "cross"]).nullable(),
+          spotlight: z.boolean().nullable(),
+          subject: z.object({ x: z.number(), y: z.number(), height: z.number(), width: z.number() }).nullable(),
+        })
+        .nullable(),
+    }),
+  ),
+  pairs: z.array(z.object({ title: z.number().int().describe("The title's number"), thumbnail: z.number().int(), why: z.string() })).describe("The three best pairs, best first"),
+});
+export type ThumbnailJudge = z.infer<typeof ThumbnailJudgeLlm>;
 
 /** videos/<id>/sponsor.json, written by you when a brand paid for the video. */
 export const SponsorSchema = z.object({
@@ -542,7 +587,7 @@ export const SponsorSchema = z.object({
 export const PackageSchema = z.object({
   titles: z.array(z.object({ title: z.string(), shape: z.string(), score: z.number(), problems: z.array(z.string()) })),
   chosen: z.array(z.string()).describe("Up to three titles for YouTube's A/B test; the first is the upload title"),
-  thumbnails: z.array(z.object({ file: z.string(), words: z.string(), display: z.string().nullable(), style: z.string() })),
+  thumbnails: z.array(z.object({ file: z.string(), words: z.string(), display: z.string().nullable(), style: z.string() })).describe("Best first; each belongs to the title in the same place in chosen"),
   description: z.string(),
   tags: z.array(z.string()),
   chapters: z.array(z.object({ at: z.string(), title: z.string() })),
@@ -556,7 +601,7 @@ export const PackageSchema = z.object({
   playlistId: z.string().nullable(),
   /** Discovery: the phrase the video targets, its hashtags, a comment to pin, and the search list used. */
   searchPhrase: z.string().default(""),
-  /** For each chosen title, the thumbnail (1 to 3) it is tested with. */
+  /** For each chosen title, the thumbnail (1 to 3) it is tested with. In order since December 25, 2026. */
   pairs: z.array(z.number().int()).default([]),
   hashtags: z.array(z.string()).default([]),
   pinnedComment: z.string().default(""),

@@ -162,6 +162,7 @@ function outlineMarkdown(o: Outline): string {
     ``,
     `**Structure:** ${o.structure} · **Title shape:** ${o.titleShape}`,
     ``,
+    ...(o.thumbnail ? [`**Thumbnail:** ${o.thumbnail}`, ``] : []),
     `**Thesis:** ${angle?.thesis ?? ""}`,
     `**Hook:** ${angle?.hook ?? ""}`,
     `**Strongest evidence against it:** ${angle?.against || "(none given)"}`,

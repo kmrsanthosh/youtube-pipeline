@@ -69,6 +69,7 @@ export const makeVisualPlanStage = (images: () => ImageSearch | null = () => nul
       openShots: Math.round(v.opening.seconds / v.opening.average),
       maxShot: v.shotSeconds[1],
       types: v.enabledTypes.join(", "),
+      thumbnail: outline.thumbnail || "(none planned)",
       max3d: MAX_3D,
       things: THINGS.join(", "),
       minReal: Math.round(v.minRealShare * 100),

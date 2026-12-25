@@ -244,15 +244,18 @@ The demo docs say "Save" but the app's button is "Save note". The explorer hits 
 ### After checkpoint C, the rest runs by itself
 
 **package** writes everything the upload needs into `package/`:
-- **Titles:** ten candidates, checked in code. A title is rejected for:
+- **Titles:** twelve candidates, checked in code. A title is rejected for:
   - a repeated template (one of the last 30 titles with only the names swapped);
   - the same opening words as a recent title;
   - the same title shape as the last video;
   - alarm words, shouting capitals or exclamation marks;
   - any number that isn't in the research.
 
-  The best three clean titles are set aside for YouTube's built-in title test.
-- **Thumbnails:** three, rendered in the house style (a big number on a card, a few words on strips of paper, or the Blender scene with words beside it).
+  The best eight clean titles go to the judge below.
+- **Thumbnails:** six ideas are drawn from the film's own photographs (`package/thumbnail-ideas/`), then:
+  - a judge (`prompts/thumbnail-judge.md`, same model) sees them at sidebar size before it learns what the film is about, scores them, and may ask for one round of corrections;
+  - it picks the three best title and thumbnail pairs. Code refuses a picture that misleads or only repeats its title;
+  - `thumbnail-1.png` always belongs to the first title, which is the one uploaded. The verdicts are in `package/thumbnail-judge.json`.
 - **Description:** a hook, chapters timed from the narration (they follow YouTube's rules: first at 0:00, at least three, 10 seconds apart), sources, credits from the license ledger, links, the AI disclosure line, and "not financial advice" on finance topics.
 - **Also:** tags, the caption file, the upload flags, and `studio-checklist.md` for the settings that have no API.
 
@@ -448,11 +451,12 @@ The rules follow [the research note](../research_notes/YouTube%20discovery/how_v
 - **Search demand:** before the outline, the pipeline reads YouTube's own search suggestions for the topic, i.e. what people actually type (`package/search-demand.json`). The film answers one of those questions, and the packager targets the same one.
 - **Who ranks now (optional):** with a free YouTube Data API key in `YOUTUBE_API_KEY`, the pipeline also reads the first page for the six best phrases (views, age, and how many small channels rank), and prefers phrases a new channel can win.
 - **The promise:** each title must point to the exact words in the opening that start to keep it. Titles that can't are ranked lower.
-- **Photo thumbnails:** one real thing from the film on a dark ground, with a few words or none, as the genre's best channels do ([what fern does](../research_notes/YouTube%20discovery/fern_channel_study_2026-12.md)).
+- **Thumbnails:** one large, real subject and at most four boxed words, in one of four layouts: photo (with a spotlight, ring, arrow or tag), split, board, object. The rules come from [1,298 videos of fern, Mustard, Half as Interesting and MKBHD](../research_notes/YouTube%20discovery/title_thumbnail_study_2026-12.md), where the subject decided far more than the look.
+- **Packaged first:** the scout gives every topic a title and a thumbnail idea, the outline settles both before the story is planned, and the visual plan fetches the photographs for them.
 - **Title tests:** three titles that differ in idea, each paired with its own thumbnail. YouTube picks the winner by watch time, once the video is public.
 - **After publishing:** `analytics` lists the searches that brought viewers, and which of their words the description never uses.
-- **Titles:** 60 characters at most, ideally 30 to 50. At least half the candidates use the search phrase's words early. Titles that name the subject rank higher among those that pass the checks.
-- **Trouble and figures:** a title says plainly when something is in trouble, if the film shows it, and leaves figures to the thumbnail (titles with a figure rank two places lower). "X vs. Y" is only for films that give both sides real time.
+- **Titles:** 60 characters at most, ideally 30 to 55. At least half the candidates use the search phrase's words early. Titles that name the subject rank higher among those that pass the checks.
+- **Trouble and figures:** a title says plainly when something is in trouble, if the film shows it, and may use a figure when the figure is the surprise. "X vs. Y" is only for films that give both sides real time.
 - **Description:** it opens with a plain summary line containing the search phrase (search results show the first ~150 characters), then the narrator's hook, the chapters and the sources. Three specific hashtags go at the end.
 - **Tags:** the search phrase, its variants and the names involved, kept under YouTube's 500-character limit.
 - **Translations:** the title and description are uploaded translated (`publish.localizations`, default `es, pt, fr, de, hi`). Names, numbers, sources and disclosures stay as written.

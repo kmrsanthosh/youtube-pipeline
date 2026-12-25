@@ -90,6 +90,7 @@ function slateMarkdown(slate: (Slate["topics"][number] & { ev: number })[], date
     lines.push(
       `## ${i + 1}. ${t.question}  (score ${t.ev}${t.exploration ? ", exploration slot" : ""})`,
       "",
+      ...(t.title ? [`**Title:** ${t.title}`, "", `**Thumbnail:** ${t.thumbnail}`, ""] : []),
       t.pitch,
       "",
       `*Lane:* ${t.lane.replace(/_/g, " ")} · *${t.evergreen ? "Evergreen" : "News-pegged"}*`,

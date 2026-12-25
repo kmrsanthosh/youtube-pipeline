@@ -102,7 +102,8 @@ describe("photographs", () => {
 
 describe("packaging", () => {
   it("keeps a photograph and where its subject is", () => {
-    expect(thumbnailProps({ words: "", display: null, style: "photo", focus: { x: 0.3, y: 0.5 }, mark: "circle" }, "shot-0.jpg", "s")).toMatchObject({ style: "photo", image: "shot-0.jpg", focus: { x: 0.3, y: 0.5 }, mark: "circle" });
+    const photo = { file: "assets/photos/v1.jpg", width: 3840, height: 2560, focus: { x: 0.3, y: 0.5 }, subject: 0.4 };
+    expect(thumbnailProps({ words: "", display: null, style: "photo", photos: [photo], mark: "circle" }, null, "s", ["pic.jpg"])).toMatchObject({ style: "photo", pics: [{ src: "pic.jpg", focus: { x: 0.3, y: 0.5 }, subject: 0.4 }], mark: "circle" });
   });
   it("needs a real link for a sponsor", () => {
     expect(SponsorSchema.safeParse({ name: "Odoo", line: "Try it", url: "odoo" }).success).toBe(false);

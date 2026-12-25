@@ -1,22 +1,18 @@
 // Stage 11: package. Titles (checked in code for templates, alarm words and untraced numbers),
-// three thumbnails rendered in the house style, a description with real chapter timestamps,
+// six thumbnail ideas drawn and looked at (thumbnails.ts), the three best pairs, a description with real chapter timestamps,
 // sources and credits, the upload flags, and the Studio checklist for what has no API.
 import { DVIDS_NOTE } from "../adapters/dvids";
 import { COVERR_CREDIT } from "../adapters/stock-video";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { formatValue } from "../checks/format";
-import { filmShots, pictureLedger } from "../core/film";
+import { pictureLedger } from "../core/film";
 import { sourceName } from "./render";
-import { imageSize } from "./assets";
 import { insightClaims } from "../checks/insight";
 import { stopsTheRun } from "../core/llm-call";
 import { untracedNumbers } from "../checks/numbers";
 import { chapterStamp, titleProblems, validChapters } from "../checks/titles";
-import { CHROMIUM_OPTIONS, prepareRenderBrowser } from "../core/gpu";
 import { log } from "../core/log";
-import { ffmpeg } from "../core/media";
 import { channelBrief, loadPrompt } from "../core/prompts";
 import type { Stage, StageContext, StageOutcome } from "../core/runner";
 import {
@@ -30,11 +26,10 @@ import {
   type Package,
 } from "../schemas";
 import { FINAL_FILES } from "./qa";
+import { choosePairs, corrected, judgeThumbnails, MAX_IDEAS, renderThumbnails, showPhotos, thumbnailPhotos, unit, type DrawnThumb, type ThumbSpec } from "./thumbnails";
 import { demandFor, subjects, type SearchSuggest } from "../adapters/search-demand";
 import { describeField, type SearchField } from "../adapters/search-gap";
 import { LocalizationLlm } from "../schemas";
-
-const ENTRY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "render", "index.ts");
 
 export function makePackageStage(suggest: SearchSuggest | null, field: SearchField | null = null): Stage {
   return { ...packageStage, run: (ctx) => runPackage(ctx, suggest, field) };
@@ -44,7 +39,7 @@ export const packageStage: Stage = {
   name: "package",
   inputs: () => ["dossier.json", "outline.json", "script.json", "voice/timings.json", "assets/ledger.json", ...FINAL_FILES],
   outputs: ["package/package.json", "package/description.txt", "package/studio-checklist.md"],
-  prompts: ["package"],
+  prompts: ["package", "thumbnail-judge"],
   configKeys: ["links"],
   // When and whether it uploads says nothing about the package: changing a slot must not rewrite titles.
   extraHash: (ctx) => JSON.stringify([{ ...ctx.config.publish, auto: undefined, schedule: undefined }, ctx.store.state().approvals.C ?? null, ...(ctx.store.has("sponsor.json") ? [ctx.store.readText("sponsor.json")] : [])]),
@@ -80,7 +75,8 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, fiel
       hook: angle?.hook ?? "",
       insight: `${outline.computedInsight.question} = ${outline.computedInsight.result.toFixed(1)} ${outline.computedInsight.resultUnit}`,
       claims: dossier.claims.filter((c) => c.value !== null).map((c) => `${c.id} | ${c.value} ${c.unit ?? ""} | ${c.text}`).join("\n"),
-      photographs: photos.size ? [...photos].map(([id, p]) => `- ${id}: ${p.says}`).join("\n") : "(none large enough: don't use the photo style)",
+      thumbnailPlan: outline.thumbnail || "(none)",
+      photographs: photos.size ? "They follow below, each with its id." : "(none large enough: use the object style)",
       firstPages: demand?.field?.length ? describeField(demand.field) : "(not available)",
       searchPhrases: demand?.phrases.length ? demand.phrases.map((p) => `- ${p}`).join("\n") : "(not available: write the phrase a curious viewer would type)",
     });
@@ -88,11 +84,11 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, fiel
       role: "packager",
       label: "package",
       system: channelBrief(bible) + "\n\n" + prompt.text,
-      input: [{ type: "text", text: `Opening of the script:\n${script.paragraphs.slice(0, 3).map((p) => p.text).join("\n\n")}` }, { type: "text", text: "Package the video." }],
+      input: [{ type: "text", text: `Opening of the script:\n${script.paragraphs.slice(0, 3).map((p) => p.text).join("\n\n")}` }, ...(bible.kind === "tutorial" ? [] : await showPhotos(ctx, photos)), { type: "text", text: "Package the video." }],
       output: { name: "package", schema: PackageLlm },
     });
 
-    // Titles: code checks; the model's order breaks ties; the first three clean ones go to the A/B test.
+    // Titles: code checks; the model's order breaks ties; the best eight clean ones go to the judge with the thumbnails.
     const own = [...dossier.claims, ...insightClaims(outline.computedInsight)];
     const names = subjects(dossier.topic);
     const tutorialRun = bible.kind === "tutorial";
@@ -102,15 +98,63 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, fiel
       if (history.at(-1) && t.shape === history.at(-1)!.titleShape) problems.push(SAME_SHAPE);
       const early = !tutorialRun && opening.length > 0 && !keepsPromise(t.keptBy, opening);
       if (early) log.warn(`title "${t.title}": the opening doesn't show where its promise is kept`);
-      // Titles with a figure drew about a fifth fewer views in the 2026 channel study: worth two places, not a rejection.
-      const figure = !tutorialRun && /\d/.test(t.title);
-      return { title: t.title, shape: t.shape, thumbnail: t.thumbnail, score: 10 - i - problems.length * 5 - (early ? 3 : 0) - (figure ? 2 : 0) + discoveryScore(t.title, names, out.searchPhrase), problems };
+      return { title: t.title, shape: t.shape, thumbnail: t.thumbnail, score: 10 - i - problems.length * 5 - (early ? 3 : 0) + discoveryScore(t.title, names, out.searchPhrase), problems };
     });
     const clean = usableTitles(titles);
     if (clean[0]?.problems.length) log.warn("package: every clean title has the same shape as the last video's; consider rewriting one");
     if (!clean.length) throw new Error(`every title candidate failed the checks:\n${titles.map((t) => `- ${t.title}: ${t.problems.join("; ")}`).join("\n")}`);
-    const picked = testTrio(clean);
-    let chosen = picked.map((t) => t.title);
+
+    // Thumbnails: every idea drawn, looked at beside the titles, put right once, and the best three pairs kept.
+    const shots = tutorialRun ? ["record/final.png", ...(store.has("record/recording.json") ? store.readJson<{ steps: { screenshot: string }[] }>("record/recording.json").steps.map((s) => s.screenshot).reverse() : [])] : [];
+    const kept = out.thumbnails.map((t, i) => ({ t, n: i + 1 })).filter(({ t }) => {
+      const loose = tutorialRun ? [] : untracedNumbers([t.words, t.label ?? "", ...t.labels].join(" "), own);
+      if (loose.length) log.warn(`thumbnail "${t.words}" left out: ${loose.join(", ")} is in no claim`);
+      return !loose.length;
+    }).slice(0, tutorialRun ? 3 : MAX_IDEAS);
+    const specs = kept.map(({ t }, i): ThumbSpec => {
+      const c = t.claim ? dossier.claims.find((x) => x.id === t.claim && x.value !== null) : undefined;
+      const words = t.words.split(/\s+/).slice(0, 4).join(" ");
+      if (tutorialRun) return { words, display: null, style: "screen", image: shots[i] ?? shots[0] ?? null, tool: store.has("request.json") ? store.readJson<{ tool: string }>("request.json").tool : "" };
+      const pics = t.photos.flatMap((p) => {
+        const f = photos.get(p.id);
+        return f ? [{ file: f.file, width: f.width, height: f.height, focus: { x: unit(p.x), y: unit(p.y) }, subject: unit(p.height), wide: unit(p.width) }] : [];
+      });
+      // A layout short of a photograph falls back to the next one that can be drawn.
+      const style = t.style === "split" && pics.length < 2 ? "photo" : t.style === "board" && pics.length < 2 ? "photo" : t.style;
+      return { words, display: c ? formatValue(c.value!, c.unit) : null, claim: c?.id ?? null, style: style !== "object" && !pics.length ? "object" : style, photos: style === "object" ? [] : pics.slice(0, style === "photo" ? 1 : style === "split" ? 2 : 4), spotlight: t.spotlight, label: t.label, labels: t.labels.slice(0, 2), thing: t.thing, mark: t.mark };
+    });
+    // Drawings from an earlier packaging would sit beside the new ones and look chosen.
+    fs.rmSync(store.path("package/thumbnail-ideas"), { recursive: true, force: true });
+    for (const f of ["thumbnail-1.png", "thumbnail-2.png", "thumbnail-3.png", "thumbnail-judge.json"]) fs.rmSync(store.path(`package/${f}`), { force: true });
+    let pairs: { title: string; thumb: number }[] = [];
+    let thumbs: DrawnThumb[];
+    if (tutorialRun) thumbs = await renderThumbnails(ctx, specs, "package/thumbnail-ideas");
+    else {
+      thumbs = await renderThumbnails(ctx, specs, "package/thumbnail-ideas");
+      const ranked = testTrio(clean, 8).map((t) => ({ title: t.title, thumbnail: kept.findIndex((k) => k.n === t.thumbnail) + 1 }));
+      const about = (drawn: ThumbSpec[]) => `${angle?.thesis ?? ""}\n\nThe film opens: ${opening}\n\nThe figures drawn: ${drawn.map((s, i) => (s.claim ? `thumbnail ${i + 1}: ${s.display} = ${dossier.claims.find((c) => c.id === s.claim)?.text}` : "")).filter(Boolean).join("; ") || "none"}`;
+      let judge = thumbs.length ? await judgeThumbnails(ctx, ranked.map((t) => t.title), thumbs, about(specs), "") : null;
+      // One round of corrections. The old drawings stay in the running: a correction isn't always better.
+      const better = (judge?.looks ?? []).flatMap((l) => {
+        const spec = specs[l.thumbnail - 1];
+        const next = spec && corrected(spec, l.fix, own);
+        return next ? [next] : [];
+      });
+      if (better.length) {
+        const again = await renderThumbnails(ctx, better, "package/thumbnail-ideas", thumbs.length);
+        const second = await judgeThumbnails(ctx, ranked.map((t) => t.title), [...thumbs, ...again], about([...specs, ...better]), " (after fixes)");
+        if (second) [thumbs, judge] = [[...thumbs, ...again], second];
+      }
+      if (judge) store.writeJson("package/thumbnail-judge.json", { titles: ranked.map((t) => t.title), thumbnails: thumbs, ...judge });
+      pairs = choosePairs(ranked, thumbs, judge);
+      if (!pairs.length) throw new Error("no thumbnail can be used: every idea was left out or misleads (see package/thumbnail-judge.json)");
+    }
+    const final = (tutorialRun ? thumbs : pairs.map((p) => thumbs[p.thumb]!)).map((t, i) => {
+      const file = `package/thumbnail-${i + 1}.png`;
+      fs.copyFileSync(store.path(t.file), store.path(file));
+      return { ...t, file };
+    });
+    let chosen = tutorialRun ? testTrio(clean).map((t) => t.title) : pairs.map((p) => p.title);
     // Tutorials: numbered series per tool ("Notely #2: ..."), assigned once and kept.
     const tutorial = bible.kind === "tutorial" && store.has("request.json") ? store.readJson<{ tool: string; task: string }>("request.json") : null;
     if (tutorial) {
@@ -180,25 +224,10 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, fiel
     const series = out.series && bible.series.includes(out.series) ? out.series : null;
     const playlistId = (series && config.publish.playlists[series]) || null;
 
-    // Thumbnails.
-    const shots = tutorial ? ["record/final.png", ...(store.has("record/recording.json") ? store.readJson<{ steps: { screenshot: string }[] }>("record/recording.json").steps.map((s) => s.screenshot).reverse() : [])] : [];
-    const thumbs = await renderThumbnails(ctx, out.thumbnails.filter((t) => {
-      const loose = tutorial ? [] : untracedNumbers(t.words, own);
-      if (loose.length) log.warn(`thumbnail "${t.words}" left out: ${loose.join(", ")} is in no claim`);
-      return !loose.length;
-    }).slice(0, 3).map((t, i) => {
-      const c = t.claim ? dossier.claims.find((x) => x.id === t.claim && x.value !== null) : undefined;
-      const words = t.words.split(/\s+/).slice(0, 4).join(" ");
-      const photo = t.style === "photo" ? photos.get(t.photo ?? "") : undefined;
-      if (photo) return { words, display: c ? formatValue(c.value!, c.unit) : null, claim: c?.id ?? null, style: "photo", image: photo.file, focus: photo.focus, mark: t.mark === "circle" ? "circle" : "none" };
-      if (tutorial) return { words, display: null, style: "screen", image: shots[i] ?? shots[0] ?? null, tool: tutorial.tool };
-      return { words, display: c ? formatValue(c.value!, c.unit) : null, claim: c?.id ?? null, style: t.style === "photo" ? "object" : t.style, thing: t.thing, mark: t.mark };
-    }));
-
     const pkg: Package = {
       titles,
       chosen,
-      thumbnails: thumbs,
+      thumbnails: final,
       description,
       tags: fitTags([out.searchPhrase, ...out.tags, ...names]),
       chapters,
@@ -207,7 +236,7 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, fiel
       defaultLanguage: config.publish.defaultLanguage,
       playlistId,
       searchPhrase: out.searchPhrase,
-      pairs: tutorial ? [] : picked.map((t) => t.thumbnail),
+      pairs: tutorial ? [] : pairs.map((_, i) => i + 1),
       hashtags,
       pinnedComment: out.pinnedComment,
       localizations: await localize(ctx, chosen[0]!, out.summaryLine, out.hook, chapters, description),
@@ -217,7 +246,7 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, fiel
     fs.copyFileSync(store.path("voice/captions.srt"), store.path("package/captions.srt"));
     store.writeText("package/studio-checklist.md", studioChecklist(store.id, pkg));
     const langs = Object.keys(pkg.localizations);
-    return { status: "done", message: `title: "${chosen[0]}"; search phrase "${out.searchPhrase}"; ${thumbs.length} thumbnails; ${chapters.length} chapters${langs.length ? `; translated into ${langs.join(", ")}` : ""}` };
+    return { status: "done", message: `title: "${chosen[0]}"; search phrase "${out.searchPhrase}"; ${final.length} thumbnails${tutorial ? "" : ` from ${thumbs.length} drawn`}; ${chapters.length} chapters${langs.length ? `; translated into ${langs.join(", ")}` : ""}` };
 }
 
 /** YouTube counts bytes, not letters: Hindi takes three for each. A longer one makes the whole upload fail. */
@@ -254,7 +283,7 @@ const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}$%]+/gu, " ").
 export const keepsPromise = (keptBy: string, opening: string) => plain(keptBy).split(" ").length >= 4 && ` ${plain(opening)} `.includes(` ${plain(keptBy)} `);
 
 /** The three titles for Test & Compare: the best one, then the best that differ from it. Near-copies make YouTube's test end without a winner. */
-export function testTrio<T extends { title: string; shape: string }>(ranked: T[]): T[] {
+export function testTrio<T extends { title: string; shape: string }>(ranked: T[], count = 3): T[] {
   const out: T[] = [];
   const words = (s: string) => new Set(plain(s).split(" ").filter((w) => w.length > 3));
   const alike = (a: string, b: string) => {
@@ -262,7 +291,7 @@ export function testTrio<T extends { title: string; shape: string }>(ranked: T[]
     return [...x].filter((w) => y.has(w)).length / Math.max(1, Math.min(x.size, y.size));
   };
   for (const strict of [true, false]) for (const t of ranked) {
-    if (out.length >= 3 || out.includes(t)) continue;
+    if (out.length >= count || out.includes(t)) continue;
     if (!strict || out.every((o) => alike(o.title, t.title) < 0.7)) out.push(t);
   }
   return out;
@@ -271,8 +300,9 @@ export function testTrio<T extends { title: string; shape: string }>(ranked: T[]
 /** Titles that name what viewers search for rank higher among clean candidates. */
 export function discoveryScore(title: string, names: string[], phrase: string): number {
   const t = title.toLowerCase();
-  // Short titles are read whole on a phone; the genre's big channels average 30 to 50 characters.
-  let score = title.length <= 50 ? 1 : 0;
+  // A tie-break: read whole on a phone, and long enough to say what happened. In 1,298 videos from four
+  // channels, titles under 30 characters did a little worse than the same channel's others.
+  let score = title.length >= 30 && title.length <= 55 ? 1 : 0;
   if (names.some((n) => t.includes(n.toLowerCase()))) score += 2;
   const words = phrase.toLowerCase().split(/\s+/).filter((w) => w.length > 3);
   if (words.length && words.filter((w) => t.includes(w)).length / words.length >= 0.6) score += 2;
@@ -341,70 +371,7 @@ async function localize(ctx: StageContext, title: string, summaryLine: string, h
   }
 }
 
-/** A big number may only stand beside a 3D scene that draws that very number: this year's total over 2021's stacks is a false picture. */
-export const sceneFits = (claim: string | null | undefined, drawn: string[]) => !claim || drawn.includes(claim);
-
-/** Photographs in the film that can carry a thumbnail: real, large, wide, and of the subject itself. */
-export function thumbnailPhotos(ctx: StageContext): Map<string, { file: string; says: string; focus: { x: number; y: number } }> {
-  const { store } = ctx;
-  const out = new Map<string, { file: string; says: string; focus: { x: number; y: number } }>();
-  if (!store.has("shots.json")) return out;
-  const ledger = new Map(pictureLedger(store).map((e) => [e.id, e]));
-  for (const s of filmShots(store)) {
-    const e = s.type === "photo" ? ledger.get(s.assets[0] ?? "") : undefined;
-    const size = e?.kind === "photo" && e.file && store.has(e.file) ? imageSize(fs.readFileSync(store.path(e.file))) : null;
-    if (!e?.file || !size || size.width < 1280 || size.height < 720) continue;
-    out.set(s.id, { file: e.file, says: `${s.caption ?? s.photoQuery ?? ""} (${e.attribution ?? e.license})`, focus: s.focus ?? { x: 0.5, y: 0.45 } });
-  }
-  return out;
-}
-
-type ThumbSpec = { focus?: { x: number; y: number }; claim?: string | null; words: string; display: string | null; style: string; image?: string | null; tool?: string; thing?: string | null; mark?: string | null };
-
-/** An "object" thumbnail shows its cut-out, or the video's 3D scene; with neither, the number. */
-export const thumbnailProps = (s: ThumbSpec, image: string | null, seed: string) => ({
-  words: s.words, display: s.display, tool: s.tool ?? "", style: s.style === "object" && !image && !s.thing ? "number" : s.style, thing: s.thing ?? null, mark: s.mark ?? "none", image, seed, focus: s.focus ?? null,
-});
-
-async function renderThumbnails(ctx: StageContext, specs: ThumbSpec[]) {
-  const { store } = ctx;
-  const pub = store.path("render-public");
-  fs.rmSync(pub, { recursive: true, force: true });
-  fs.mkdirSync(pub, { recursive: true });
-  // A still of the Blender scene, if the video has one, for the "object" thumbnail.
-  let image: string | null = null;
-  const [scene, clip] = Object.entries(store.has("scenes3d/index.json") ? store.readJson<Record<string, string>>("scenes3d/index.json") : {})[0] ?? [];
-  const drawn = scene && store.has("shots.json") ? (filmShots(store).find((s) => s.id === scene)?.claims ?? []) : [];
-  if (clip) {
-    await ffmpeg(["-sseof", "-0.5", "-i", store.path(clip), "-frames:v", "1", "-c:v", "png", path.join(pub, "scene.png")]);
-    image = "scene.png";
-  }
-  // Every image goes into the public folder before bundling: the bundle serves only what's there then.
-  const images = specs.map((s, i) => {
-    if (s.image && store.has(s.image)) {
-      const name = `shot-${i}${path.extname(s.image)}`;
-      fs.copyFileSync(store.path(s.image), path.join(pub, name));
-      return name;
-    }
-    return sceneFits(s.claim, drawn) ? image : null;
-  });
-  const { bundle } = await import("@remotion/bundler");
-  const { renderStill, selectComposition } = await import("@remotion/renderer");
-  await prepareRenderBrowser(ctx.config);
-  const serveUrl = await bundle({ entryPoint: ENTRY, publicDir: pub });
-  const out: { file: string; words: string; display: string | null; style: string }[] = [];
-  for (const [i, s] of specs.entries()) {
-    const img = images[i] ?? null;
-    const props = thumbnailProps(s, img, `${store.id}-${i}`);
-    const composition = await selectComposition({ serveUrl, id: "Thumbnail", inputProps: props, chromiumOptions: CHROMIUM_OPTIONS });
-    const file = `package/thumbnail-${i + 1}.png`;
-    fs.mkdirSync(store.path("package"), { recursive: true });
-    await renderStill({ serveUrl, composition, inputProps: props, output: store.path(file), imageFormat: "png", chromiumOptions: CHROMIUM_OPTIONS });
-    out.push({ file, words: s.words, display: s.display, style: props.style });
-  }
-  fs.rmSync(pub, { recursive: true, force: true });
-  return out;
-}
+export { sceneFits, thumbnailPhotos, thumbnailProps } from "./thumbnails";
 
 function studioChecklist(id: string, p: Package): string {
   return [
