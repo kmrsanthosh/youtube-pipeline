@@ -14,7 +14,7 @@ const states = (done: readonly string[], more: Record<string, { status: "waiting
 const upTo = (stage: (typeof STAGE_NAMES)[number]) => STAGE_NAMES.slice(0, STAGE_NAMES.indexOf(stage));
 const live = (stage: string | null, secondsAgo: number, p: number | null = null) => ({ pid: 1, since: at, stage, stageSince: new Date(NOW - secondsAgo * 1000).toISOString(), progress: p, note: null, beat: at });
 const base = { names: STAGE_NAMES, timings: [], filmMinutes: 10, estimate: estimator([]), now: NOW };
-const say = (t: ReturnType<typeof track>, more: Partial<Parameters<typeof nextStep>[0]> = {}) => nextStep({ sample: false, track: t, live: false, published: null, shortPublished: null, hasShort: true, hasAnalytics: false, now: NOW, ...more });
+const say = (t: ReturnType<typeof track>, more: Partial<Parameters<typeof nextStep>[0]> = {}) => nextStep({ sample: false, track: t, live: false, published: null, shorts: [{ n: 1, published: null }], hasAnalytics: false, now: NOW, ...more });
 
 describe("control panel: phases", () => {
   it("cover every step once, in the pipeline's order, and every step has a label", () => {
@@ -99,9 +99,14 @@ describe("control panel: the next step", () => {
     const past = { publishAt: "2026-12-20T15:00:00Z" };
     expect(say(done).title).toBe("Publish it");
     expect(say(done, { published: past }).title).toBe("Upload the Short");
-    expect(say(done, { published: { publishAt: "2026-12-27T15:00:00Z" }, shortPublished: past }).who).toBe("wait");
-    expect(say(done, { published: past, shortPublished: past }).title).toBe("Pull analytics");
-    expect(say(done, { published: past, shortPublished: past, hasAnalytics: true }).who).toBe("done");
+    const [none, one, both] = [[null, null], [past, null], [past, past]].map((x) => x.map((published, i) => ({ n: i + 1, published })));
+    expect(say(done, { published: past, shorts: none }).title).toBe("Upload the Shorts");
+    expect(say(done, { published: past, shorts: one }).title).toBe("Upload Short 2");
+    expect(say(done, { published: past, shorts: [one![0]!, { n: 2, published: { ...past, problem: "YouTube rejected it." } }] }).detail).toBe("Short 2: YouTube rejected it.");
+    expect(say(done, { published: { publishAt: "2026-12-27T15:00:00Z" }, shorts: both }).who).toBe("wait");
+    expect(say(done, { published: past, shorts: both }).title).toBe("Pull analytics");
+    expect(say(done, { published: past, shorts: [] }).title).toBe("Pull analytics");
+    expect(say(done, { published: past, shorts: both, hasAnalytics: true }).who).toBe("done");
     expect(say(done, { sample: true }).title).toBe("Test copy");
   });
 });

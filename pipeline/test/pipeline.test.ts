@@ -18,7 +18,8 @@ beforeAll(() => {
   process.env.PIPELINE_QUIET = "1";
   dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pipeline-test-"));
   const base = loadConfig(ROOT);
-  config = { ...base, script: { ...base.script, minWords: 100 } };
+  // These tests walk through the approvals, which the channel itself skips.
+  config = { ...base, script: { ...base.script, minWords: 100 }, checkpoints: { A: "manual", B: "manual", C: "manual" } };
 });
 afterAll(() => fs.rmSync(dataRoot, { recursive: true, force: true }));
 
@@ -112,6 +113,23 @@ describe("documentary pipeline (demo fixtures)", () => {
     const outline = next.readJson<{ structure: string }>("outline.json");
     expect(outline.structure).not.toBe("follow_the_money");
   });
+
+  it("goes past the script by itself when every check passed, and stops when one didn't", async () => {
+    const auto = (s: VideoStore) => {
+      const { ctx } = ctxFor(s);
+      return { ...ctx, config: { ...ctx.config, checkpoints: { ...ctx.config.checkpoints, B: "auto" as const } } };
+    };
+    const own = path.join(dataRoot, "hands-off"); // no earlier film to be compared with
+    const s = VideoStore.create(own, "How does Northgate Wholesale really make money?", null);
+    expect(await runVideo(auto(s), { until: "export" })).toMatchObject({ stopped: "until", stage: "export" });
+    expect(s.state().approvals.B).toMatchObject({ mode: "auto" });
+
+    // The same story again: nobody reads it, so the check that it repeats an earlier script has to hold it.
+    const again = VideoStore.create(own, "How does Northgate Wholesale make its money?", null);
+    expect(await runVideo(auto(again), { until: "export" })).toMatchObject({ stopped: "waiting", stage: "review" });
+    expect(again.read("factcheck.json", FactcheckSchema).issues).toMatchObject([{ type: "similar_to_past_script", severity: "block" }]);
+    expect(again.state().approvals.B).toBeUndefined();
+  }, 30_000);
 
   it("refuses approval while blocking issues remain, unless overridden", () => {
     const s = VideoStore.create(dataRoot, "blocked example", null);

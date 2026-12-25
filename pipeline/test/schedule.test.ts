@@ -7,6 +7,7 @@ import { nextSlot, videoSlots, type Slot } from "../src/core/schedule";
 
 const NY = "America/New_York";
 const sunday: Slot = { day: "sunday", time: "10:00" };
+const tuesday: Slot = { day: "tuesday", time: "16:00" };
 const friday: Slot = { day: "friday", time: "16:00" };
 const next = (s: Slot, after: string, taken: string[] = []) => nextSlot(s, NY, new Date(after), taken).toISOString();
 
@@ -44,19 +45,25 @@ describe("publish schedule", () => {
     expect(next({ day: "friday", time: "22:00" }, "2027-01-09T02:00:00Z")).toBe("2027-01-09T03:00:00.000Z");
   });
 
-  it("gives each video its own week, with its Short after it", () => {
+  it("gives each video its own week, with its Shorts after it", () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "slots-"));
-    const s = { timeZone: NY, video: sunday, short: friday };
+    const s = { timeZone: NY, video: sunday, shorts: [tuesday, friday] };
     const now = new Date("2026-12-23T00:00:00Z");
-    expect(videoSlots(root, "a", s, now)).toEqual({ video: "2026-12-27T15:00:00.000Z", short: "2027-01-01T21:00:00.000Z" });
+    expect(videoSlots(root, "a", s, now)).toEqual({ video: "2026-12-27T15:00:00.000Z", shorts: ["2026-12-29T21:00:00.000Z", "2027-01-01T21:00:00.000Z"] });
     fs.mkdirSync(path.join(root, "videos", "a"), { recursive: true });
     fs.writeFileSync(path.join(root, "videos", "a", "publish.json"), JSON.stringify({ publishAt: "2026-12-27T15:00:00.000Z" }));
-    expect(videoSlots(root, "b", s, now)).toEqual({ video: "2027-01-03T15:00:00.000Z", short: "2027-01-08T21:00:00.000Z" });
-    // Uploaded already: the Short is placed after the real publish time, even long afterwards.
-    expect(videoSlots(root, "a", s, new Date("2027-02-01T00:00:00Z")).short).toBe("2027-02-05T21:00:00.000Z");
+    expect(videoSlots(root, "b", s, now)).toEqual({ video: "2027-01-03T15:00:00.000Z", shorts: ["2027-01-05T21:00:00.000Z", "2027-01-08T21:00:00.000Z"] });
+    // Each Short keeps to its own weekly slot: the first one of "a" holds its week for first Shorts only.
+    fs.mkdirSync(path.join(root, "videos", "a", "shorts", "2"), { recursive: true });
+    fs.writeFileSync(path.join(root, "videos", "a", "shorts", "publish.json"), JSON.stringify({ publishAt: "2027-01-06T21:00:00.000Z" }));
+    expect(videoSlots(root, "b", s, now).shorts).toEqual(["2027-01-12T21:00:00.000Z", "2027-01-08T21:00:00.000Z"]);
+    fs.writeFileSync(path.join(root, "videos", "a", "shorts", "2", "publish.pending.json"), JSON.stringify({ publishAt: "2027-01-08T21:00:00.000Z" }));
+    expect(videoSlots(root, "b", s, now).shorts).toEqual(["2027-01-12T21:00:00.000Z", "2027-01-15T21:00:00.000Z"]);
+    // Uploaded already: the Shorts are placed after the real publish time, even long afterwards.
+    expect(videoSlots(root, "a", s, new Date("2027-02-01T00:00:00Z")).shorts).toEqual(["2027-02-02T21:00:00.000Z", "2027-02-05T21:00:00.000Z"]);
   });
 
   it("reads the channel's slots from config.yaml", () => {
-    expect(loadConfig(pipelineRoot()).publish.schedule).toEqual({ timeZone: NY, video: sunday, short: friday });
+    expect(loadConfig(pipelineRoot()).publish.schedule).toEqual({ timeZone: NY, video: sunday, shorts: [tuesday, friday] });
   });
 });

@@ -3,6 +3,7 @@ import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { DAYS } from "./schedule";
+import { MAX_SHORTS } from "./shorts";
 
 export const EffortSchema = z.enum(["low", "medium", "high", "xhigh", "max"]);
 export type Effort = z.infer<typeof EffortSchema>;
@@ -24,8 +25,10 @@ export const ROLES = [
 export type Role = (typeof ROLES)[number];
 
 const SlotSchema = z.object({ day: z.enum(DAYS), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'use 24-hour "HH:MM"') });
-const ScheduleSchema = z.object({ timeZone: z.string(), video: SlotSchema, short: SlotSchema });
-const SCHEDULE: z.infer<typeof ScheduleSchema> = { timeZone: "America/New_York", video: { day: "sunday", time: "10:00" }, short: { day: "friday", time: "16:00" } };
+/** One Short is made for each slot in `shorts`. */
+const ShortSlots = z.array(SlotSchema).min(1).max(MAX_SHORTS).refine((s) => new Set(s.map((x) => `${x.day} ${x.time}`)).size === s.length, "two Shorts can't share a day and time");
+const ScheduleSchema = z.object({ timeZone: z.string(), video: SlotSchema, shorts: ShortSlots });
+const SCHEDULE: z.infer<typeof ScheduleSchema> = { timeZone: "America/New_York", video: { day: "sunday", time: "10:00" }, shorts: [{ day: "tuesday", time: "16:00" }, { day: "friday", time: "16:00" }] };
 
 const ModelRef = z.object({ provider: z.string(), model: z.string() });
 const RoleRoute = z.object({
@@ -170,7 +173,7 @@ export const ConfigSchema = z.object({
       containsSyntheticMedia: z.union([z.literal("auto"), z.boolean()]),
       /** Languages to translate the title and description into (YouTube localizations). */
       localizations: z.array(z.string()).default([]),
-      /** Upload and schedule a film, then its Short, once you approve the final cut. */
+      /** Upload and schedule a film, then its Shorts, once you approve the final cut. */
       auto: z.boolean().default(true),
       schedule: ScheduleSchema.default(SCHEDULE),
     })

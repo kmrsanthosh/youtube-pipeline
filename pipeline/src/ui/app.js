@@ -66,6 +66,8 @@ function slotOn(day, time, from, to) {
   }
 }
 /** The New York slot behind a day and time typed in IST. One that wasn't edited stays exactly as saved. */
+/** The weekly slots in the settings: the film's, then one for each Short. */
+const slotKeys = (set) => ["video", "short1", "short2", "short3"].filter((k) => set[`${k}Day`]);
 function newYorkSlot(day, time, saved) {
   const shown = slotOn(saved.day, saved.time, NEW_YORK, IST);
   return shown.day === day && shown.time === time ? saved : slotOn(day, time, IST, NEW_YORK);
@@ -257,12 +259,12 @@ function overview() {
     : `<div class="card muted">${vids.length ? "Nothing waits for you right now." : `Start one yourself, or let the scout find topics under <a href="#/topics">Topics</a>.`}</div>`);
   put($("oAll"), vids.length ? `<div class="list">${vids.slice(0, 6).map(videoRow).join("")}</div>${vids.length > 6 ? `<p style="margin-top:11px"><a href="#/videos">All ${vids.length} videos</a></p>` : ""}` : "");
   $("oAllSec").hidden = !vids.length;
-  const soon = vids.flatMap((v) => [[v.published, v.topic], [v.shortPublished, `Short: ${v.topic}`]]).filter(([p]) => p?.publishAt && Date.parse(p.publishAt) > Date.now()).sort((a, b) => a[0].publishAt.localeCompare(b[0].publishAt));
+  const soon = vids.flatMap((v) => [[v.published, v.topic], ...v.shorts.map((s) => [s.published, `Short ${s.n}: ${v.topic}`])]).filter(([p]) => p?.publishAt && Date.parse(p.publishAt) > Date.now()).sort((a, b) => a[0].publishAt.localeCompare(b[0].publishAt));
   const slot = (name, iso) => `<div><b>${name}</b><p class="small muted">${esc(when(iso))}</p></div>`;
   const left = setupTodo().filter((t) => !t[0]);
   const onYoutube = vids.some((v) => v.published?.videoId);
-  put($("oSide"), `<section><h2>Going public</h2><div class="card stack">${soon.map(([p, t]) => slot(esc(t), p.publishAt)).join("")}${slot("Next free slot for a video", o.slots.video)}${S.ch === "tut" ? "" : slot("Its Short", o.slots.short)}
-      <p class="small muted">${o.auto ? "Films upload by themselves once you approve them." : "Automatic upload is off: you upload each film."} <a href="#/setup/youtubeCard">Change</a></p>${onYoutube && !S.demo ? '<div><button class="btn small" data-act="pubCheck">Check with YouTube</button></div>' : ""}</div></section>
+  put($("oSide"), `<section><h2>Going public</h2><div class="card stack">${soon.map(([p, t]) => slot(esc(t), p.publishAt)).join("")}${slot("Next free slot for a video", o.slots.video)}${S.ch === "tut" ? "" : o.slots.shorts.map((at, i) => slot(o.slots.shorts.length > 1 ? `Its Short ${i + 1}` : "Its Short", at)).join("")}
+      <p class="small muted">${!o.auto ? "Automatic upload is off: you upload each film." : o.checkpoints.C === "auto" ? "Films upload by themselves once they're finished." : "Films upload by themselves once you approve them."} <a href="#/setup/youtubeCard">Change</a></p>${onYoutube && !S.demo ? '<div><button class="btn small" data-act="pubCheck">Check with YouTube</button></div>' : ""}</div></section>
     ${left.length ? `<section><h2>Before your first upload</h2><div class="card stack">${left.map(([, name, why, go]) => `<div><b>${name}</b><p class="small muted">${why} <a href="#/setup/${go}">Set up</a></p></div>`).join("")}</div></section>` : ""}
     <section><h2>Recent activity</h2><div class="card">${o.jobs.length ? `<table class="mini-table">${o.jobs.slice(0, 5).map((j) => `<tr><td><a href="#/activity/${j.id}" class="soft clamp">${esc(j.title)}</a></td><td>${jobPill(j)}</td></tr>`).join("")}</table>` : '<p class="muted small">Runs you start show up here.</p>'}</div></section>`);
 }
@@ -295,7 +297,7 @@ function video() {
   $("dBody").setAttribute("aria-labelledby", `tab-${S.tab}`);
   put($("dLive"), S.tab === "now" && d.running ? nowCard(d, true) : "");
   $("dBody").hidden = S.tab === "log"; $("dLog").hidden = S.tab !== "log";
-  if (S.tab === "now") { put($("dBody"), d.running ? (player(d) ? `<div class="card"><h2 style="margin-bottom:12px">The version before this run</h2>${player(d)}</div>` : "") : refused(d) + nextCard(d) + wantedCard(d)); newYorkNotes(); }
+  if (S.tab === "now") { put($("dBody"), (d.running ? (player(d) ? `<div class="card"><h2 style="margin-bottom:12px">The version before this run</h2>${player(d)}</div>` : "") : refused(d) + nextCard(d) + wantedCard(d)) + autoNote(d)); newYorkNotes(); }
   if (S.tab === "files") put($("dBody"), filesTab(d));
   if (S.tab === "redo") put($("dBody"), redoTab(d));
   if (S.tab === "log") {
@@ -356,8 +358,16 @@ function goesOut(d) {
   if (d.published) return '<p class="small muted">An earlier cut is already on YouTube, and YouTube can\'t swap the file. To replace it, delete that video in Studio first.</p>';
   const time = (iso) => `<b>${esc(when(iso))}</b> (${esc(newYork(iso))} in New York)`;
   return `<div class="panel stack"><label class="check"><input type="checkbox" id="up-${esc(d.id)}" checked><b>Upload and schedule it when I approve</b></label>
-    <p class="small soft">It goes up private, with title and thumbnail 1. The film goes public ${time(d.slots.video)}.${S.ch === "tut" ? "" : ` Its Short follows ${time(d.slots.short)}.`} Until then only you can see them, and you can change the time.</p>${S.demo ? '<p class="small muted">Demo videos never reach YouTube.</p>' : ""}</div>`;
+    <p class="small soft">It goes up private, with title and thumbnail 1. The film goes public ${time(d.slots.video)}.${S.ch === "tut" ? "" : ` ${d.slots.shorts.length > 1 ? "Its Shorts follow" : "Its Short follows"} ${d.slots.shorts.map(time).join(" and ")}.`} Until then only you can see them, and you can change the time.</p>${S.demo ? '<p class="small muted">Demo videos never reach YouTube.</p>' : ""}</div>`;
 }
+/** On a film still being made: that it goes to YouTube by itself, and the way out of it. */
+function autoNote(d) {
+  const atFinal = d.current?.stage === "final" && d.current.status === "waiting" && !d.running;
+  if (!d.current || d.published || d.sample || S.demo || !S.o.auto || atFinal) return "";
+  if (d.held) return `<div class="card row between"><p class="small soft grow"><b>Kept back.</b> It won't go to YouTube by itself.</p><button class="btn small" data-act="holdOff">Upload it when it's finished</button></div>`;
+  return S.o.checkpoints.C === "auto" ? `<div class="card row between"><p class="small soft grow">Once finished, it uploads by itself and goes public in the next free weekly slot.</p><button class="btn small" data-act="holdOn">Keep this one back</button></div>` : "";
+}
+const hold = async (held) => { await send("/api/hold", { id: S.id, held, ch: S.ch, demo: S.demo }); toast(held ? "Kept back: it won't upload by itself" : "It uploads by itself once it's finished"); await refresh(); };
 const keepBack = () => { const c = $(`up-${S.id}`); return c && !c.checked ? ["--no-upload"] : []; };
 
 /** A usage limit ran out. Nothing is wrong, so it doesn't look like a failure. */
@@ -425,16 +435,16 @@ function nextCard(d) {
 }
 
 function finishedCard(d) {
-  const tut = S.ch === "tut", pub = d.published, sp = d.shortPublished, studio = (p) => (p.videoId ? `<a class="btn small" href="https://studio.youtube.com/video/${esc(p.videoId)}/edit" target="_blank" rel="noopener">Open in YouTube Studio</a>` : "");
+  const tut = S.ch === "tut", pub = d.published, studio = (p) => (p.videoId ? `<a class="btn small" href="https://studio.youtube.com/video/${esc(p.videoId)}/edit" target="_blank" rel="noopener">Open in YouTube Studio</a>` : "");
   const up = (p, short) => {
-    const ahead = p.publishAt && Date.parse(p.publishAt) > Date.now() && !p.public, id = short ? "moveShort" : "moveFilm";
+    const ahead = p.publishAt && Date.parse(p.publishAt) > Date.now() && !p.public, act = short ? "moveShort" : "moveFilm", id = short ? `moveShort-${short}` : "moveFilm";
     const missing = short ? [] : [["thumbnail", "thumbnail"], ["captions", "captions"]].filter(([k]) => p[k] === false).map(([, n]) => n);
     return `${p.problem ? `<p class="small" style="color:var(--bad)" role="alert"><b>${esc(p.problem)}</b> Open it in Studio to see why.</p>` : ""}
       <div class="row"><span class="pill ${p.problem ? "bad" : ahead ? "wait" : "ok"}">${p.problem ? "Needs a look" : ahead ? "Scheduled" : p.public ? "Public" : "Uploaded"}</span>${p.publishAt ? `<span class="soft small">${ahead ? "Goes" : "Went"} public ${esc(when(p.publishAt))}</span>` : ""}</div>
       ${missing.length ? `<p class="small" style="color:var(--warn)">YouTube didn't take the ${missing.join(" or the ")}. Add ${missing.length > 1 ? "them" : "it"} in Studio, from the Files tab.</p>` : ""}
       <div class="row">${studio(p)}<button class="btn small" data-act="pubCheck" data-v="${esc(d.id)}">Check with YouTube</button></div>
       ${short && !p.problem ? '<p class="small muted">In Studio, set its <b>Related video</b> to the film. YouTube gives programs no way to do that.</p>' : ""}
-      ${ahead ? `<details data-k="${id}"><summary class="small">Change the time</summary><div class="row"><input type="datetime-local" id="${id}" aria-label="New time, in IST" value="${istInput(p.publishAt)}"><span class="muted small">IST</span><button class="btn" data-act="${id}">Move it</button></div></details>` : ""}`;
+      ${ahead ? `<details data-k="${id}"><summary class="small">Change the time</summary><div class="row"><input type="datetime-local" id="${id}" aria-label="New time, in IST" value="${istInput(p.publishAt)}"><span class="muted small">IST</span><button class="btn" data-act="${act}" data-v="${short ?? ""}">Move it</button></div></details>` : ""}`;
   };
   const film = `<div class="card stack"><h2>The finished film</h2>${player(d)}</div>`;
   const long = `<div class="card stack"><h2>Publish to YouTube</h2>${pub ? up(pub) : `
@@ -443,23 +453,24 @@ function finishedCard(d) {
     <p class="small muted" id="pubNy"></p>
     <div class="row"><button class="btn" data-act="pubDry">Check</button><button class="btn primary" data-act="pubReal" ${S.demo ? "disabled" : ""}>Upload and schedule</button></div>${S.demo ? '<p class="small muted">Demo videos can only be checked: nothing goes to YouTube.</p>' : ""}`}
     ${has(d, "studio-checklist.md") ? `<p class="small muted">Afterwards, 5 to 7 minutes of settings: <button class="btn small" data-act="file" data-v="${esc(has(d, "studio-checklist.md").path)}" data-n="Studio checklist">Studio checklist</button></p>` : ""}</div>`;
-  const short = has(d, "short-youtube.mp4") && !tut ? `<div class="card stack"><h2>Publish the Short</h2>${sp ? up(sp, true) : `<label class="field" style="max-width:300px"><span>Goes public at (IST)</span><input type="datetime-local" id="shortAt" value="${istInput(d.slots.short)}"></label><p class="small muted" id="shortNy"></p>
-    <div class="row"><button class="btn" data-act="shortDry">Check</button><button class="btn primary" data-act="shortReal" ${S.demo || !pub ? "disabled" : ""}>Upload the Short</button></div>
-    <p class="small muted">${pub ? "Then set the Short's <b>Related video</b> to the long video in Studio." : "Upload the long video first; the Short links to it."}</p>`}</div>` : "";
+  const several = d.shorts.length > 1;
+  const short = d.shorts.map(({ n, title, published }) => `<div class="card stack"><h2>${several ? `Publish Short ${n}` : "Publish the Short"}</h2>${title ? `<p class="small soft">${esc(title)}</p>` : ""}${published ? up(published, n) : `<label class="field" style="max-width:300px"><span>Goes public at (IST)</span><input type="datetime-local" id="shortAt-${n}" value="${istInput(d.slots.shorts[n - 1] ?? d.slots.shorts.at(-1))}"></label><p class="small muted" id="shortNy-${n}"></p>
+    <div class="row"><button class="btn" data-act="shortDry" data-v="${n}">Check</button><button class="btn primary" data-act="shortReal" data-v="${n}" ${S.demo || !pub ? "disabled" : ""}>Upload ${several ? `Short ${n}` : "the Short"}</button></div>
+    <p class="small muted">${pub ? "Then set the Short's <b>Related video</b> to the long video in Studio." : "Upload the long video first; the Short links to it."}</p>`}</div>`).join("");
   const after = `<div class="card stack"><h2>After publishing</h2><table class="mini-table">
     <tr><td><b>Analytics</b><br><span class="small muted">Where viewers left, traced to the sentence playing at that moment</span></td><td><button class="btn small" data-act="analytics">Pull analytics</button></td></tr>
     <tr><td><b>Golden set</b><br><span class="small muted">Films that model and prompt changes are tested against</span></td><td><button class="btn small" data-act="golden">Add this film</button></td></tr>
     <tr><td><b>Appeal kit</b><br><span class="small muted">Your evidence of authorship, in case a monetization review starts</span></td><td><button class="btn small" data-act="appeal">Build it</button></td></tr></table></div>`;
   // Whatever is next comes first.
-  return (!pub ? [long, film, short, after] : short && !sp ? [short, film, long, after] : [film, long, short, after]).join("");
+  return (!pub ? [long, film, short, after] : d.shorts.some((x) => !x.published) ? [short, film, long, after] : [film, long, short, after]).join("");
 }
 async function move(short) {
-  const at = fromInput(short ? "moveShort" : "moveFilm"), v = vid();
+  const at = fromInput(short ? `moveShort-${short}` : "moveFilm"), v = vid();
   if (isNaN(at) || at < Date.now() + 15 * 60000) throw new Error("Pick a time at least 15 minutes from now");
-  if (await ask(`Move the ${short ? "Short" : "film"}?`, `It goes public ${when(at)} (${newYork(at)} in New York).`, "Move it")) return job(["publish", v.id, "--move", ...(short ? ["--short"] : []), "--at", at.toISOString()], `New date (${short ? "Short" : "film"}): ${v.topic}`);
+  if (await ask(`Move ${short ? `Short ${short}` : "the film"}?`, `It goes public ${when(at)} (${newYork(at)} in New York).`, "Move it")) return job(["publish", v.id, "--move", ...(short ? ["--short", String(short)] : []), "--at", at.toISOString()], `New date (${short ? `Short ${short}` : "film"}): ${v.topic}`);
 }
 function newYorkNotes() {
-  for (const [from, to] of [["pubAt", "pubNy"], ["shortAt", "shortNy"]]) {
+  for (const [from, to] of [["pubAt", "pubNy"], ...(vid()?.shorts ?? []).map(({ n }) => [`shortAt-${n}`, `shortNy-${n}`])]) {
     if (!$(from) || !$(to)) continue;
     const t = fromInput(from);
     const text = isNaN(t) ? "" : `That is ${newYork(t)} in New York. The suggested time is your next free weekly slot.`;
@@ -605,12 +616,15 @@ function setup() {
       <p class="small muted">Spending is counted at API prices; on a subscription it isn't a separate bill. A video stops at the limit and carries on once you raise it. To hear a sound change on a film you've made, redo it from Music and sound.</p><div><button class="btn primary" data-act="saveSettings">Save</button></div></div>
     <div class="card stack" id="youtubeCard"><h2>YouTube</h2><table class="mini-table"><tr><td>OAuth client file<br><span class="small muted">data/secrets/youtube-client.json, from Google Cloud Console (GETTING-STARTED.md, Step 7)</span></td><td>${ok(v.hasYoutubeClient, "Found", "Missing")}</td></tr><tr><td>Signed in</td><td>${ok(v.hasYoutubeToken, "Yes", "Not yet")}</td></tr></table><div><button class="btn" data-act="youtube" ${v.hasYoutubeClient ? "" : "disabled"}>Sign in to YouTube</button></div>
       <h3>Publishing</h3>
-      <label class="check"><input type="checkbox" id="sAuto" ${set.autoUpload ? "checked" : ""}>Upload and schedule films by themselves once I approve them</label>
-      <div class="grid2">${[["video", "Films go public on"], ["short", "Shorts go public on"]].map(([k, n]) => [k, n, slotOn(set[`${k}Day`], set[`${k}Time`], NEW_YORK, IST)]).map(([k, n, at]) => `<div class="field"><span>${n} (IST)</span><div class="row" style="flex-wrap:nowrap"><select id="${k}Day" class="grow" aria-label="${n}: day">${DAYS.map((x) => opt(x, x[0].toUpperCase() + x.slice(1), at.day)).join("")}</select><input type="time" id="${k}Time" aria-label="${n}: time in IST" value="${esc(at.time)}"></div></div>`).join("")}</div>
-      <p class="small muted">The slots keep to New York's clock, where most US viewers are, so in India they come an hour earlier during US summer time. One film a week: if a week (Monday to Sunday) already has a film on any day, the new one goes to the next free week. Its Short takes the first free slot after it. Dates already set on YouTube don't move.</p>
+      <label class="check"><input type="checkbox" id="sAuto" ${set.autoUpload ? "checked" : ""}>Upload and schedule films by themselves once they're finished</label>
+      <label class="check"><input type="checkbox" id="sFinal" ${set.finalCheck === "manual" ? "checked" : ""}>Wait for me to watch and approve each finished film first</label>
+      <label class="check"><input type="checkbox" id="sScript" ${set.scriptCheck === "manual" ? "checked" : ""}>Wait for me to read and approve each script first</label>
+      <p class="small muted">A film that fails a quality check always waits for you.</p>
+      <div class="grid2">${slotKeys(set).map((k) => [k, k === "video" ? "Films go public on" : `Short ${k.slice(5)} goes public on`]).map(([k, n]) => [k, n, slotOn(set[`${k}Day`], set[`${k}Time`], NEW_YORK, IST)]).map(([k, n, at]) => `<div class="field"><span>${n} (IST)</span><div class="row" style="flex-wrap:nowrap"><select id="${k}Day" class="grow" aria-label="${n}: day">${DAYS.map((x) => opt(x, x[0].toUpperCase() + x.slice(1), at.day)).join("")}</select><input type="time" id="${k}Time" aria-label="${n}: time in IST" value="${esc(at.time)}"></div></div>`).join("")}</div>
+      <p class="small muted">The slots keep to New York's clock, where most US viewers are, so in India they come an hour earlier during US summer time. One film a week: if a week (Monday to Sunday) already has a film on any day, the new one goes to the next free week. Each film gets one Short for each Short slot, and each takes its first free day after the film. Dates already set on YouTube don't move.</p>
       <details data-k="whySlots"><summary>Why these times</summary><div class="stack small soft">
         <p><b>Films, Sunday 10 a.m. in New York.</b> Three large studies put Sunday first or Sunday morning on top. The gain is small: about 3.5% more views than a channel's average day in the largest one (40 million uploads).</p>
-        <p><b>Shorts, Friday 4 p.m. in New York.</b> The two largest studies put Friday first, and so did our own count of 750 Shorts from ten similar channels. Studies disagree about the hour, so treat it as a fair starting point.</p>
+        <p><b>Two Shorts, Tuesday and Friday 4 p.m. in New York.</b> Shorts help strangers find a new channel and go with faster subscriber growth. Nothing shows they add views to the films, and no day or hour is reliably best, so the two are simply spread over the week. After about eight films, check in Studio what they brought.</p>
         <p><b>Your own viewers beat any study.</b> Once Studio has enough data, open Analytics, Audience, "When your viewers are on YouTube". Set the time about two hours before the busiest part. YouTube doesn't let programs read that chart, so this one is yours to do.</p></div></details>
       <div><button class="btn primary" data-act="saveSlots">Save publishing</button></div></div>
     <div class="card stack" id="toolsCard"><h2>Tutorial tools</h2><p class="small muted">Sign in to a tool once, by hand. A browser opens; sign in, then close it. The session is kept, so the agent never sees your password.</p>
@@ -625,7 +639,8 @@ function openNew() {
   $("newBody").innerHTML = S.ch === "tut" ? `<h2 id="newTitle">New tutorial</h2><p class="small muted">Sign in to the tool once first (Setup, Tutorial tools), so the agent can use your account without seeing your password.</p>
     ${f("Tool", "nTool", "Notion", S.demo ? "Notely" : "")}${f("What the viewer will do", "nTask", "build a habit tracker", S.demo ? "create a tagged note and export it" : "")}${f("Start page (optional)", "nUrl", "https://www.notion.so/")}${f("Official docs sites, separated by commas (optional)", "nDocs", "notion.so, notion.com")}`
     : `<h2 id="newTitle">New documentary</h2>${f("Topic, as a question", "nTopic", "Why did Blockbuster lose to Netflix?", S.demo ? "How does Northgate Wholesale really make money?" : "")}${f("Angle (optional)", "nAngle", "the late-fee decision, not the streaming story")}
-    <p class="small muted">It researches, writes and fact-checks by itself, then stops for your review.${S.demo ? "" : " Stories with primary sources work best: annual reports, court records, official statistics."} Want ideas? <a href="#/topics" data-act="closeDialog">Topics</a> finds some.</p>`;
+    <p class="small muted">It researches, writes and fact-checks by itself, then ${S.o.checkpoints.B === "auto" ? "makes the film" : "stops for you to approve the script"}.${S.demo ? "" : " Stories with primary sources work best: annual reports, court records, official statistics."} Want ideas? <a href="#/topics" data-act="closeDialog">Topics</a> finds some.</p>`;
+  if (S.o.auto && S.o.checkpoints.C === "auto" && !S.demo) $("newBody").insertAdjacentHTML("beforeend", '<label class="check"><input type="checkbox" id="nUpload" checked>Upload and schedule it when it\'s finished</label><p class="small muted">Untick this for a test, or it goes public on your channel.</p>');
   $("newDlg").showModal();
 }
 $("newForm").onsubmit = async (e) => {
@@ -641,6 +656,7 @@ $("newForm").onsubmit = async (e) => {
     args = ["new", val("nTopic"), ...(val("nAngle") ? ["--angle", val("nAngle")] : [])];
     title = `New: ${val("nTopic")}`;
   }
+  if ($("nUpload") && !$("nUpload").checked) args.push("--no-upload");
   $("newDlg").close();
   S.pendingNew = (await job(args, title))?.id ?? null;
 };
@@ -659,12 +675,12 @@ async function upload(input, ext) {
 }
 const saveScript = () => send(`/api/script?${qs()}&id=${encodeURIComponent(S.id)}`, { text: $("scriptText").value }, "PUT");
 async function publish(short, dry) {
-  const v = vid(), at = fromInput(short ? "shortAt" : "pubAt"), what = short ? "Short" : "film";
+  const v = vid(), at = fromInput(short ? `shortAt-${short}` : "pubAt"), what = short ? `Short ${short}` : "film";
   if (isNaN(at)) throw new Error("Pick a date and time");
   if (at < new Date()) throw new Error("Pick a time in the future");
-  const args = ["publish", v.id, ...(short ? ["--short"] : []), "--at", at.toISOString(), ...(short ? [] : ["--thumbnail", $("pubThumb").value])];
+  const args = ["publish", v.id, ...(short ? ["--short", String(short)] : []), "--at", at.toISOString(), ...(short ? [] : ["--thumbnail", $("pubThumb").value])];
   if (dry) return job([...args, "--dry-run"], `Publish check (${what}): ${v.topic}`, showLog);
-  if (await ask(`Upload the ${what} to YouTube?`, `"${v.topic}" uploads as private now and goes public on ${when(at)}.`, "Upload")) return job(args, `Publish ${what}: ${v.topic}`);
+  if (await ask(`Upload ${short ? what : "the film"} to YouTube?`, `"${v.topic}" uploads as private now and goes public on ${when(at)}.`, "Upload")) return job(args, `Publish ${what}: ${v.topic}`);
 }
 const carryOn = async (auto) => { await send("/api/limit", { id: S.id, auto, ch: S.ch, demo: S.demo }); toast(auto ? "It will continue by itself" : "It waits for you now"); await refresh(); };
 const ACT = {
@@ -690,6 +706,7 @@ const ACT = {
   approve: () => job(["approve", S.id, ...keepBack()], `Approve: ${vid().topic}`),
   override: () => { const r = $("overrideReason").value.trim(); if (!r) throw new Error("Write the reason first"); return job(["approve", S.id, "--override", r, ...keepBack()], `Approve anyway: ${vid().topic}`); },
   run: () => job(["run", S.id], `Continue: ${vid().topic}`),
+  holdOn: () => hold(true), holdOff: () => hold(false),
   autoOff: () => carryOn(false), autoOn: () => carryOn(true),
   edit: async () => { $("scriptText").value = (await api(`/api/script?${qs()}&id=${encodeURIComponent(S.id)}`)).text; $("scriptDlg").showModal(); },
   scriptSave: async () => { await saveScript(); toast("Saved"); },
@@ -726,9 +743,9 @@ const ACT = {
   earthPath: () => { const p = $("earthPath").value.trim().replace(/^"|"$/g, ""); if (!p) throw new Error("Paste the folder's path first"); return job(["earth", S.id, $("earthShot").value, p], `Google Earth shot: ${vid().topic}`); },
   earthLogin: () => job(["earth-login"], "Sign in to Google Earth Studio"),
   earthSkip: () => job(["earth", S.id, "--skip"], `Free pictures for the zooms: ${vid().topic}`),
-  moveFilm: () => move(false), moveShort: () => move(true),
+  moveFilm: () => move(null), moveShort: (b) => move(Number(b.dataset.v)),
   pubCheck: (b) => job(["publish-check", ...(b.dataset.v ? [b.dataset.v] : [])], "Check with YouTube"),
-  pubDry: () => publish(false, true), pubReal: () => publish(false, false), shortDry: () => publish(true, true), shortReal: () => publish(true, false),
+  pubDry: () => publish(null, true), pubReal: () => publish(null, false), shortDry: (b) => publish(Number(b.dataset.v), true), shortReal: (b) => publish(Number(b.dataset.v), false),
   analytics: () => job(["analytics", S.id], `Analytics: ${vid().topic}`, showLog),
   golden: () => job(["golden", "add", S.id], `Golden set: ${vid().topic}`, showLog),
   appeal: () => job(["appeal-kit", S.id], `Appeal kit: ${vid().topic}`, showLog),
@@ -746,10 +763,15 @@ const ACT = {
     toast("Saved"); await loadSetup(); draw();
   },
   saveSlots: async () => {
-    const [videoTime, shortTime] = [$("videoTime").value.slice(0, 5), $("shortTime").value.slice(0, 5)];
-    if (!videoTime || !shortTime) throw new Error("Fill in both times");
-    const old = S.setup.settings, film = newYorkSlot($("videoDay").value, videoTime, { day: old.videoDay, time: old.videoTime }), short = newYorkSlot($("shortDay").value, shortTime, { day: old.shortDay, time: old.shortTime });
-    await send("/api/settings", { autoUpload: $("sAuto").checked, videoDay: film.day, videoTime: film.time, shortDay: short.day, shortTime: short.time });
+    const old = S.setup.settings, slots = {};
+    for (const k of slotKeys(old)) {
+      const time = $(`${k}Time`).value.slice(0, 5);
+      if (!time) throw new Error("Fill in every time");
+      const at = newYorkSlot($(`${k}Day`).value, time, { day: old[`${k}Day`], time: old[`${k}Time`] });
+      if (k !== "video" && Object.keys(slots).some((x) => /^short\dDay$/.test(x) && slots[x] === at.day && slots[x.replace("Day", "Time")] === at.time)) throw new Error("Give each Short its own day or time");
+      slots[`${k}Day`] = at.day; slots[`${k}Time`] = at.time;
+    }
+    await send("/api/settings", { autoUpload: $("sAuto").checked, finalCheck: $("sFinal").checked ? "manual" : "auto", scriptCheck: $("sScript").checked ? "manual" : "auto", ...slots });
     toast("Saved"); await loadSetup(); await refresh();
   },
   design: () => { const desc = $("vDesc").value.trim(), t = $("vText").value.trim(); if (!desc) throw new Error("Describe the voice first"); if (t && (t.length < 100 || t.length > 1000)) throw new Error(`The sample text must be 100 to 1,000 characters (it's ${t.length})`); return job(["voice-design", desc, ...(t ? ["--text", t] : [])], "Design narrator voices", real); },
@@ -767,7 +789,7 @@ document.addEventListener("click", async (e) => {
 document.addEventListener("input", (e) => {
   if (e.target.tagName === "SELECT") e.target._touched = true;
   if (e.target.id === "find") { S.find = e.target.value; videos(); }
-  if (e.target.id === "pubAt" || e.target.id === "shortAt") newYorkNotes();
+  if (e.target.id === "pubAt" || e.target.id.startsWith("shortAt-")) newYorkNotes();
 });
 document.addEventListener("keydown", (e) => {
   if (e.target.getAttribute?.("role") !== "tab" || !/^Arrow(Left|Right)$/.test(e.key)) return;

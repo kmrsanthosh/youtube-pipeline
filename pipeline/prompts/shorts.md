@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 ---
 Write a Short cut from this documentary: a stand-alone mini-story told in the narrator's voice, for viewers who've never heard of the channel. It must make sense with no context and make people want the full video.
 
@@ -11,6 +11,7 @@ Structure, as segments in order:
 
 Rules:
 - Every fact and number comes from the claims listed; cite them per segment. Same humor rules as the long video.
+- A film can get more than one Short, and you're told what the others say. Each is a complete story of its own, never part one of two: a viewer may see only this one, and someone who sees them all should learn something new each time.
 - For each segment, pick the shot from the long video that best fits (by id), or null.
 - Simple words, short sentences, one promise. Say what happened, not how it makes anyone feel.
 - One change of pace: quick up to the payoff, then the payoff as a short sentence alone at the end of its segment.

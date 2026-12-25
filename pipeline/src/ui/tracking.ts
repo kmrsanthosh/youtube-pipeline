@@ -42,7 +42,7 @@ const CHECKPOINTS: Record<string, "S" | "B" | "C"> = { specreview: "S", review: 
 const TYPICAL: Record<string, [fixed: number, perFilmMinute: number]> = {
   research: [370, 0], outline: [20, 4], script: [0, 60], editor: [18, 8], factcheck: [10, 21],
   visualplan: [360, 56], assets: [870, 59], voice: [0, 26], earth: [360, 0], scenes3d: [360, 22], storyboard: [60, 55], sound: [14, 3],
-  render: [60, 174], qa: [0, 38], package: [45, 2], owned: [17, 2], shorts: [300, 0], upload: [60, 60],
+  render: [60, 174], qa: [0, 38], package: [45, 2], owned: [17, 2], shorts: [600, 0], upload: [60, 60],
   docs: [300, 0], spec: [90, 0], explore: [300, 0], codify: [120, 0], record: [60, 60], verify: [90, 0],
 };
 const typical = (stage: string, filmMinutes: number) => {
@@ -251,7 +251,7 @@ export interface Upload {
   problem?: string | null;
 }
 
-export function nextStep(v: { sample: boolean; track: Track; live: boolean; published: Upload | null; shortPublished: Upload | null; hasShort: boolean; hasAnalytics: boolean; now?: number }): Next {
+export function nextStep(v: { sample: boolean; track: Track; live: boolean; published: Upload | null; shorts: { n: number; published: Upload | null }[]; hasAnalytics: boolean; now?: number }): Next {
   const now = v.now ?? Date.now();
   const { track: t } = v;
   if (v.live) {
@@ -285,10 +285,12 @@ export function nextStep(v: { sample: boolean; track: Track; live: boolean; publ
     if (at.status === "blocked") return { who: "you", title: `Unblock ${label(at.name)}`, detail: m.split("\n")[0]!.slice(0, 200) };
     return { who: "you", title: "Continue", detail: `Paused before ${label(at.name)}. Finished steps aren't repeated.` };
   }
-  const trouble = v.published?.problem ? `The film: ${v.published.problem}` : v.shortPublished?.problem ? `The Short: ${v.shortPublished.problem}` : null;
+  const bad = v.shorts.find((s) => s.published?.problem);
+  const trouble = v.published?.problem ? `The film: ${v.published.problem}` : bad ? `Short ${bad.n}: ${bad.published!.problem}` : null;
   if (trouble) return { who: "you", title: "Look at it on YouTube", detail: trouble };
   if (!v.published) return { who: "ready", title: "Publish it", detail: "Approved and packaged. Pick a date and upload." };
-  if (v.hasShort && !v.shortPublished) return { who: "ready", title: "Upload the Short", detail: "It links to the long video." };
+  const unsent = v.shorts.filter((s) => !s.published);
+  if (unsent.length) return { who: "ready", title: unsent.length > 1 ? "Upload the Shorts" : v.shorts.length > 1 ? `Upload Short ${unsent[0]!.n}` : "Upload the Short", detail: unsent.length > 1 ? "They link to the long video." : "It links to the long video." };
   const goes = v.published.publishAt ? Date.parse(v.published.publishAt) : NaN;
   if (goes > now) return { who: "wait", title: "Scheduled", detail: "Do the Studio checklist before it goes public." };
   if (!v.hasAnalytics) return { who: "ready", title: "Pull analytics", detail: "See where viewers left." };

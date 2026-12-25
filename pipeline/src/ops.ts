@@ -7,12 +7,14 @@ import { authedClient, insertParams, plainError, refusedByYouTube, YouTubeAnalyt
 import { chapterStamp } from "./checks/titles";
 import { timedSentences, traceRetention, type RetentionReport } from "./checks/retention";
 import type { Config } from "./core/config";
+import { disclosure } from "./core/disclosure";
 import type { Llm } from "./core/llm-call";
 import { log } from "./core/log";
 import { channelBrief } from "./core/prompts";
 import type { HistoryRow } from "./core/runner";
 import { readCosts, type StageContext } from "./core/runner";
 import { homeStamp, pendingOf } from "./core/schedule";
+import { SHORT_NUMBERS, shortFile, shortRecord } from "./core/shorts";
 import { VideoStore } from "./core/store";
 import { PackageSchema, PublishRecordSchema, QaSchema, TimingsSchema, type PublishRecord } from "./schemas";
 import { writeGuide } from "./stages/owned";
@@ -144,17 +146,18 @@ export async function publish(ctx: StageContext, opts: PublishOptions & { thumbn
 }
 
 /**
- * The YouTube Short (the 30–60 second cut), uploaded private and scheduled like the long video. Its
+ * One of the film's YouTube Shorts (the 30–60 second cut), uploaded private and scheduled like the long video. Its
  * description links to the long video, which must be uploaded first; in Studio you then set the
  * Short's Related video (no API for that).
  */
-export async function publishShort(ctx: StageContext, opts: PublishOptions): Promise<PublishRecord | null> {
+export async function publishShort(ctx: StageContext, n: number, opts: PublishOptions): Promise<PublishRecord | null> {
   const { store, config } = ctx;
-  if (!store.has("shorts/shorts.json")) throw new Error("no Shorts yet: run the pipeline through the shorts stage");
-  if (store.has("shorts/publish.json") && !opts.dryRun) throw new Error(`the Short is already uploaded: ${store.readJson<{ url: string }>("shorts/publish.json").url}`);
+  const record = shortRecord(n);
+  if (!store.has(shortFile(n))) throw new Error(`there is no Short ${n} yet: run the pipeline through the shorts stage`);
+  if (store.has(record) && !opts.dryRun) throw new Error(`Short ${n} is already uploaded: ${store.readJson<{ url: string }>(record).url}`);
   const long = store.has("publish.json") ? PublishRecordSchema.parse(store.readJson("publish.json")) : null;
   if (!long && !opts.dryRun) throw new Error("upload the long video first (the Short links to it): npm run pipe -- publish <id> --at <time>");
-  const short = store.readJson<{ title: string; caption: string; cuts: { youtube: { file: string; seconds: number } } }>("shorts/shorts.json");
+  const short = store.readJson<{ title: string; caption: string; cuts: { youtube: { file: string; seconds: number } } }>(shortFile(n));
   if (short.cuts.youtube.seconds > 60) throw new Error(`the YouTube cut is ${short.cuts.youtube.seconds}s; it must be 60s or less`);
   const pkg = PackageSchema.parse(store.readJson("package/package.json"));
   const when = new Date(opts.at);
@@ -163,7 +166,7 @@ export async function publishShort(ctx: StageContext, opts: PublishOptions): Pro
     file: store.path(short.cuts.youtube.file),
     title: allowed(short.title),
     // Topic hashtags stay (they lead to hashtag pages); YouTube shows the first three.
-    description: allowed([short.caption.replace(/#\w+/g, "").trim(), "", `The full story: ${long?.url ?? "<long video link>"}`, "", ctx.bible.disclosure.description ?? "", "", (short.caption.match(/#[\p{L}\p{N}_]+/gu) ?? []).slice(0, 3).join(" ")].join("\n").trim()),
+    description: allowed([short.caption.replace(/#\w+/g, "").trim(), "", `The full story: ${long?.url ?? "<long video link>"}`, "", disclosure(ctx.bible, "description", store.state()), "", (short.caption.match(/#[\p{L}\p{N}_]+/gu) ?? []).slice(0, 3).join(" ")].join("\n").trim()),
     tags: pkg.tags.slice(0, 8),
     categoryId: pkg.categoryId,
     language: pkg.defaultLanguage,
@@ -177,25 +180,28 @@ export async function publishShort(ctx: StageContext, opts: PublishOptions): Pro
     return null;
   }
   const yt = opts.to ?? new YouTubePublisher(authedClient(ctx.dataRoot));
-  const { videoId, publishAt } = await uploadOnce(store, "shorts/publish.json", yt, req, logUpload(opts.onProgress));
+  const { videoId, publishAt } = await uploadOnce(store, record, yt, req, logUpload(opts.onProgress));
   const rec: PublishRecord = { videoId, url: `https://youtube.com/shorts/${videoId}`, publishAt, uploadedAt: new Date().toISOString(), title: req.title, thumbnail: false, captions: false, playlist: false };
   // Captions are burned into the Short itself, so no caption file is uploaded.
-  store.writeJson("shorts/publish.json", rec);
-  fs.rmSync(store.path(pendingOf("shorts/publish.json")), { force: true });
+  store.writeJson(record, rec);
+  fs.rmSync(store.path(pendingOf(record)), { force: true });
   return rec;
 }
 
-const RECORDS = ["publish.json", "shorts/publish.json"] as const;
+/** Every upload a film can have: itself, then its Shorts. */
+export const RECORDS = [{ file: "publish.json", short: null }, ...SHORT_NUMBERS.map((n) => ({ file: shortRecord(n), short: n }))];
 
-/** Changes when an uploaded video, or its Short, goes public. */
-export async function reschedule(store: VideoStore, opts: { at: string; short: boolean; to?: Publisher }): Promise<PublishRecord> {
-  const file = opts.short ? RECORDS[1] : RECORDS[0];
-  if (!store.has(file)) throw new Error(`${opts.short ? "the Short" : "this video"} isn't uploaded yet`);
+/** Changes when an uploaded film, or one of its Shorts, goes public. */
+export async function reschedule(store: VideoStore, opts: { at: string; short: number | null; to?: Publisher }): Promise<PublishRecord> {
+  const file = opts.short ? shortRecord(opts.short) : "publish.json";
+  if (!store.has(file)) throw new Error(`${opts.short ? `Short ${opts.short}` : "this video"} isn't uploaded yet`);
   const rec = store.read(file, PublishRecordSchema);
   const when = new Date(opts.at);
   if (Number.isNaN(when.getTime()) || when.getTime() < Date.now() + 15 * 60_000) throw new Error("pick a time at least 15 minutes from now");
-  if (opts.short && store.has(RECORDS[0]) && when < new Date(store.read(RECORDS[0], PublishRecordSchema).publishAt)) throw new Error("the Short links to the long video, so it can't go public first");
-  if (!opts.short && store.has(RECORDS[1]) && when > new Date(store.read(RECORDS[1], PublishRecordSchema).publishAt)) throw new Error("its Short would go public first and link to a private video: move the Short to a later time, then this");
+  const publicAt = (f: string) => new Date(store.read(f, PublishRecordSchema).publishAt);
+  if (opts.short && store.has("publish.json") && when < publicAt("publish.json")) throw new Error("the Short links to the long video, so it can't go public first");
+  const early = opts.short ? undefined : SHORT_NUMBERS.find((n) => store.has(shortRecord(n)) && when > publicAt(shortRecord(n)));
+  if (early) throw new Error(`its Short ${early} would go public first and link to a private video: move that Short to a later time, then this`);
   const yt = opts.to ?? new YouTubePublisher(authedClient(store.root));
   await yt.move(rec.videoId, when.toISOString()).catch((e) => {
     throw plainError(e);
@@ -206,17 +212,17 @@ export async function reschedule(store: VideoStore, opts: { at: string; short: b
 }
 
 /** Asks YouTube about uploaded videos and saves what it says: a date changed in Studio, a video now public, a rejection. */
-export async function checkPublished(dataRoot: string, ids: string[], to?: Publisher): Promise<{ id: string; short: boolean; record: PublishRecord }[]> {
+export async function checkPublished(dataRoot: string, ids: string[], to?: Publisher): Promise<{ id: string; short: number | null; record: PublishRecord }[]> {
   const all = ids.flatMap((id) => {
     const store = new VideoStore(dataRoot, id);
-    return RECORDS.filter((f) => store.has(f)).map((file) => ({ id, store, file, record: store.read(file, PublishRecordSchema) }));
+    return RECORDS.filter((r) => store.has(r.file)).map(({ file, short }) => ({ id, store, file, short, record: store.read(file, PublishRecordSchema) }));
   });
   if (!all.length) return [];
   const yt = to ?? new YouTubePublisher(authedClient(dataRoot));
   const said = await yt.status(all.map((x) => x.record.videoId)).catch((e) => {
     throw plainError(e);
   });
-  return all.map(({ id, store, file, record }) => {
+  return all.map(({ id, store, file, short, record }) => {
     const s = said.get(record.videoId);
     const problem = !s
       ? "It isn't on YouTube any more."
@@ -229,7 +235,7 @@ export async function checkPublished(dataRoot: string, ids: string[], to?: Publi
             : null;
     const next: PublishRecord = { ...record, publishAt: s?.publishAt ? new Date(s.publishAt).toISOString() : record.publishAt, public: s?.privacy === "public", problem, checkedAt: new Date().toISOString() };
     store.writeJson(file, next);
-    return { id, short: file === RECORDS[1], record: next };
+    return { id, short, record: next };
   });
 }
 
@@ -345,6 +351,8 @@ export function appealKit(store: VideoStore): string {
     included.push(`- \`${rel}\`: ${what}`);
   }
   const st = store.state();
+  // Evidence has to be true: a checkpoint that approved itself is not the creator's approval.
+  const by = (a: (typeof st.approvals)[string] | undefined) => (!a ? "n/a" : a.mode === "auto" ? `no, it passed the automatic checks (${a.at})` : `${a.at}${a.override ? ` (override: ${a.override})` : ""}`);
   const edits = store.readJsonl("edits.jsonl").length;
   const sources = store.has("sources.json") ? store.readJson<unknown[]>("sources.json").length : 0;
   fs.writeFileSync(
@@ -354,8 +362,8 @@ export function appealKit(store: VideoStore): string {
       "",
       `Topic: ${st.topic}`,
       "",
-      `- Script approved by the creator: ${st.approvals.B?.at ?? "n/a"}${st.approvals.B?.override ? ` (override: ${st.approvals.B.override})` : ""}`,
-      `- Final cut approved by the creator: ${st.approvals.C?.at ?? "n/a"}`,
+      `- Script approved by the creator: ${by(st.approvals.B)}`,
+      `- Final cut approved by the creator: ${by(st.approvals.C)}`,
       `- Script edits by the creator: ${edits}`,
       `- Primary and secondary sources saved: ${sources}`,
       "",

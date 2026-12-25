@@ -5,15 +5,15 @@
 > **Prefer buttons to commands?** Double-click `Start control panel.cmd` (or `npm run ui`). The Halfpenny control panel (`src/ui/`) runs the same commands as background jobs, shows each video's next step, and follows runs live, whether the panel or a terminal started them. Its estimates (`src/ui/tracking.ts`) learn from `timings.jsonl`, which each run writes in the video's folder. It listens on 127.0.0.1 only, refuses other host names, needs a per-session token for every action, and never serves `data/secrets/` or browser profiles.
 
 The code for [the pipeline plan](../plans/Automated%20video%20pipeline%20plan.md). **Built so far:**
-- **Phase 1, the script factory:** a topic becomes a fact-checked script that you approve.
-- **Phase 2, the video factory:** the approved script becomes a rendered, QA-checked video that you approve.
+- **Phase 1, the script factory:** a topic becomes a fact-checked script. One that passes every check approves itself.
+- **Phase 2, the video factory:** the script becomes a rendered, QA-checked video. One that passes every check approves itself.
 
 ```
 research → outline → script → editor → factcheck → review (checkpoint B) → export
   → visualplan → assets → voice → earth (Google Earth zooms, if any) → scenes3d (Blender) → storyboard → sound → render → qa → final (checkpoint C)
   → package → owned → shorts → upload (private, with a publish date)
 ```
-then `analytics`, `memo`, `appeal-kit` and `dashboard` as commands. Nothing uploads before you approve the finished film.
+then `analytics`, `memo`, `appeal-kit` and `dashboard` as commands. A finished film that passes every check uploads and is scheduled without waiting for you; `hold <id>` keeps one back.
 
 ## Setup
 
@@ -49,7 +49,7 @@ To pull company financials from SEC EDGAR, put your own name and contact address
 npm run pipe -- new "How does Northgate Wholesale really make money?" --demo
 ```
 
-Then open `demo/videos/<id>/review.html`, edit `script.md` if you like, and run the `approve` command the pipeline prints. The demo plants a wrong quote, which the quote check drops, and an unsupported "80%", which the repair loop removes.
+Then open `demo/videos/<id>/review.html`, edit `script.md` if you like, and run the `approve` command the pipeline prints. (To see the demo stop here, set `checkpoints.B: manual` first.) The demo plants a wrong quote, which the quote check drops, and an unsupported "80%", which the repair loop removes.
 
 After approval the demo builds a one-minute video:
 - It plans 15 shots and narrates with Windows' built-in voice.
@@ -64,7 +64,7 @@ npm run pipe -- new --from-slate 2026-12-21 --pick 2
 #   or: npm run pipe -- new "Why did X fail?" --angle "optional angle"
 ```
 
-The run stops at **checkpoint B**. Open `videos/<id>/review.html`:
+At **checkpoint B** a script that passes every fact and policy check approves itself, and the run carries on. One that doesn't pass waits for you, and so does every script with `checkpoints.B: manual` (or Setup, YouTube). Then open `videos/<id>/review.html`:
 - every paragraph sits beside the exact words of its sources;
 - every flag is listed, and the computed insight shows its inputs;
 - the "what we cut" memo and the research standard are at the bottom.
@@ -84,7 +84,7 @@ The script has already been put right when it gets to you: flagged paragraphs ar
 { "name": "Brand", "line": "Try Brand free for 30 days", "url": "https://brand.example/you" }
 ```
 
-The description then shows the line near the top, marked "(ad)", and the upload carries YouTube's "Includes paid promotion" label. The spoken read isn't written for you: add it to the script at checkpoint B, about a third of the way in, and say plainly that it's a sponsor.
+The description then shows the line near the top, marked "(ad)", and the upload carries YouTube's "Includes paid promotion" label. The spoken read isn't written for you: set `checkpoints.B: manual` for this film and add it to the script at checkpoint B, about a third of the way in, and say plainly that it's a sponsor.
 
 After checkpoint B the run carries on by itself:
 1. **Visual plan:** the model picks a shot for each beat. Shots point at dossier claims and data series by id, so every number on screen comes from the research, never from the model.
@@ -95,7 +95,7 @@ After checkpoint B the run carries on by itself:
 6. **Render:** Remotion renders `final.mp4`.
 7. **QA:** automatic checks run on the finished file. If the picture check still finds a blocking problem, that shot is put right and the run goes back by itself; only the parts of the film that changed are drawn again.
 
-It stops at **checkpoint C** with the problems already fixed; `qa.md` lists what was put right, and the control panel shows the same. What code can't fix still blocks, and says so: a scratch voice, or narration that can't be heard back after several readings. Watch `videos/<id>/final.mp4` with `qa.md` beside it, then run `npm run pipe -- approve <id>` again. To change something, re-run from a stage with a note, for example `rerun <id> --from visualplan --note "at 1:42 show the 10-K page instead"`.
+At **checkpoint C** a film that passes every check approves itself and carries on to the upload. Set `checkpoints.C: manual` (or Setup, YouTube) to watch every film first. By then the problems are already fixed; `qa.md` lists what was put right, and the control panel shows the same. What code can't fix still blocks, and says so: a scratch voice, or narration that can't be heard back after several readings. When it waits, watch `videos/<id>/final.mp4` with `qa.md` beside it, then run `npm run pipe -- approve <id>` again. To change something, re-run from a stage with a note, for example `rerun <id> --from visualplan --note "at 1:42 show the 10-K page instead"`.
 
 Other commands:
 
@@ -268,8 +268,11 @@ The demo docs say "Save" but the app's button is "Save note". The explorer hits 
 - `owned/facebook.txt`: a caption with no links and at most five hashtags, plus the disclosure line.
 - `owned/disclosures.md`: the AI disclosure lines for each platform, which you set in the channel bible.
 
-**upload** sends the film to YouTube, then its Short. Both go up **private**, each with a publish time in its next free slot (see "When to publish"), so you still have hours or days to look at them there.
-- It uploads only a film that a person approved with the upload in mind. The panel's final check says when it would go public and has a tick box; in a terminal, `approve <id> --no-upload` keeps one back. A film approved by QA alone (`checkpoints.C: auto`), or approved before this step existed, waits for you.
+**upload** sends the film to YouTube, then its Shorts. All go up **private**, each with a publish time in its next free slot (see "When to publish"), so you still have hours or days to look at them there.
+- It doesn't wait for an approval: the film goes up once it has passed every quality check. One that fails a check stops and waits for you, with a tick box for the upload.
+- To keep a film back, a test for example, untick the upload box when you start it, press **Keep this one back** on its page, or use `new "<topic>" --no-upload` or `hold <id>` (`hold <id> --off` lets it go again).
+- With `checkpoints.C: manual` it waits until you have watched and approved the film. A film approved before this step existed never uploads by itself.
+- The disclosure line in the description says what really happened: that a person approved the film, or only its script, or that nobody did (`disclosure` in the channel bible).
 - `publish.auto: false` in `config.yaml` (or Setup, YouTube) turns it off for every film.
 - It never uploads twice. If the connection drops, it first looks for the video on your channel. Once a film is up, packaging keeps its title and description.
 - Without a sign-in it waits and says so. Demo videos are never sent.
@@ -280,8 +283,8 @@ The demo docs say "Save" but the app's button is "Save note". The explorer hits 
 |---|---|
 | `youtube-auth` | Signs you in to YouTube once (details below) |
 | `publish <id> --at next [--thumbnail 2] [--dry-run]` | Uploads the video **private**, scheduled for the next free weekly slot (see "When to publish"; `--at 2027-01-10T15:00:00Z` picks an exact time), then sets the thumbnail, captions and playlist. `--dry-run` prints the exact request and sends nothing. It refuses to upload a video twice. |
-| `publish <id> --short --at next` | The same for its Short, once the film is up |
-| `publish <id> [--short] --move --at <time>` | Changes when an uploaded video goes public |
+| `publish <id> --short --at next` | The same for its first Short, once the film is up. `--short 2` is the second |
+| `publish <id> [--short [2]] --move --at <time>` | Changes when an uploaded video goes public |
 | `publish-check [id]` | Asks YouTube about uploaded videos and saves the answer: a date changed in Studio, public, rejected, deleted |
 | `analytics [id]` | Pulls views, watch time, average percentage viewed, revenue (if monetized) and the retention curve. Every drop is traced to the sentence playing at that moment and written to `analytics/latest.md` |
 | `memo` | The weekly analyst memo (`data/memos/<date>.md`): what held viewers, where they left, and three testable changes |
@@ -290,7 +293,7 @@ The demo docs say "Save" but the app's button is "Save note". The explorer hits 
 
 ### When to publish
 
-The slots are `publish.schedule` in `config.yaml`, and in the panel under Setup, YouTube: long videos on **Sunday at 10 a.m. New York time**, Shorts on the following **Friday at 4 p.m.** One film a week: if a week (Monday to Sunday, New York time) already has a film, on any day, the new one goes to the next free week, at least six hours away. Shorts follow the same rule among themselves. A date you pick yourself is always kept. The panel shows and takes every time in Indian time (IST); the slots themselves stay on New York's clock, so they come an hour earlier in India during US summer time.
+The slots are `publish.schedule` in `config.yaml`, and in the panel under Setup, YouTube: long videos on **Sunday at 10 a.m. New York time**, its two Shorts on the following **Tuesday and Friday at 4 p.m.** One film a week: if a week (Monday to Sunday, New York time) already has a film, on any day, the new one goes to the next free week, at least six hours away. Each Short has a weekly slot of its own and follows the same rule in it. One Short is made for each line in `publish.schedule.shorts` (one to three), from the next film on. A date you pick yourself is always kept. The panel shows and takes every time in Indian time (IST); the slots themselves stay on New York's clock, so they come an hour earlier in India during US summer time.
 
 Timing is a small lever. YouTube's own help page says publish time "is not known to impact a video's long-term performance". What was checked on 2026-12-25:
 
@@ -301,8 +304,10 @@ Timing is a small lever. YouTube's own help page says publish time "is not known
 - **Our own measurement:** 2,657 long videos from 23 comparable channels, each against its neighbours on the same channel. Weekends +6% (95% range -1% to +11%); weekend uploads from 9 to 11 a.m. +7% (-5% to +23%); Tuesday -6% (-10% to -2%).
 
 **Shorts**
-- **Day:** Buffer and SocialPilot both rank Friday first, with 4 to 7 p.m. on top. Our own measurement of 750 Shorts from ten comparable channels agrees on the day: Friday +7% (+3% to +30%), the only day clearly above the norm.
-- **Hour:** the studies that compare views within one channel disagree. PostEverywhere (6,500 Shorts) has Friday 4 to 7 p.m. at +12%, and evenings below average. FeedHive (8,000) has 8 a.m. to noon at +18% and 2 to 4 p.m. at +24%, with no clear best day. PostFast (5,900) has 3 p.m. and 6 p.m. below normal. Our own data shows no best hour. Friday at 4 p.m. is a fair choice, not a proven one.
+- **Why two a week:** nothing found shows that Shorts add views to the films or take them away. They go with faster subscriber growth, and strangers find them more easily on a new channel. No study tests one film plus a set number of Shorts, so two is a judgement: each needs a story of its own, and one film may not hold three or four. The full study is `research_notes/YouTube discovery/posting_pattern_study_2026-12.md`.
+- **Day:** nothing dependable. Buffer and SocialPilot rank Friday first, and our count of 750 Shorts from ten channels had it at +7% (+3% to +30%), but our later count over 84 channels had it at -16% (-23% to -4%). Days between Shorts made no visible difference either, so the two are simply spread over the week.
+- **Hour:** the studies that compare views within one channel disagree. PostEverywhere (6,500 Shorts) has Friday 4 to 7 p.m. at +12%, and evenings below average. FeedHive (8,000) has 8 a.m. to noon at +18% and 2 to 4 p.m. at +24%. PostFast (5,900) has 3 p.m. and 6 p.m. below normal. Our own data shows no best hour. 4 p.m. is a fair choice, not a proven one.
+- **Review after eight films:** in Studio, look at the subscribers and film views the Shorts brought. Add a third if they bring either; go back to one if they bring neither.
 - **Not at the same time as the long video:** vidIQ advises four hours apart. Which goes first makes no measurable difference (OverseerOS, 3,953 long videos).
 
 **Holidays:** long videos published from December 24 to January 2 did 11% worse in our data, but the range (-36% to +15%) is too wide to act on.
@@ -390,16 +395,17 @@ Tokens stay in `data/secrets/`, which git ignores. Custom thumbnails need a phon
   - `recorded`: **your own voice.** Read `outputs/teleprompter.html` in one take, then run `npm run pipe -- voice-file <id> <audio file>`. The recording is normalized and aligned word by word to the script. If it matches less than 90% of the script, the stage stops and lists what's missing or changed.
 - **Word timing:** each paragraph is voiced separately and cached, so editing one paragraph re-voices only that one. `retake <id> p7 p12` gives named paragraphs a fresh reading and keeps every other one. Voices that return no timestamps (Fish Audio, your recording) are timed with **whisper.cpp**, which runs locally and installs on first use (about 150 MB), plus a sequence alignment against the script. The narration is normalized to −14 LUFS.
 - **Transcribe-back check:** synthetic narration is transcribed and compared with the script. QA blocks the video if less than 85% was heard or a stretch of six or more words is missing (`voice/check.json`). A missing "not" or a number heard differently gets a retake, then a QA warning that quotes the words to listen for.
-- **Shorts** (stage `shorts`, after packaging) are one mini-story in two cuts from one composition:
+- **Shorts** (stage `shorts`, after packaging) are a different mini-story for each weekly slot, two by default, each in two cuts from one composition:
   - **YouTube, 30–60 seconds**, with no music, because a Content ID claim on a Short over 60 seconds blocks it worldwide.
   - **TikTok and Facebook, 61–90 seconds**, since TikTok pays only from 61 seconds.
 
   How they're made:
   - The model writes a hook, a body, extra segments for the long cut, and a pointer to the full video.
+  - The second is written knowing the first. Code sends it back if it opens on the same fact or shot, or if more than half its claims are in the first.
   - Code checks every number against the claims, voices it, measures the real lengths, and asks for a revision until both cuts fit.
   - The long video's shots are laid out again for an upright phone (`render/shots/PortraitShots.tsx`), with a two-second hook, phrase captions and a "full story" card at the end.
 
-  Files are in `shorts/`. The upload step sends the YouTube cut after the long video; then set its Related video in Studio.
+  Files are in `shorts/`, the second Short's in `shorts/2/`. The upload step sends the YouTube cuts after the long video; then set each one's Related video in Studio. A Short already on YouTube is never made again.
 - **License gate:** rendering stops if any shot's asset or the narration lacks a ledger record.
 - **QA checks:**
   - length;
@@ -505,7 +511,7 @@ How it works:
 ## Tests
 
 ```
-npm test            # 235 tests: checks, timing, direction, sound, formatting, licenses, alignment, ducking, Shorts, the browser and an end-to-end run
+npm test            # 383 tests: checks, timing, direction, sound, formatting, licenses, alignment, ducking, Shorts, the browser and an end-to-end run
 npm run typecheck
 ```
 

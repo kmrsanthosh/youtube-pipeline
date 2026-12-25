@@ -12,6 +12,7 @@ import { insightClaims } from "../checks/insight";
 import { stopsTheRun } from "../core/llm-call";
 import { untracedNumbers } from "../checks/numbers";
 import { chapterStamp, titleProblems, validChapters } from "../checks/titles";
+import { disclosure } from "../core/disclosure";
 import { log } from "../core/log";
 import { channelBrief, loadPrompt } from "../core/prompts";
 import type { Stage, StageContext, StageOutcome } from "../core/runner";
@@ -210,7 +211,7 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, fiel
       "",
       ...(credits.length ? ["Credits", ...credits.map((c) => `- ${c}`), ...(ledger.some((e) => e.source.startsWith("coverr:")) ? [`- ${COVERR_CREDIT}`] : []), ...(ledger.some((e) => e.source.startsWith("dvids:")) ? [`- ${DVIDS_NOTE}`] : []), ""] : []),
       ...(out.financeTopic ? ["This video is for information only and isn't financial advice.", ""] : []),
-      bible.disclosure.description ?? "",
+      disclosure(bible, "description", store.state()),
       ...(hashtags.length ? ["", hashtags.join(" ")] : []),
     ]
       .join("\n")

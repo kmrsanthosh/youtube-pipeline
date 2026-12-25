@@ -27,7 +27,7 @@ let ctx: StageContext;
 beforeAll(async () => {
   process.env.PIPELINE_QUIET = "1";
   dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), "repair-test-"));
-  const base = loadConfig(ROOT);
+  const base = { ...loadConfig(ROOT), checkpoints: { A: "manual", B: "manual", C: "manual" } as const };
   store = VideoStore.create(dataRoot, "How does Northgate Wholesale really make money?", null);
   const run = buildContext(ROOT, store, { llm: new FakeLlm(), fetcher: new FakeFetcher(), data: null, images: () => null, tts: () => new FakeTts() }, { config: { ...base, script: { ...base.script, minWords: 100 } }, bible: loadBible(ROOT, "documentary") });
   await runVideo(run);

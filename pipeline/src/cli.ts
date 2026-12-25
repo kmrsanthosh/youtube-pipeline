@@ -11,6 +11,7 @@ import { readHistory } from "./core/history";
 import { Llm } from "./core/llm-call";
 import { log } from "./core/log";
 import { slotText, videoSlots } from "./core/schedule";
+import { SHORT_NUMBERS } from "./core/shorts";
 import { demoWouldOverwrite } from "./core/settings";
 import { FileCostSink, readCosts } from "./core/runner";
 import { VideoStore } from "./core/store";
@@ -21,6 +22,7 @@ import { driftCheck } from "./tutorial/drift";
 import { addEarthClip, earthTasks, skipEarth } from "./stages/earth";
 import { FINAL_FILES } from "./stages/qa";
 import { approveScript } from "./stages/review";
+import { setHeld } from "./stages/upload";
 import { authorize } from "./adapters/youtube";
 import { appealKit, checkPublished, dashboard, publish, publishShort, pullAnalytics, reschedule, weeklyMemo } from "./ops";
 import { goldenAdd, goldenList, runEval } from "./evals";
@@ -43,6 +45,8 @@ Usage: npm run pipe -- <command> [options]
   status [id]                    List videos, or show one video's stages
   approve <id> [--override "reason"]
                                  Checkpoint B: save your script.md edits, or approve the script
+  hold <id> [--off]              Keep a film back: it is finished but not uploaded (--off lets it go
+                                 again; new "<topic>" --no-upload keeps it back from the start)
   rerun <id> --from <stage> [--note "..."]
                                  Re-run from a stage, optionally with a note for it
   costs [id]                     Model spend per video
@@ -67,13 +71,14 @@ Phase 3 (publish, own and learn):
   publish <id> --at next|<ISO time> [--thumbnail 1|2|3] [--dry-run]
                                  Upload private, scheduled for --at; thumbnail, captions, playlist
                                  (next = the next free weekly slot, publish.schedule in config.yaml)
-  publish <id> --short --at next|<ISO time> [--dry-run]
-                                 Upload the YouTube Short (after the long video), linking to it
-  publish <id> [--short] --move --at next|<ISO time>
+  publish <id> --short [2] --at next|<ISO time> [--dry-run]
+                                 Upload a YouTube Short (after the long video), linking to it;
+                                 --short 2 is the second one
+  publish <id> [--short [2]] --move --at next|<ISO time>
                                  Change when an uploaded video goes public
   publish-check [id]             Ask YouTube what became of uploaded videos (dates, public, rejected)
-                                 Approving the final cut uploads by itself (publish.auto in
-                                 config.yaml); approve <id> --no-upload keeps one back
+                                 A finished film uploads by itself (publish.auto and
+                                 checkpoints.C in config.yaml); hold <id> keeps one back
   voice-design "<description>" [--text "<sample, 100-1000 chars>"]
                                  Generate ElevenLabs narrator voices from a description (previews)
   voice-design --save <n> --name "<name>"
@@ -120,6 +125,7 @@ async function main() {
       short: { type: "boolean", default: false },
       move: { type: "boolean", default: false },
       "no-upload": { type: "boolean", default: false },
+      off: { type: "boolean", default: false },
       skip: { type: "boolean", default: false },
       label: { type: "string" },
       save: { type: "string" },
@@ -267,6 +273,7 @@ async function main() {
           startUrl: values.url ?? (demo ? `${DEMO_URL}reset` : null),
           docsDomains: values.docs ? values.docs.split(",").map((d) => d.trim()).filter(Boolean) : demo ? ["docs.notely.invalid"] : [],
         });
+        if (values["no-upload"]) setHeld(store, true);
         console.log(`Created tutorial ${store.id}${demo ? " (demo)" : ""}`);
         await run(store);
         break;
@@ -285,6 +292,7 @@ async function main() {
       }
       if (!topic) fail('give a topic: new "Why did X fail?"');
       const store = VideoStore.create(dataRoot, topic, angle);
+      if (values["no-upload"]) setHeld(store, true);
       console.log(`Created ${store.id}${demo ? " (demo)" : ""}`);
       await run(store);
       break;
@@ -293,6 +301,13 @@ async function main() {
     case "run":
       await run(openVideo(arg));
       break;
+
+    case "hold": {
+      const store = openVideo(arg);
+      setHeld(store, !values.off);
+      console.log(values.off ? "It uploads by itself again once it is finished." : "Kept back: it won't upload by itself.");
+      break;
+    }
 
     case "approve": {
       const store = openVideo(arg);
@@ -447,18 +462,21 @@ async function main() {
       if (demo && !values["dry-run"]) fail("demo videos are never uploaded; add --dry-run to see the request");
       if (!values.at) fail("give the publish time: --at next (the next free weekly slot) or --at 2027-01-10T15:00:00Z (the video uploads private and goes public then)");
       const slots = values.at === "next" ? videoSlots(dataRoot, store.id, runConfig.publish.schedule) : null;
-      const at = slots ? (values.short ? slots.short : slots.video) : values.at!;
+      const short = values.short ? Number(positionals[2] ?? 1) : null;
+      if (short !== null && !SHORT_NUMBERS.includes(short)) fail(`--short takes the Short's number, 1 to ${SHORT_NUMBERS.length}`);
+      const at = slots ? (short ? slots.shorts[short - 1] : slots.video) : values.at!;
+      if (!at) return fail(`Short ${short} has no weekly slot (publish.schedule.shorts in config.yaml): give the time yourself`);
       if (values.move) {
         if (demo) fail("demo videos are never on YouTube");
-        const rec = await reschedule(store, { at, short: values.short });
+        const rec = await reschedule(store, { at, short });
         console.log(`Goes public ${slotText(rec.publishAt)}.`);
         break;
       }
       if (slots) console.log(`Next free slot: ${slotText(at)}`);
       const ctx = buildContext(root, store, adapters(), { config: runConfig, tutorial });
-      if (values.short) {
-        const rec = await publishShort(ctx, { at, dryRun: values["dry-run"] });
-        if (rec) console.log(`Short uploaded: ${rec.url} (private, goes public ${slotText(rec.publishAt)}). In Studio, set its Related video to the long video.`);
+      if (short) {
+        const rec = await publishShort(ctx, short, { at, dryRun: values["dry-run"] });
+        if (rec) console.log(`Short ${short} uploaded: ${rec.url} (private, goes public ${slotText(rec.publishAt)}). In Studio, set its Related video to the long video.`);
         break;
       }
       const rec = await publish(ctx, { at, thumbnail: Number(values.thumbnail ?? 1), dryRun: values["dry-run"] });
@@ -474,7 +492,7 @@ async function main() {
       if (demo) fail("demo videos are never on YouTube");
       const out = await checkPublished(dataRoot, arg ? [openVideo(arg).id] : VideoStore.list(dataRoot));
       if (!out.length) console.log("Nothing is uploaded yet.");
-      for (const o of out) console.log(`${o.id}${o.short ? " (Short)" : ""}: ${o.record.problem ?? (o.record.public ? "public" : `private, goes public ${slotText(o.record.publishAt)}`)}  ${o.record.url}`);
+      for (const o of out) console.log(`${o.id}${o.short ? ` (Short ${o.short})` : ""}: ${o.record.problem ?? (o.record.public ? "public" : `private, goes public ${slotText(o.record.publishAt)}`)}  ${o.record.url}`);
       break;
     }
 

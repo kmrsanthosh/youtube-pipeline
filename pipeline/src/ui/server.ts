@@ -17,8 +17,9 @@ import { applySettings, badSetting, SETTINGS } from "../core/settings";
 import { readLive, readTimings } from "../core/progress";
 import { readCosts } from "../core/runner";
 import { videoSlots } from "../core/schedule";
+import { madeShorts, SHORT_NUMBERS, shortDir, shortFile, shortRecord } from "../core/shorts";
 import { OWN_WORK, HAND_SITES, type Wanted, foundFor, keepFound, kindOf, searchesFor } from "../core/wanted";
-import { uploadsItself } from "../stages/upload";
+import { isHeld, setHeld, uploadsItself } from "../stages/upload";
 import { VideoStore } from "../core/store";
 import { continuesAt, pausedStep, PAUSED_EXIT } from "../core/usage-limit";
 import type { PublishRecord } from "../schemas";
@@ -242,11 +243,11 @@ function summary(scope: Scope, id: string, estimate = estimatorFor(scope)) {
   const cost = readCosts(store.path("costs.jsonl")).reduce((n, c) => n + c.usd, 0);
   const job = busy(scope, id);
   const film = minutesOf(store.dir);
-  const uploads = uploadsItself(st, config);
+  const uploads = uploadsItself(store, config);
   // A film that waits for you to upload it has no upload step to show.
   const t = track({ names: namesOf(scope).filter((n) => n !== "upload" || uploads), state: st, live, timings: readTimings(store.dir), filmMinutes: film.minutes, estimate, auto: (["B", "C"] as const).filter((c) => config.checkpoints[c] === "auto") });
   const published = readOnce(store.path("publish.json"), (x: PublishRecord) => x);
-  const shortPublished = readOnce(store.path("shorts/publish.json"), (x: PublishRecord) => x);
+  const shorts = scope.tutorial ? [] : madeShorts(store).map((n) => ({ n, title: readOnce(store.path(shortFile(n)), (x: { title: string }) => x.title), published: readOnce(store.path(shortRecord(n)), (x: PublishRecord) => x) }));
   const sample = scope.demo && cost > 0;
   const isWorking = Boolean(job || live);
   const at = t.steps.find((s) => s.name === t.at);
@@ -264,11 +265,12 @@ function summary(scope: Scope, id: string, estimate = estimatorFor(scope)) {
     live: live ? { since: live.since, note: live.note } : null,
     film,
     track: { ...t, running: isWorking },
-    next: nextStep({ sample, track: t, live: isWorking, published, shortPublished, hasShort: !scope.tutorial && store.has("shorts/short-youtube.mp4"), hasAnalytics: store.has("analytics/latest.md") }),
+    next: nextStep({ sample, track: t, live: isWorking, published, shorts, hasAnalytics: store.has("analytics/latest.md") }),
     published,
-    shortPublished,
-    /** It goes to YouTube by itself, now or once you approve the final cut. */
+    shorts,
+    /** It goes to YouTube by itself, now or once it passes the final check. */
     uploads,
+    held: isHeld(store),
     thumb: store.has("package/thumbnail-1.png") ? relOf(store.path("package/thumbnail-1.png")) : null,
   };
 }
@@ -299,8 +301,7 @@ const FILES: [string, string][] = [
   ["Newsletter draft", "owned/newsletter.md"],
   ["Facebook post", "owned/facebook.txt"],
   ["LinkedIn post", "owned/linkedin.txt"],
-  ["YouTube Short", "shorts/short-youtube.mp4"],
-  ["TikTok/Facebook cut", "shorts/short-long.mp4"],
+  ...SHORT_NUMBERS.flatMap((n): [string, string][] => [[`Short ${n}, YouTube`, `${shortDir(n)}/short-youtube.mp4`], [`Short ${n}, TikTok/Facebook`, `${shortDir(n)}/short-long.mp4`]]),
   ["Shorts posting notes", "shorts/posting.md"],
   ["Analytics", "analytics/latest.md"],
 ];
@@ -443,7 +444,7 @@ function voiceInfo() {
     keys: keyStatus(),
     hasElevenKey: keyStatus().ELEVENLABS_API_KEY,
     channelUrl: config.links.channel,
-    settings: Object.fromEntries(Object.entries(SETTINGS).map(([k, s]) => [k, s.path.reduce<unknown>((o, p) => (o as Record<string, unknown>)[p], config)])),
+    settings: Object.fromEntries(Object.entries(SETTINGS).map(([k, s]) => [k, s.path.reduce<unknown>((o, p) => (o as Record<string, unknown> | undefined)?.[p], config)])),
     hasYoutubeClient: fs.existsSync(path.join(root, "data", "secrets", "youtube-client.json")),
     hasYoutubeToken: fs.existsSync(path.join(root, "data", "secrets", "youtube-token.json")),
     lastDesign: last ? { description: last.description, previews: last.previews.map((p, i) => ({ n: i + 1, path: relOf(p.file) })) } : null,
@@ -505,6 +506,7 @@ const server = http.createServer(async (req, res) => {
         slots: videoSlots(dataRootOf(scope), "", loadConfig(root).publish.schedule),
         schedule: loadConfig(root).publish.schedule,
         auto: loadConfig(root).publish.auto,
+        checkpoints: loadConfig(root).checkpoints,
         now: new Date().toISOString(),
       });
     }
@@ -555,6 +557,14 @@ const server = http.createServer(async (req, res) => {
       if (!VideoStore.list(dataRootOf(s)).includes(b.id)) return json(res, 404, { error: "no such video" });
       if (working(s, b.id)) return json(res, 409, { error: "it is already running again" });
       return setAuto(s, b.id, b.auto) ? json(res, 200, { ok: true }) : json(res, 409, { error: "this video isn't paused by a limit any more" });
+    }
+    if (p === "/api/hold" && req.method === "POST") {
+      const b = JSON.parse(await body(req)) as { id: string; held: boolean; ch?: string; demo?: boolean };
+      const s: Scope = { tutorial: b.ch === "tut", demo: b.demo === true };
+      if (typeof b.id !== "string" || typeof b.held !== "boolean") return json(res, 400, { error: "bad request" });
+      if (!VideoStore.list(dataRootOf(s)).includes(b.id)) return json(res, 404, { error: "no such video" });
+      setHeld(new VideoStore(dataRootOf(s), b.id), b.held);
+      return json(res, 200, { ok: true });
     }
     if (p === "/api/voice" && req.method === "GET") return json(res, 200, voiceInfo());
     if (p === "/api/weekly" && req.method === "GET") return json(res, 200, weekly());

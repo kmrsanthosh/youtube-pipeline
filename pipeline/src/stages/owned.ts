@@ -6,6 +6,7 @@ import path from "node:path";
 import { insightClaims } from "../checks/insight";
 import { untracedNumbers } from "../checks/numbers";
 import { sentences } from "../checks/style";
+import { disclosure, disclosureKeys } from "../core/disclosure";
 import { log } from "../core/log";
 import { durationMs, ffmpeg } from "../core/media";
 import { seoHead, writeSitemap, type PageSeo } from "../checks/seo-page";
@@ -67,11 +68,11 @@ export const ownedStage: Stage = {
     }
     for (const p of problems) log.warn(`newsletter: ${p}`);
 
-    store.writeText("owned/newsletter.md", newsletterMarkdown(out.newsletter, dossier, bible.disclosure.newsletter_footer ?? "", problems));
+    store.writeText("owned/newsletter.md", newsletterMarkdown(out.newsletter, dossier, disclosure(bible, "newsletter_footer", store.state()), problems));
     store.writeText("owned/facebook.txt", out.facebookCaption.trim() + (bible.disclosure.facebook ? `\n\n${bible.disclosure.facebook}` : "") + "\n");
     store.writeText(
       "owned/disclosures.md",
-      ["# AI disclosure lines", "", ...Object.entries(bible.disclosure).map(([k, v]) => `- **${k.replace(/_/g, " ")}:** ${v}`), ""].join("\n"),
+      ["# AI disclosure lines", "", ...disclosureKeys(bible).map((k) => `- **${k.replace(/_/g, " ")}:** ${disclosure(bible, k, store.state())}`), ""].join("\n"),
     );
     if (bible.kind === "tutorial" && store.has("codified.json")) {
       await writeTutorialGuide(ctx, dossier, script, pkg);
@@ -180,7 +181,7 @@ ${keyClaims
 <ul>${s.cutMemo.map((m) => `<li><strong>${esc(m.item)}</strong>: ${esc(m.reason)}</li>`).join("")}</ul>
 <h2>All sources</h2>
 <ul>${d.sources.map((x) => `<li><a href="${esc(x.url)}">${esc(x.title)}</a>, ${esc(x.publisher)} (${x.kind})</li>`).join("")}</ul>
-<p class="meta">${esc(ctx.bible.disclosure.newsletter_footer ?? "")}</p>
+<p class="meta">${esc(disclosure(ctx.bible, "newsletter_footer", ctx.store.state()))}</p>
 </main></body></html>
 `;
   fs.writeFileSync(path.join(dir, "index.html"), html);
@@ -253,7 +254,7 @@ ${codified.steps.map((st, i) => `<h2>${i + 1}. ${esc(st.title)}</h2><p>${esc(nar
 ${spec.commonMistakes.length ? `<h2>Common mistakes</h2><ul>${spec.commonMistakes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
 ${typed.length ? `<h2>Download</h2><p><a href="prompt-pack.md" download>Everything we typed, as a file</a></p>` : ""}
 <h2>Sources</h2><ul>${d.sources.filter((x) => x.id !== "RUN").map((x) => `<li><a href="${esc(x.url)}">${esc(x.title)}</a>, ${esc(x.publisher)}</li>`).join("")}</ul>
-<p class="meta">${esc(ctx.bible.disclosure.newsletter_footer ?? "")}</p>
+<p class="meta">${esc(disclosure(ctx.bible, "newsletter_footer", ctx.store.state()))}</p>
 </main></body></html>
 `;
   fs.writeFileSync(path.join(dir, "index.html"), html);

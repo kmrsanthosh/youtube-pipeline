@@ -2,6 +2,7 @@
 // so they stay put when the clocks change. Why these slots: README, "When to publish".
 import fs from "node:fs";
 import path from "node:path";
+import { shortRecord } from "./shorts";
 
 export const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const;
 export interface Slot {
@@ -69,13 +70,16 @@ export const slotText = (iso: string) =>
 /** "2027-01-03 20:30", in Indian time. */
 export const homeStamp = (at: Date | string) => new Date(at).toLocaleString("sv-SE", { timeZone: HOME_ZONE }).slice(0, 16);
 
-/** The next free slots for a video and its Short. The Short always follows its long video. */
-export function videoSlots(dataRoot: string, id: string, schedule: { timeZone: string; video: Slot; short: Slot }, now = new Date()): { video: string; short: string } {
+/**
+ * The next free slots for a video and its Shorts, which always follow it. Each Short has a weekly slot of its
+ * own (`shorts[0]` is Short 1's) and takes the first free one: a film out in midweek may get its second Short first.
+ */
+export function videoSlots(dataRoot: string, id: string, schedule: { timeZone: string; video: Slot; shorts: Slot[] }, now = new Date()): { video: string; shorts: string[] } {
   const earliest = new Date(now.getTime() + LEAD_MS);
   const own = path.join(dataRoot, "videos", id, "publish.json");
   const video = fs.existsSync(own)
     ? new Date((JSON.parse(fs.readFileSync(own, "utf8")) as { publishAt: string }).publishAt)
     : nextSlot(schedule.video, schedule.timeZone, earliest, takenTimes(dataRoot, "publish.json", id));
-  const short = nextSlot(schedule.short, schedule.timeZone, video > earliest ? video : earliest, takenTimes(dataRoot, "shorts/publish.json", id));
-  return { video: video.toISOString(), short: short.toISOString() };
+  const shorts = schedule.shorts.map((slot, i) => nextSlot(slot, schedule.timeZone, video > earliest ? video : earliest, takenTimes(dataRoot, shortRecord(i + 1), id)));
+  return { video: video.toISOString(), shorts: shorts.map((s) => s.toISOString()) };
 }

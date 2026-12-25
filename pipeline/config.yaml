@@ -56,8 +56,10 @@ budgets:
 
 checkpoints:
   A: manual              # topic slate: you pick topics with `pipe new --from-slate`
-  B: manual              # script: `pipe approve <id>`; set to auto to approve when every check passes
-  C: manual              # final cut: watch final.mp4, then `pipe approve <id>`
+  B: auto                # script: approves itself when every fact and policy check passes, and waits for you when
+                         # one doesn't; manual = every script waits until you `pipe approve <id>` it
+  C: auto                # final cut: a film that passes every quality check approves itself, and one that
+                         # fails waits for you; manual = every film waits until you have watched it
 
 research:
   minSources: 8
@@ -205,8 +207,9 @@ qa:
                            # the finished film may also go back this often (only the changed parts are drawn again)
 
 publish:
-  # Approving the final cut also uploads the film and its Short: private, each with a publish time in
-  # its next free weekly slot. false = nothing uploads until you ask (`publish`, or the panel).
+  # A finished film uploads by itself, then its Shorts: private, each with a publish time in its next free
+  # weekly slot. With checkpoints.C: manual, approving the film sets that off. To keep one film back:
+  # `hold <id>`. false = nothing uploads until you ask (`publish`, or the panel).
   auto: true
   categoryId: "27"            # Education
   defaultLanguage: en
@@ -225,7 +228,11 @@ publish:
   schedule:
     timeZone: America/New_York
     video: { day: sunday, time: "10:00" }
-    short: { day: friday, time: "16:00" }   # the first one after its long video
+    # One Short is made for each line (one to three), from the next film on. Each goes out on the first
+    # of its days after the film.
+    shorts:
+      - { day: tuesday, time: "16:00" }
+      - { day: friday, time: "16:00" }
 
 links:
   site: ""                     # e.g. https://yourdomain.com; written guides live at <site>/<video id>/

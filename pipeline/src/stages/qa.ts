@@ -183,7 +183,7 @@ function qaMarkdown(qa: Qa, id: string, fixed: Repair[]): string {
 
 export const FINAL_FILES = ["final.mp4", "qa.json"];
 
-/** Checkpoint C: watch final.mp4, then approve (or rerun a stage with a note). */
+/** Checkpoint C: a film that passes every check approves itself, or you watch it and approve (`checkpoints.C`). */
 export const finalStage: Stage = {
   name: "final",
   inputs: () => FINAL_FILES,
@@ -201,7 +201,7 @@ export const finalStage: Stage = {
     }
     if (ctx.config.checkpoints.C === "auto" && qa.passed) {
       ctx.store.updateState((s) => {
-        s.approvals.C = { at: new Date().toISOString(), mode: "auto", hash, override: null };
+        s.approvals.C = { at: new Date().toISOString(), mode: "auto", hash, override: null, upload: ctx.config.publish.auto };
       });
       return { status: "done", message: "approved automatically: QA passed" };
     }

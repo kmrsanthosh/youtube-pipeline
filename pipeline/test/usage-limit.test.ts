@@ -146,7 +146,7 @@ describe("what the panel says", () => {
     const state = { stages: { ...done, [STAGE_NAMES[3]!]: { status: "failed" as const, inputHash: "", finishedAt: at, message: "x", limit: { ...readLimit("Claude", said, Date.parse(at)), auto } } } };
     const t = track({ names: STAGE_NAMES, state, live: null, timings: [], filmMinutes: 10, estimate: estimator([]) });
     expect(t.steps[3]!.status).toBe("paused");
-    return nextStep({ sample: false, track: t, live: false, published: null, shortPublished: null, hasShort: false, hasAnalytics: false });
+    return nextStep({ sample: false, track: t, live: false, published: null, shorts: [], hasAnalytics: false });
   };
   it("is paused, not broken", () => {
     expect(say(SAID)).toMatchObject({ who: "paused", title: "Paused until Claude's limit resets", detail: expect.stringContaining("2026-12-25T20:02") });

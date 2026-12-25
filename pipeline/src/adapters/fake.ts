@@ -445,6 +445,21 @@ export class FakeLlm implements LlmClient {
           facebookCaption: "Northgate made $3.3 billion before anyone filled a cart. The groceries are, it turns out, mostly a waiting room. #business #retail #documentary",
         });
       case "short":
+        if (/Write Short 2 of/.test(all))
+          return done({
+            segments: [
+              { text: "For seven years, one of the biggest warehouse clubs in the country didn't touch the price of its card. Then it did.", claims: ["c10"], shot: "v11", cut: "both" },
+              { text: "In September 2024, Northgate Wholesale raised its basic membership from $60 to $65. That was the first rise since 2017.", claims: ["c10"], shot: "v11", cut: "both" },
+              { text: "You might expect people to walk away. But the fee does something odd to the people who pay it.", claims: [], shot: "v2", cut: "both" },
+              { text: "In a survey of 2,000 members, 41% said it made them shop there more often. They had paid to get in, so they went.", claims: ["c12"], shot: "v12", cut: "both" },
+              { text: "Analysts reckon the average shopper turns up 2.4 times a month. Each visit makes the card feel a little more like a bargain, and a little less like a bill.", claims: ["c11"], shot: "v7", cut: "long" },
+              { text: "The regulator had a look at how those cards renew themselves, and closed its inquiry in March 2025 without taking action. So the card keeps renewing, quietly, once a year.", claims: ["c9"], shot: "v14", cut: "long" },
+              { text: "So what is the card really selling you? The full story is in the video linked below.", claims: [], shot: "v17", cut: "both" },
+            ],
+            title: "Why Northgate waited seven years to charge more",
+            onScreenHook: "Seven years, one price",
+            caption: "The fee that makes you shop more. #business #retail #explained",
+          });
         return done({
           segments: [
             { text: "Northgate Wholesale made $3.3 billion last year before anyone put a single thing in a cart. How?", claims: ["c1"], shot: "v3", cut: "both" },

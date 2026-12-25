@@ -8,7 +8,7 @@ import { stripDirections } from "../src/adapters/fish";
 import { alignWords } from "../src/core/align";
 import { loadConfig } from "../src/core/config";
 import { candidateSetup } from "../src/evals";
-import { cutMs, shortProblems, shortProps } from "../src/stages/shorts";
+import { cutMs, repeats, shortProblems, shortProps, shortRequest } from "../src/stages/shorts";
 
 describe("music ducking", () => {
   const speech = speechSpans([
@@ -70,6 +70,19 @@ describe("Shorts", () => {
     expect(p).toMatch(/\$9/);
     expect(p).toMatch(/banned phrase "delve"/);
     expect(p).toMatch(/pointer must not contain numbers/);
+  });
+  it("tells a second story, not the first one again", () => {
+    const first = { n: 1, title: "The fee machine", segments: [seg("Hook.", "both", ["c1"], "v1"), seg("Body.", "both", ["c2", "c3"])] };
+    const draft = (title: string, ...segments: ReturnType<typeof seg>[]) => ({ ...good, title, segments });
+    expect(repeats(draft("Another one", seg("Hook.", "both", ["c4"], "v2"), seg("Body.", "both", ["c5", "c1"])), [first])).toEqual([]);
+    const p = repeats(draft("the fee machine", seg("Hook.", "both", ["c1"], "v1"), seg("Body.", "both", ["c2", "c5"])), [first]).join(" | ");
+    expect(p).toMatch(/title is the same/);
+    expect(p).toMatch(/same fact as Short 1 \(c1\)/);
+    expect(p).toMatch(/same shot as Short 1 \(v1\)/);
+    expect(p).toMatch(/2 of its 3 claims are already in Short 1/);
+    expect(shortRequest(1, 1, [])).toBe("Write the Short.");
+    expect(shortRequest(1, 2, [])).toMatch(/Short 1 of 2 .*most surprising/);
+    expect(shortRequest(2, 2, [first])).toMatch(/Short 2 of 2 [\s\S]*different complete story[\s\S]*"The fee machine"[\s\S]*\[c2, c3\]/);
   });
   it("measures cuts with pauses and re-times the long video's shots", () => {
     expect(cutMs([{ durationMs: 10_000 }, { durationMs: 5_000 }])).toBe(15_300);

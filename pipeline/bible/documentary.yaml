@@ -146,10 +146,15 @@ policy_rules:
 visual_style: "paper_desk"   # paper_desk (recommended) or drafting_table; decide in Phase 0
 
 # AI disclosure lines, per platform (plan: Compliance). Edit them to be true for your setup.
+# {review} becomes the review line that is true of each film: review_film if a person approved the finished
+# film, review_script if a person approved only its script, review_none if nobody did.
 # The narrator is an AI voice designed for this channel (ElevenLabs), not a clone of a real person.
 disclosure:
-  youtube_profile: "Researched, written and narrated with AI tools; reviewed and approved by a human."
-  description: "Researched, written and narrated with AI tools; reviewed and approved by a human."
+  youtube_profile: "Researched, written and narrated with AI tools; {review}."
+  description: "Researched, written and narrated with AI tools; {review}."
   facebook: "Made with AI tools; narrated with an AI voice."
-  newsletter_footer: "Researched and written with AI tools; reviewed and approved by a human."
+  newsletter_footer: "Researched and written with AI tools; {review}."
   podcast: "This episode is narrated with an AI-generated voice."
+  review_film: "reviewed and approved by a human"
+  review_script: "script reviewed and approved by a human"
+  review_none: "facts checked against the sources listed"

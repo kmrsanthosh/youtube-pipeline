@@ -145,7 +145,7 @@ Or, from the scout's slate:
 npm run pipe -- new --from-slate 2026-12-21 --pick 3
 ```
 
-The pipeline now researches (web search, saving every source), writes the outline, drafts the script, runs the editor pass for voice and humor, then fact-checks. It prints progress as it goes and **stops at checkpoint B**.
+The pipeline now researches (web search, saving every source), writes the outline, drafts the script, runs the editor pass for voice and humor, then fact-checks. It prints progress as it goes. A script that passes every check approves itself and the film is made; one that doesn't pass **stops at checkpoint B**.
 
 It prints the video's id, something like `2026-12-21-why-did-blockbuster-lose-to-netflix`. You'll use that id in every later command; `npm run pipe -- status` lists them all.
 
@@ -161,6 +161,8 @@ It prints the video's id, something like `2026-12-21-why-did-blockbuster-lose-to
 ---
 
 ## Step 3. Checkpoint B: review the script (30–45 minutes)
+
+**The pipeline doesn't wait for this step** unless a script fails a check. To read every script before it becomes a film, tick "Wait for me to read and approve each script first" in Setup, YouTube. With that and the final check both off, no person sees a film before it is uploaded and scheduled, so watch it in Studio before its publish time.
 
 Open the review page in your browser:
 
@@ -216,7 +218,7 @@ There's nothing to do here except wait. After approval, the pipeline:
    - the render takes about 3 to 3½ minutes per minute of video on the RTX 4050, so under an hour for a 15-minute documentary. The file is about 6 GB, so allow for the upload.
 
    For a quick draft, set `render.scale: 1` in `config.yaml`: faster still, at lower quality.
-7. **Runs QA,** including a **picture check**: a vision model looks at one frame of every shot, with the narration heard over it, and lists what a picture editor would fix: wrong numbers on screen, cut-off or overlapping text, a chart that doesn't match what's being said. A shot with a blocking problem is put right and only that part of the film is rendered again. Then it stops at checkpoint C, with nothing left for you to override.
+7. **Runs QA,** including a **picture check**: a vision model looks at one frame of every shot, with the narration heard over it, and lists what a picture editor would fix: wrong numbers on screen, cut-off or overlapping text, a chart that doesn't match what's being said. A shot with a blocking problem is put right and only that part of the film is rendered again. Then checkpoint C: a film that passes every check carries on to the upload by itself, and one that doesn't waits for you.
 
 **If the voice stage fails:** this is the first live call to ElevenLabs from the pipeline. Check `npm run pipe -- doctor` first: you need `API key found` and a voice id. Then run `npm run pipe -- status <id>` and bring the error to Claude Code.
 
@@ -228,6 +230,8 @@ There's nothing to do here except wait. After approval, the pipeline:
 ---
 
 ## Step 5. Checkpoint C: watch the video (20 minutes)
+
+**The pipeline doesn't wait for this step.** A film that passes every quality check is uploaded as private and scheduled (Step 8), so watch it before its publish time and move or stop it in Studio if something is wrong. The checks can't hear a flat joke or judge a weak story. For your first films, keep the upload back until you've watched: tick "Wait for me to watch and approve each finished film first" in Setup, YouTube.
 
 ```
 videos\<id>\final.mp4
@@ -249,7 +253,7 @@ Then watch again at 1.25× speed and note the timestamps of anything wrong:
 - **Effects alone:** play `sound/effects-only.mp3` by itself. Anything that sounds pointless there is probably pointless in the film.
 - **Sound:** is it even, and is the music not too loud? The levels were set by measurement, not by ear, so trust yours. In `config.yaml`, under `sound`: a lower `musicUnderLu` (say -23) makes the music quieter under the voice, `sfxGainDb: -4` softens the desk sounds, and `music: none` or `sfx: false` turns either off.
 
-**Approving also uploads the film to YouTube,** as private with a publish date (Step 8). Untick the box on the final check if you don't want that yet.
+**When a film does wait here,** approving it also uploads it, as private with a publish date (Step 8). Untick the box on the final check if you don't want that yet.
 
 Read `qa.md`. Items marked ✗ block approval. Lines starting "picture at 3:40" come from the picture check; the frame it looked at is in `qa\frames\`, so you can see exactly what it means.
 
@@ -261,7 +265,7 @@ npm run pipe -- rerun <id> --from visualplan --note "At 3:40 show the 10-K page 
 
 Use `--from visualplan` for visuals, `--from voice` for the narration, `--from sound` for music and effects, `--from render` for layout problems.
 
-**When it's right:**
+**When it waits and it's right:**
 
 ```
 npm run pipe -- approve <id>
@@ -274,7 +278,7 @@ The pipeline then packages the video, builds the newsletter draft and the writte
 | `package\` | Titles, three thumbnails, description, captions, `studio-checklist.md` |
 | `owned\` | `newsletter.md` (edit and send it yourself), `facebook.txt`, `linkedin.txt` |
 | `site\<id>\index.html` | The written guide page |
-| `shorts\` | The YouTube Short and the TikTok/Facebook cut, plus `posting.md` |
+| `shorts\`, `shorts\2\` | Two different Shorts, each as a YouTube cut and a TikTok/Facebook cut, plus `posting.md` |
 
 > The Shorts are voiced by the same narrator, so they cost a few thousand more credits.
 
@@ -315,14 +319,15 @@ Do this when your first videos are ready.
 
 ## Step 8. Publish
 
-You don't have to do anything: **approving the final cut uploads it**, once it's packaged, and then its Short. Both go up **private** and turn public by themselves:
+You don't have to do anything: **a finished film that passes every quality check uploads by itself**, and then its two Shorts. All go up **private** and turn public by themselves:
 
 - the film in your next free weekly slot, Sunday at 10 a.m. in New York (8:30 p.m. in India, 7:30 p.m. during US summer time);
-- its Short on the Friday after, at 4 p.m. in New York.
+- its Shorts on the Tuesday and Friday after, at 4 p.m. in New York (2:30 a.m. the next day in India, 1:30 a.m. during US summer time).
 
-The panel's final check shows the exact dates before you approve. Films you finish early queue up one Sunday after another.
+Nothing waits for your approval here. You have until the publish time, at least six hours and usually days, to watch the film in Studio and change or stop it. A film that fails a check waits for you instead. Films finished early queue up one Sunday after another.
 
-- **To keep a film back,** untick "Upload and schedule it when I approve" on the final check (`approve <id> --no-upload` in a terminal). Upload it later from its page.
+- **To keep a film back,** such as a test, untick "Upload and schedule it when it's finished" when you start it, or press "Keep this one back" on its page (`hold <id>` in a terminal). Upload it later from its page.
+- **To watch every film before it uploads,** tick "Wait for me to watch and approve each finished film first" in Setup, YouTube.
 - **To change the days or times, or turn this off,** open Setup, YouTube. Dates already set don't move.
 - **To move one video,** open it and use "Change the time".
 - **To see what YouTube says,** press "Check with YouTube". It picks up dates you changed in Studio, and tells you if a video was rejected.
@@ -334,6 +339,7 @@ By hand, in a terminal, starting with a dry run that sends nothing:
 npm run pipe -- publish <id> --at next --dry-run
 npm run pipe -- publish <id> --at next --thumbnail 2
 npm run pipe -- publish <id> --short --at next
+npm run pipe -- publish <id> --short 2 --at next
 ```
 
 The upload also sends the title and description translated into Spanish, Portuguese, French, German and Hindi, so viewers searching in those languages find the video. YouTube's auto-dubbing provides the audio. To change the languages, edit `publish.localizations` in `config.yaml`.
@@ -345,7 +351,7 @@ Then open `package\studio-checklist.md` and do the 5–7 minutes of settings You
 - the ad-suitability questionnaire;
 - the auto-dubbing check.
 
-In Studio, set the Short's **Related video** to the long video.
+In Studio, set each Short's **Related video** to the long video.
 
 Send the newsletter from `owned\newsletter.md` and post the Facebook cut with `owned\facebook.txt`.
 
