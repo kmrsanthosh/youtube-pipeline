@@ -148,6 +148,21 @@ export interface Publisher {
 
 export const signedIn = (dataRoot: string) => fs.existsSync(path.join(secretsDir(dataRoot), "youtube-token.json"));
 
+/** Public data (views, titles, channels), asked for with the channel's own sign-in. */
+export function signedInApi(dataRoot: string): (what: string, params: Record<string, string>) => Promise<unknown> {
+  const client = authedClient(dataRoot);
+  return async (what, params) => (await client.request({ url: `https://www.googleapis.com/youtube/v3/${what}?${new URLSearchParams(params)}`, timeout: 20_000 })).data;
+}
+
+/** The same with a free API key, which goes in a header so that it never lands in a logged address. */
+export function keyedApi(key: string): (what: string, params: Record<string, string>) => Promise<unknown> {
+  return async (what, params) => {
+    const res = await fetch(`https://www.googleapis.com/youtube/v3/${what}?${new URLSearchParams(params)}`, { headers: { "X-Goog-Api-Key": key }, signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) throw new Error(`YouTube Data API HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    return res.json();
+  };
+}
+
 type ApiError = Error & { status?: number; code?: number | string; errors?: { reason?: string }[]; response?: { status?: number; data?: { error?: unknown } } };
 
 /** YouTube answered and said no, so nothing was uploaded. Anything else (a dropped connection) leaves that open. */

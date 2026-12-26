@@ -460,12 +460,18 @@ The pipeline is tuned for the best video, not the fastest.
 - **Pace:** the first 30 seconds are cut fast (at least nine shots), then the film settles into longer ones (`visuals.opening`, `visuals.shotSeconds`).
 
 **Choosing topics (scout)**
-- A topic's score multiplies how many people will come and stay (demand, story), what a view of it is worth (US/UK/CA/AU appeal, advertisers, sponsors) and how well and safely it can be made. A subject YouTube limits ads on, or one that invites a lawsuit, can't score well whatever its audience. The weights are judgement; tune them from your own analytics.
+The goal is views. The method and its limits are in [the study behind it](../research_notes/YouTube%20discovery/topic_scout_study_2026-12.md) (about 13,500 films).
 
-- Everyday subjects (food, shops, cars, travel, household brands) and subjects in visible trouble each count for part of the audience score: both drew about 1.5 times the views of the same channel's other videos in [our study of 14 explainer channels](../research_notes/YouTube%20discovery/explainer_channels_study_2026-12.md). A topic with little demand or no story still can't win on them.
+- **What people watch now:** the scout reads real view counts for the channels in `scout.watch`, and finds small channels having a hit with the searches in `scout.discover`. It uses the channel's own YouTube sign-in, or `YOUTUBE_API_KEY`. Without either it still works, and the slate says that nothing was measured.
+- **Thirty stories, three titles each** (`scout.candidates`): it takes the wish behind a hit, never its subject, because a subject that was just a hit elsewhere did no better than others on small channels.
+- **A blind panel:** all titles are ranked among real ones from the same kind of channel, three times in different company. The slate shows how many real titles each one beats.
+- **A counted audience:** the best 16 are looked up on YouTube, and the slate links the most watched films on each.
+- **The score:** clicks first, then whether something big falls, the story and the counted audience. A subject YouTube limits ads on, or one that invites a lawsuit, can't score well whatever its audience.
+- **What to expect:** it is good at leaving out weak ideas and poor at telling a hit in advance. Tune the weights in `src/stages/scout.ts` from your own analytics after ten or so films.
+- **Lookups:** YouTube gives 10,000 free units a day, shared with uploads. A scout may use `scout.maxUnits` of them, and a second scout on the same day reuses the first one's counts.
 
 **Writing and accuracy**
-- The thinking roles run at `high` effort: researcher, writer, editor, fact checker, visual planning, picture check, packaging, and the Shorts and newsletter writer. The topic scout runs at `medium`.
+- The thinking roles run at `high` effort: researcher, writer, editor, fact checker, visual planning, picture check, packaging, and the Shorts and newsletter writer. The topic scout does too, and its title panel runs at `medium`.
 
 **Discovery (packaging)**
 The rules follow [the research note](../research_notes/YouTube%20discovery/how_videos_get_found_2026.md): YouTube's own help pages, and titles and views from 20 large channels. Nothing can guarantee first place; these raise the odds.
@@ -474,7 +480,7 @@ The rules follow [the research note](../research_notes/YouTube%20discovery/how_v
 - **Who ranks now (optional):** with a free YouTube Data API key in `YOUTUBE_API_KEY`, the pipeline also reads the first page for the six best phrases (views, age, and how many small channels rank), and prefers phrases a new channel can win.
 - **The promise:** each title must point to the exact words in the opening that start to keep it. Titles that can't are ranked lower.
 - **Thumbnails:** one large, real subject and at most four boxed words, in one of four layouts: photo (with a spotlight, ring, arrow or tag), split, board, object. The rules come from [1,298 videos of fern, Mustard, Half as Interesting and MKBHD](../research_notes/YouTube%20discovery/title_thumbnail_study_2026-12.md), where the subject decided far more than the look.
-- **Packaged first:** the scout gives every topic a title and a thumbnail idea, the outline settles both before the story is planned, and the visual plan fetches the photographs for them.
+- **Packaged first:** the scout gives every topic a title tested against real ones and a thumbnail idea, which go along with `--from-slate`; the outline settles both before the story is planned, and the visual plan fetches the photographs for them.
 - **Title tests:** three titles that differ in idea, each paired with its own thumbnail. YouTube picks the winner by watch time, once the video is public.
 - **After publishing:** `analytics` lists the searches that brought viewers, and which of their words the description never uses.
 - **Titles:** 60 characters at most, ideally 30 to 55. At least half the candidates use the search phrase's words early. Titles that name the subject rank higher among those that pass the checks.
@@ -534,7 +540,7 @@ npm run typecheck
 
 - **One npm package instead of a pnpm workspace.** The folders follow the plan's layout under `src/` (core, ports, adapters, stages, checks); it can be split into packages later.
 - **Plain files instead of SQLite.** Job state is `state.json` in each video's folder and costs are in `costs.jsonl`. Every artifact can be opened and read; SQLite can come with the dashboard in Phase 3.
-- **The scout uses web search only for now.** Competitor tracking through the YouTube Data API arrives with the API keys in Phase 3.
+- **The scout can't promise views.** Its title panel was tested on other channels' films, not on this one's.
 - **Not built yet from Phase 2:**
   - AI image and video adapters;
   - map shots;
@@ -559,7 +565,7 @@ The plan's Phase 5 adds:
 - turning wheels and propellers on downloaded models.
 
 Still open from earlier phases:
-- the scout's competitor tracking and demand signals (YouTube outliers, Wikipedia pageviews, EDGAR events);
+- more demand signals for the scout (Wikipedia pageviews, EDGAR events);
 - a tool scout for the tutorial channel (pick tools by hand with `--tool` for now);
 - the sponsor module and `brandPartner`;
 - scheduling (weekly scout, daily analytics, weekly drift), an approvals web app and phone notifications;

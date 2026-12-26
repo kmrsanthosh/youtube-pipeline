@@ -9,24 +9,27 @@ import { sameSubject, usable } from "../src/stages/assets";
 import { SponsorSchema } from "../src/schemas";
 import { thumbnailProps } from "../src/stages/package";
 import { screenCredit, sourceName, spokenWords } from "../src/stages/render";
-import { expectedValue } from "../src/stages/scout";
+import { expectedValue, type TopicScores } from "../src/stages/scout";
 import type { ShotData } from "../render/types";
 
-const topic = (o: Partial<Parameters<typeof expectedValue>[0]> = {}) => ({ demand: 7, storyPull: 7, everyday: 6, trouble: 5, competition: 6, tier1Appeal: 7, advertiserValue: 7, adSafety: 9, sponsorFit: 6, durability: 7, primarySources: 7, legalSafety: 8, productionEase: 6, ...o });
+const topic = (o: Partial<TopicScores> = {}): TopicScores => ({ click: 7, fall: 6, storyPull: 7, audience: 6, tier1Appeal: 7, adSafety: 9, primarySources: 7, legalSafety: 8, productionEase: 6, ...o });
 
-describe("topics are scored by what they can earn", () => {
-  it("doesn't let one strength carry a topic", () => {
-    const rounded = expectedValue(topic());
-    expect(expectedValue(topic({ demand: 10, storyPull: 10, tier1Appeal: 2, advertiserValue: 2, sponsorFit: 1 }))).toBeLessThan(rounded);
-    expect(expectedValue(topic({ demand: 1, storyPull: 2, tier1Appeal: 10, advertiserValue: 10, sponsorFit: 10 }))).toBeLessThan(rounded);
+describe("topics are scored by the views they can get", () => {
+  it("puts what people would click first, and a fall next", () => {
+    expect(expectedValue(topic({ click: 9 }))).toBeGreaterThan(expectedValue(topic({ fall: 8 })));
+    expect(expectedValue(topic({ fall: 9 }))).toBeGreaterThan(expectedValue(topic({ audience: 9 })));
+    expect(expectedValue(topic({ click: 9, primarySources: 5 }))).toBeGreaterThan(expectedValue(topic({ click: 6, primarySources: 10, tier1Appeal: 10 })));
   });
-  it("prefers a story to a plain mechanism, and drops what advertisers or lawyers would stop", () => {
-    expect(expectedValue(topic({ storyPull: 9 }))).toBeGreaterThan(expectedValue(topic({ storyPull: 3 })));
-    expect(expectedValue(topic({ demand: 10, storyPull: 10, adSafety: 1 }))).toBeLessThan(expectedValue(topic({ demand: 4, storyPull: 5 })));
-    expect(expectedValue(topic({ demand: 10, storyPull: 10, legalSafety: 1 }))).toBeLessThan(expectedValue(topic({ demand: 4, storyPull: 5 })));
+  it("drops what YouTube or lawyers would stop", () => {
+    expect(expectedValue(topic({ click: 10, fall: 10, adSafety: 1 }))).toBeLessThan(expectedValue(topic({ click: 4, fall: 4 })));
+    expect(expectedValue(topic({ click: 10, fall: 10, legalSafety: 1 }))).toBeLessThan(expectedValue(topic({ click: 4, fall: 4 })));
+  });
+  it("leaves out what couldn't be measured, and neither rewards nor punishes it", () => {
+    const flat = topic({ click: 6, fall: 6, storyPull: 6, audience: 6 });
+    expect(expectedValue({ ...flat, click: null, audience: null })).toBe(expectedValue(flat));
   });
   it("runs from 0 to 10", () => {
-    const all = (n: number) => Object.fromEntries(Object.keys(topic()).map((k) => [k, n])) as ReturnType<typeof topic>;
+    const all = (n: number) => Object.fromEntries(Object.keys(topic()).map((k) => [k, n])) as unknown as TopicScores;
     expect([expectedValue(all(0)), expectedValue(all(10)), expectedValue(all(14))]).toEqual([0, 10, 10]);
   });
 });

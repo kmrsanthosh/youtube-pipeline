@@ -460,8 +460,8 @@ function weekly() {
         .sort()
         .reverse()
         .map((d) => {
-          const items = JSON.parse(fs.readFileSync(path.join(scoutDir, d, "slate.json"), "utf8")) as { question: string; ev?: number }[];
-          return { date: d, path: relOf(path.join(scoutDir, d, "slate.md")), items: items.map((t, i) => ({ n: i + 1, question: t.question, ev: t.ev ?? null })) };
+          const items = JSON.parse(fs.readFileSync(path.join(scoutDir, d, "slate.json"), "utf8")) as { question: string; title?: string; beats?: number | null; ev?: number }[];
+          return { date: d, path: relOf(path.join(scoutDir, d, "slate.md")), items: items.map((t, i) => ({ n: i + 1, question: t.question, title: t.title || null, beats: t.beats ?? null, ev: t.ev ?? null })) };
         })
     : [];
   const memoDir = path.join(root, "data", "memos");

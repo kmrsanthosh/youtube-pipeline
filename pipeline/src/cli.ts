@@ -256,10 +256,11 @@ async function main() {
       const bible = loadBible(root, config.channel);
       const date = new Date().toISOString().slice(0, 10);
       const costs = new FileCostSink(path.join(root, "scout", date, "costs.jsonl"));
-      const llm = new Llm(realAdapters(config).llm, config, costs, config.budgets.perScoutUsd);
-      const r = await runScout({ root, config, bible, llm, history: readHistory(root), seeds: values.seed ?? [] });
+      const real = realAdapters(config);
+      const llm = new Llm(real.llm, config, costs, config.budgets.perScoutUsd);
+      const r = await runScout({ root, config, bible, llm, history: readHistory(root), seeds: values.seed ?? [], radar: real.radar?.(root) ?? null });
       console.log(`\nSlate of ${r.slate.length} topics: ${path.join(r.dir, "slate.md")} · cost $${costs.totalUsd().toFixed(2)}`);
-      r.slate.forEach((t, i) => console.log(`  ${i + 1}. [${t.ev}] ${t.question}`));
+      r.slate.forEach((t, i) => console.log(`  ${i + 1}. [${t.ev}] ${t.title || t.question}`));
       break;
     }
 
@@ -283,12 +284,13 @@ async function main() {
       if (values["from-slate"]) {
         const file = path.join(root, "scout", values["from-slate"], "slate.json");
         if (!fs.existsSync(file)) fail(`no slate at ${file}`);
-        const slate = JSON.parse(fs.readFileSync(file, "utf8")) as { question: string; originality: { newAngle: string } }[];
+        const slate = JSON.parse(fs.readFileSync(file, "utf8")) as { question: string; title?: string; thumbnail?: string; originality: { newAngle: string } }[];
         const n = Number(values.pick);
         const entry = slate[n - 1];
         if (!entry) fail(`--pick must be 1–${slate.length}`);
         topic = entry.question;
-        angle ??= entry.originality.newAngle;
+        // The scout tested the title against real ones: it goes along, so that the film keeps what people would click.
+        angle ??= [entry.originality.newAngle, entry.title && `The title to deliver on, if the research bears it out: "${entry.title}".`, entry.title && entry.thumbnail && `Thumbnail idea: ${entry.thumbnail}`].filter(Boolean).join(" ");
       }
       if (!topic) fail('give a topic: new "Why did X fail?"');
       const store = VideoStore.create(dataRoot, topic, angle);

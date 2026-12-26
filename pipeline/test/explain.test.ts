@@ -229,14 +229,11 @@ describe("when a picture can't be had", () => {
 });
 
 describe("topics", () => {
-  const topic = (o = {}) => ({ demand: 6, storyPull: 6, everyday: 5, trouble: 5, competition: 6, tier1Appeal: 7, advertiserValue: 7, adSafety: 9, sponsorFit: 6, durability: 7, primarySources: 7, legalSafety: 8, productionEase: 6, ...o });
-  it("prefers everyday things, and more so when they are in trouble", () => {
-    const plain = expectedValue(topic({ everyday: 2, trouble: 2 }));
-    const known = expectedValue(topic({ everyday: 9, trouble: 2 }));
-    expect(known).toBeGreaterThan(plain);
-    expect(expectedValue(topic({ everyday: 9, trouble: 8 }))).toBeGreaterThan(known);
+  const topic = (o = {}) => ({ click: 6, fall: 5, storyPull: 6, audience: 6, tier1Appeal: 7, adSafety: 9, primarySources: 7, legalSafety: 8, productionEase: 6, ...o });
+  it("prefers a story in which something falls, among titles people would click equally", () => {
+    expect(expectedValue(topic({ fall: 9 }))).toBeGreaterThan(expectedValue(topic({ fall: 2 })));
   });
-  it("doesn't let that rescue a subject nobody watches", () => {
-    expect(expectedValue(topic({ everyday: 10, trouble: 10, demand: 1, storyPull: 2 }))).toBeLessThan(expectedValue(topic({ demand: 8, storyPull: 8 })));
+  it("doesn't let that rescue a title nobody clicks", () => {
+    expect(expectedValue(topic({ fall: 10, click: 1, storyPull: 2 }))).toBeLessThan(expectedValue(topic({ click: 8, storyPull: 8 })));
   });
 });

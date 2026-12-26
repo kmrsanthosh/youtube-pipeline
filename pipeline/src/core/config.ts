@@ -62,6 +62,15 @@ export const ConfigSchema = z.object({
   prices: z
     .object({ webSearchPer1000: z.number() })
     .catchall(z.union([Price, z.number()])),
+  /** The topic scout: whose films it watches for hits, and how much of the day's 10,000 free YouTube lookups it may use. */
+  scout: z
+    .object({
+      watch: z.array(z.string()).default([]),
+      discover: z.array(z.string()).default([]),
+      maxUnits: z.number().int().default(5000),
+      candidates: z.number().int().default(30),
+    })
+    .default({ watch: [], discover: [], maxUnits: 5000, candidates: 30 }),
   budgets: z.object({ perVideoUsd: z.number(), perScoutUsd: z.number() }),
   checkpoints: z.object({ A: z.enum(["manual", "auto"]), B: z.enum(["manual", "auto"]), C: z.enum(["manual", "auto"]).default("manual") }),
   research: z.object({

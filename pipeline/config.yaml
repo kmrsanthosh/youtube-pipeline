@@ -21,7 +21,7 @@ llm:
   # Server-side refusal fallback (Claude API only). Set to false to turn it off.
   refusalFallback: true
   roles:
-    scout:          { effort: medium }
+    scout:          { effort: high }
     # Quality first: the roles that decide what viewers read, hear and see think hardest. Higher
     # effort uses more of your plan's limits and takes longer; it never changes the cost per video
     # on a subscription.
@@ -47,12 +47,21 @@ prices:
   gpt-6.3-astra:     { input: 8, output: 40, cacheRead: 0.8, cacheWrite: 0 }
   webSearchPer1000: 10
 
+# Finding topics. The scout reads public view counts with the channel's own YouTube sign-in (or YOUTUBE_API_KEY).
+scout:
+  candidates: 30         # stories worked out before the best ten are kept
+  maxUnits: 5000         # of the 10,000 lookups YouTube gives a day for free; uploads need the rest
+  # Channels whose films are watched for hits (the @handle without the @). Small ones that are having a hit are found
+  # with the searches below and followed from then on (data/scout/channels.json).
+  watch: [fern-tv, ModernMBA, halfasinteresting, Wendoverproductions, PolyMatter, HowMoneyWorks, companyman114, LogicallyAnswered, CNBC, MagnatesMedia, slidebean, ColdFusion, business, wsj, EconomicsExplained, johnnyharris, Vox, MoonReal, PBoyle, Coffeezilla, Asianometry, WallStreetMillennial, BusinessCasual, BrightSunFilms, Defunctland, morningbrew, goodworkmb, BusinessInsider, cheddar, neoexplains, PhilEdwardsInc, JakeTran, JamesJani, Newsthink, SunnyV2, WeirdHistoryFood, FoodTheory, TechAltar, TheB1M, MentourNow]
+  discover: ["the collapse of company", "what happened to brand documentary", "company got what they deserved", "business documentary", "biggest fraud documentary", "how they stole millions true story", "restaurant chain downfall", "why everyone stopped buying", "corporate scandal explained", "lost everything brand", "tech company downfall", "caught lying to customers company"]
+
 budgets:
   # The run stops before a model call that would start above this, and carries on once it is raised.
   # A 10 to 14 minute film at the efforts above is expected to use $45 to $75, scaled up from two short
   # test films. On a subscription that is an estimate of usage, not a charge; on the API it is real money.
   perVideoUsd: 90
-  perScoutUsd: 3
+  perScoutUsd: 12
 
 checkpoints:
   A: manual              # topic slate: you pick topics with `pipe new --from-slate`

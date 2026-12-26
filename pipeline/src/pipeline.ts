@@ -38,9 +38,10 @@ import { exportStage } from "./stages/export";
 import { finalStage, makeQaStage } from "./stages/qa";
 import { ownedStage } from "./stages/owned";
 import { makeUploadStage } from "./stages/upload";
-import { authedClient, signedIn, YouTubePublisher, type Publisher } from "./adapters/youtube";
+import { authedClient, keyedApi, signedIn, signedInApi, YouTubePublisher, type Publisher } from "./adapters/youtube";
 import { makePackageStage } from "./stages/package";
 import { YouTubeSearchField, type SearchField } from "./adapters/search-gap";
+import { YouTubeRadar, type TopicRadar } from "./adapters/topic-radar";
 import { YouTubeSuggest, type SearchSuggest } from "./adapters/search-demand";
 import { renderStage } from "./stages/render";
 import { soundStage } from "./stages/sound";
@@ -142,6 +143,8 @@ export interface Adapters {
   suggest?: SearchSuggest | null;
   /** Who ranks for a search now; needs YOUTUBE_API_KEY. */
   field?: SearchField | null;
+  /** What people watch now, for the topic scout: null without a YouTube sign-in or key. */
+  radar?: (dataRoot: string) => TopicRadar | null;
 }
 
 export function ttsFor(config: Config): TtsClient {
@@ -234,6 +237,13 @@ export function realAdapters(config: Config): Adapters {
     youtube: (dataRoot) => (signedIn(dataRoot) ? new YouTubePublisher(authedClient(dataRoot)) : null),
     field: process.env.YOUTUBE_API_KEY ? new YouTubeSearchField(process.env.YOUTUBE_API_KEY, { language: config.publish.defaultLanguage }) : null,
     suggest: new YouTubeSuggest({ language: config.publish.defaultLanguage }),
+    radar: (dataRoot) => {
+      const own = signedIn(dataRoot);
+      const key = process.env.YOUTUBE_API_KEY;
+      if (!own && !key) return null;
+      const { watch, discover, maxUnits } = config.scout;
+      return new YouTubeRadar(own ? signedInApi(dataRoot) : keyedApi(key!), { watch, discover, maxUnits, own, file: path.join(dataRoot, "data", "scout", "channels.json") });
+    },
   };
 }
 
