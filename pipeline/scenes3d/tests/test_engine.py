@@ -1,10 +1,11 @@
 """The parts of the scene engine that need no Blender: the model search's rules, the temporary folder and
-the buffer kept on the computer. Run: python -m unittest discover -s scenes3d/tests"""
+the one-at-a-time lock. Run: python -m unittest discover -s scenes3d/tests"""
 import io
 import json
 import os
 import re
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -136,25 +137,19 @@ class Words(unittest.TestCase):
             self.assertNotIn(word, code)  # AGPL or CC BY
 
 
-class Buffer(unittest.TestCase):
-    def test_leaves_processor_threads_free(self):
-        self.assertGreaterEqual((os.cpu_count() or 4) - load.threads(), min(8, (os.cpu_count() or 4) // 2))
-
-    def test_says_what_is_short(self):
-        self.assertIsNone(load.short_of(16, (50, 4000)))
-        self.assertIn("memory", load.short_of(2, (50, 4000)))
-        self.assertIn("graphics card", load.short_of(16, (50, 200)))
-        self.assertIn("C", load.short_of(16, (load.HOT, 4000)))
-        self.assertIsNone(load.short_of(None, None))
-
-    def test_waits_until_the_card_is_cool_not_just_below_hot(self):
-        heat, slept = iter([load.HOT + 1, load.HOT - 1, load.COOL]), []
-        waited = load.room(lambda *_: None, 60, lambda: 16, lambda: (next(heat), 4000), slept.append)
-        self.assertEqual((waited, len(slept)), (6, 2))
-
-    def test_gives_up_rather_than_filling_the_memory(self):
-        with self.assertRaises(load.NoRoom):
-            load.room(lambda *_: None, 9, lambda: 1, lambda: (40, 4000), lambda _: None)
+class OneAtATime(unittest.TestCase):
+    def test_a_second_blender_waits_for_the_first(self):
+        with tempfile.TemporaryDirectory() as d:
+            lock = os.path.join(d, "one.lock")
+            code = "import sys; sys.path.insert(0, sys.argv[1]); import load\ntry: load.turn(0, sys.argv[2]); print('free')\nexcept load.Busy: print('busy')"
+            ask = lambda: subprocess.run([sys.executable, "-c", code, os.path.join(HOME, "studio"), lock], capture_output=True, text=True, timeout=30).stdout.strip()
+            self.assertEqual(ask(), "free")
+            load.turn(0, lock)
+            try:
+                self.assertEqual(ask(), "busy")
+            finally:
+                load._held.close()
+                load._held = None
 
 
 if __name__ == "__main__":

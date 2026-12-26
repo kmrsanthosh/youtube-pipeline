@@ -83,9 +83,9 @@ The skin, eye, cloth and hair shaders and the hairline are built into the cast. 
 
 The older kinds stay: `reconstruction`, `aircraft`, `machine`, `city`, `map`, `landscape`, `materials` (`studio/build.py`). Maps of countries and US states are drawn from Natural Earth data.
 
-## Keeping the computer responsive
+## Speed
 
-`studio/load.py` keeps a buffer in every job: one Blender at a time (a lock), eight processor threads, 6 GB of memory and 900 MB of graphics memory stay free, the job runs at low priority, and before every frame it waits when the graphics card is at 74 °C or more until it is at 66 °C. If there is still no room after five minutes it stops with an error rather than going on. A frame that has begun can't be paused, so the card ends a long one a few degrees warmer. The processor's temperature is not read.
+A render uses the whole computer: every processor thread, normal priority, and no pauses. The graphics card looks after its own temperature by slowing down. Only one Blender works at a time (`studio/load.py`), because two would share one card and both take longer.
 
 ## Tools
 
@@ -95,7 +95,7 @@ The older kinds stay: `reconstruction`, `aircraft`, `machine`, `city`, `map`, `l
 
 ## Tests
 
-- `python -m unittest discover -s scenes3d/tests`: search rules, licences, addresses, clean-up, the buffer. No Blender needed.
+- `python -m unittest discover -s scenes3d/tests`: search rules, licences, addresses, clean-up, one Blender at a time. No Blender needed.
 - `npx vitest run test/staged.test.ts`: planning, choosing, judging, falling back, credits, thumbnails, with the engine played by a fake.
 - `python scenes3d/run_scenes.py scenes3d/examples/test-scenes.json --still 60 --profile preview`: the ten kinds of scene, for real. A few seconds each.
 

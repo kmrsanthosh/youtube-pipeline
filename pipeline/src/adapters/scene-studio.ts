@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { Finding } from "../checks/staged";
-import { blenderThreads, TEMPLATE_SCRIPT } from "./blender";
+import { TEMPLATE_SCRIPT } from "./blender";
 
 const HOME = path.dirname(TEMPLATE_SCRIPT);
 export type StudioScript = "make_scene.py" | "look_models.py";
@@ -83,7 +83,7 @@ export const makeStudio = (bin: { command: string; detached: boolean }): Studio 
   const [done, state, file] = ["done.json", "state.json", "job.json"].map((f) => path.join(out, f)) as [string, string, string];
   for (const f of [done, state]) fs.rmSync(f, { force: true });
   fs.writeFileSync(file, JSON.stringify({ ...job, out_dir: out }, null, 1));
-  const child = spawn(bin.command, ["-b", "-t", String(blenderThreads()), "--factory-startup", "--python-exit-code", "1", "--python", path.join(HOME, script), "--", file], { windowsHide: true, stdio: "ignore" });
+  const child = spawn(bin.command, ["-b", "--factory-startup", "--python-exit-code", "1", "--python", path.join(HOME, script), "--", file], { windowsHide: true, stdio: "ignore" });
   let failed: string | null = null;
   child.on("error", (e) => (failed = e.message));
   const started = Date.now();

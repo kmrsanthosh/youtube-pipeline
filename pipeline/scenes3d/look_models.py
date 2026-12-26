@@ -25,7 +25,6 @@ def main():
         from studio import core, load, models, shelf
 
         core.log_to(os.path.join(out, "log.txt"))
-        load.polite()
         load.turn()
         todo, n = list(job.get("models", [])), 0
         for t in job.get("things", []):
@@ -51,8 +50,6 @@ def main():
                 bpy.ops.preferences.addon_enable(module="cycles")
                 models.forget()
                 seen[m["id"]] = {"ok": True, "thing": m.get("thing"), "row": m.get("row"), **models.sheet(m["file"], os.path.join(out, m["id"] + ".png"))}
-            except load.NoRoom:
-                raise
             except Exception as e:  # one bad file must not cost the others
                 traceback.print_exc()
                 seen[m["id"]] = {"ok": False, "thing": m.get("thing"), "error": f"{type(e).__name__}: {e}"[:300]}

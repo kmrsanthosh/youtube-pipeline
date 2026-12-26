@@ -3,7 +3,6 @@
 // the script writes. A normal install (blender.exe on PATH or BLENDER_BIN) is waited on directly.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -37,11 +36,6 @@ export interface BlenderResult {
   blender?: string;
 }
 
-/** Processor threads for Blender: some always stay free, so the computer keeps responding. */
-export function blenderThreads(cores = os.cpus().length): number {
-  return Math.max(2, cores > 16 ? cores - 8 : Math.floor(cores / 2));
-}
-
 /** Finds Blender: config/env path, then PATH, then the Microsoft Store launcher. */
 export function findBlender(configured: string): { command: string; detached: boolean } | null {
   const candidates = [
@@ -67,7 +61,7 @@ export async function runBlender(bin: { command: string; detached: boolean }, se
   const done = path.join(outDir, "done.json");
   const gpuFile = path.join(outDir, "gpu.txt");
   for (const f of [done, gpuFile]) fs.rmSync(f, { force: true });
-  const args = ["-b", "-t", String(blenderThreads()), "--factory-startup", "--python", GPU_CHECK, "--python", TEMPLATE_SCRIPT, "--", settingsFile, requireGpu];
+  const args = ["-b", "--factory-startup", "--python", GPU_CHECK, "--python", TEMPLATE_SCRIPT, "--", settingsFile, requireGpu];
   const child = spawn(bin.command, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   let log = "";
   child.stdout?.on("data", (d: Buffer) => (log = (log + d.toString("utf8")).slice(-4000)));

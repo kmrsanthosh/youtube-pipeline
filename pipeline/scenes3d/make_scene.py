@@ -36,9 +36,7 @@ def main():
 
         core.log_to(os.path.join(out, "log.txt"))
         assets.configure(spec.get("assets") or os.path.join(HERE, "..", "data", "blender-assets"), offline=bool(spec.get("offline")))
-        load.polite()
         load.turn()
-        load.room(core.log)
         profile = spec.get("profile", "standard")
         s = build.make(spec)
         write("state.json", {"pid": os.getpid(), "stage": "checking"})

@@ -6,7 +6,6 @@ import time
 
 import bpy
 
-from . import load
 from .core import log
 
 PROFILES = {
@@ -50,7 +49,7 @@ def configure(width=1920, height=1080, fps=30, frames=120, profile="standard", e
     r.use_persistent_data = True  # nothing that stands still is loaded again for the next frame
     r.use_motion_blur, r.motion_blur_shutter = motion_blur, 0.5
     r.compositor_device = "GPU"
-    r.threads_mode, r.threads = "FIXED", load.threads()
+    r.threads_mode = "AUTO"  # every processor thread
     sc.view_settings.view_transform = "AgX"
     sc.view_settings.look = look
     sc.view_settings.exposure = exposure
@@ -120,7 +119,6 @@ def frames(out_dir, first, last, step=1, tick=None):
         if whole_png(path):
             kept += 1
             continue
-        load.room(log)
         t = time.time()
         sc.frame_set(f)
         tmp = os.path.join(out_dir, f"part_{f:04d}.png")
@@ -141,7 +139,6 @@ def still(path, frame=1):
     sc = bpy.context.scene
     sc.frame_set(frame)
     sc.render.filepath = path
-    load.room(log)
     t = time.time()
     bpy.ops.render.render(write_still=True)
     return round(time.time() - t, 2)
