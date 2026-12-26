@@ -145,6 +145,28 @@ def bring(m, long=None, tall=None, front=0.0, loc=(0, 0, 0), turn=0.0, coll=None
     return o
 
 
+def _plain_steel(parts):
+    """Recover unassigned surfaces in predominantly metal exploded models.
+    Only touch an importer's anonymous white fallback, never authored maps or paint."""
+    import re
+
+    mats = {m for o in parts for m in o.data.materials if m and m.node_tree}
+    shaders = [(m, b) for m in mats for b in m.node_tree.nodes if b.type == "BSDF_PRINCIPLED"]
+    metals = [b for _, b in shaders if not b.inputs["Metallic"].links and b.inputs["Metallic"].default_value >= 0.5]
+    if len(metals) < max(3, len(shaders) * 0.6):
+        return
+    for m, b in shaders:
+        if not re.fullmatch(r"material_\d+(?:\.\d+)?", m.name, re.I):
+            continue
+        color, metal, rough = (b.inputs[k] for k in ("Base Color", "Metallic", "Roughness"))
+        if (any(i.links for i in (color, metal, rough, b.inputs["Normal"]))
+                or min(color.default_value) < 0.999 or metal.default_value > 0.01):
+            continue
+        color.default_value = (0.34, 0.36, 0.38, 1)
+        metal.default_value = 0.92
+        rough.default_value = 0.26
+
+
 def bring_apart(m, long=None, tall=None, front=0.0, coll=None, label=None, amount=0.9):
     """The model as its separate pieces, for an exploded view. Each piece carries, in `apart`, how far
     and which way it moves off along the longest axis of the whole."""
@@ -161,6 +183,7 @@ def bring_apart(m, long=None, tall=None, front=0.0, coll=None, label=None, amoun
         for o in new:
             bpy.data.objects.remove(o)
         raise ValueError(f"the model has only {len(parts)} separate piece(s)")
+    _plain_steel(parts)
     _tame(parts)
     lo, hi = _box(parts)
     mid, d = (lo + hi) / 2, hi - lo

@@ -19,7 +19,7 @@ Haven model ("poly": id), and only when neither could be had one of the engine's
 import math
 
 import bpy
-from mathutils import Vector
+from mathutils import Quaternion, Vector
 
 from . import assets, camera, check, core, geo, light, machines, models, nodes, people, plants, props, sets
 from . import materials as mt
@@ -497,8 +497,11 @@ def _shoot(s, spec, things, st, room, indoors):
     of_people = str(c.get("on")).startswith(("people", "person")) or not things
     alive = bool(spec.get("alive"))
     share = 0.95 if shot == "medium" and not of_people else 0.9 if of_people and shot in BUST else SHARE[shot]  # a thing is shown whole, a person from the waist up
-    if not alive and shot == "full" and not c.get("space") and objs and all("apart" in o for o in objs):
-        share = 0.88  # use the height of the frame for the little pieces too
+    if not alive and not c.get("space") and objs and all("apart" in o for o in objs):
+        if objs[0].get("laid_out"):
+            share = 0.83  # leave room for projecting parts near the ends of an arc
+        elif shot == "full":
+            share = 0.88
     lens = c.get("lens") or camera.SHOTS[shot][1]
     if indoors and shot in ("wide", "establishing", "full"):
         lens = min(lens, 30)
@@ -740,6 +743,9 @@ def _dark_stage(s, centre, eye, size, mood, st):
             if only:
                 lamp("AREA", "Edge", at, t, power * p, big * 0.52, color, size_y=big * 1.45, only=only)
         pool = lamp("SPOT", "Floor", at, Vector((t.x, t.y, 0)) + view * big * 0.45 + side * big * 0.8 * sign, 1900 * p, 0.3 * big, color, spot=62, blend=1.0, only=[floor])
+        if (s.spec.get("camera") or {}).get("move") == "overhead":
+            pool.data.spot_size = math.radians(36)
+            pool.data.energy *= 1.45
         pool.visible_glossy = False  # the floor mirrors the mist and the people, not the lamps
     if objs:
         k = 0.25 if who else 1.0
@@ -760,6 +766,9 @@ def _dark_stage(s, centre, eye, size, mood, st):
     if (s.spec.get("camera") or {}).get("move") != "overhead" and (eye - t).normalized().z < 0.8:
         light.stage_mist(t, view, big, left, right, 0.12 - float(((_points(who + objs + table, t, size) - t[:]) @ view[:]).min()))
     else:  # from above the upright banks are seen edge on
+        above.data.spot_size = math.radians(32)
+        above.data.spot_blend = 0.94
+        above.data.energy *= 2.3
         light.ground_mist(t, view, big, left, right)
     s.finish, s.exposure, s.low_key = "noir", 0.35, True
 
@@ -802,6 +811,30 @@ def seen(s):
     return {"x": round((x0 + x1) / 2, 4), "y": round((y0 + y1) / 2, 4), "width": round(x1 - x0, 4), "height": round(y1 - y0, 4)}
 
 
+def _lay_out(objs, spec, thing, aspect):
+    """Present a lone tall exploded assembly along the long dimension of the frame.
+    Turn the entire rigid assembly around its centre before placing it on the sweep."""
+    c = spec.get("camera") or {}
+    if (aspect < 1.4 or spec.get("place", "studio") != "studio" or spec.get("people")
+            or len(spec["things"]) != 1 or thing.get("count", 1) != 1 or thing.get("on")
+            or c.get("space") or c.get("shot", "full") not in ("full", "medium", "hero")
+            or c.get("move") in ("overhead", "reveal") or c.get("eye") == "top"):
+        return
+    lo, hi = _foot(objs)
+    d = hi - lo
+    if d.z < 1.4 * max(d.x, d.y):
+        return
+    # Start just off broadside to show the top faces, with a slight uphill diagonal.
+    a = math.radians(float(c.get("angle", 32)) - float(thing.get("turn", 0)) + 1)
+    axis = Vector((math.cos(a), math.sin(a), 0.36)).normalized()
+    spin = Vector((0, 0, 1)).rotation_difference(axis) @ Quaternion((0, 0, 1), math.radians(-34))
+    centre = (lo + hi) * 0.5
+    for o in objs:
+        o.location = spin @ (o.location - centre)
+        o.rotation_euler = spin.to_euler()
+        o["laid_out"] = True
+
+
 def scene(s, spec):
     r = rng(spec.get("seed", 0), "stage")
     place = spec.get("place", "studio")
@@ -835,6 +868,7 @@ def scene(s, spec):
             k = t.get("amount") or (0.30 if span.z > max(span.x, span.y) else 0.62)
             for o in objs:
                 o.location += Vector(o["apart"]) * k
+            _lay_out(objs, spec, t, s.aspect)
             bottom = _foot(objs)[0].z
             for o in objs:
                 o.location.z -= bottom

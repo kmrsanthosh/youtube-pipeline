@@ -30,7 +30,7 @@ KINDS = {            # along the thread, across it, against folding, and how muc
     "suit": (1.0, 0.22, 0.010, 1.45),
     "shirt": (1.0, 0.22, 0.008, 1.45),
     "work": (1.0, 0.30, 0.020, 1.45),
-    "knit": (0.6, 0.15, 0.060, 1.10),  # it gives way where others fold
+    "knit": (0.7, 0.18, 0.014, 1.32),  # it gives way where others fold
 }
 
 
@@ -593,7 +593,7 @@ def drape(person, log=core.log):
         near_rim = _spread(steady, w["edges"], n, 3)
         near_rim[w["rim"]] = steady[w["rim"]]
         if "freedom" not in w:
-            w["longer"] = _longer(w["old"], w["me"], person.rig) if w["kind"] != "knit" else np.zeros((n, 3, 3))
+            w["longer"] = _longer(w["old"], w["me"], person.rig)
             w["freedom"] = _spread(_freedom(w["old"], w["me"]), w["edges"], n, 4)
         reach = (REACH * np.clip(1 - 1.6 * near_rim, 0, 1) * w["freedom"])[v]
         if w["kind"] == "suit" and layer(p)[0]:  # not the trousers
@@ -609,6 +609,8 @@ def drape(person, log=core.log):
         ties = [t[(t >= 0).all(1)] for t in ties]
         lengths = []
         stretch, slant, fold, spare = KINDS[w["kind"]]
+        # A jumper needs room across the arm as well as length to gather at the cuff.
+        ease = 0.05 if w["kind"] == "knit" else EASE
         for t in ties:
             la, lb = (np.linalg.norm(c[t[:, 0]] - c[t[:, 1]], axis=1) for c in (x0, cut))
             if len(t) == 0:
@@ -617,7 +619,7 @@ def drape(person, log=core.log):
             way = (cut[t[:, 0]] - cut[t[:, 1]]) / np.maximum(lb, 1e-9)[:, None]
             more = np.einsum("ni,nij,nj->n", way, (w["longer"][v[t[:, 0]]] + w["longer"][v[t[:, 1]]]) / 2, way)
             # A stitch closes, however far the pose has pulled it open.
-            lengths.append(lb if t is ties[3] else np.clip(lb * (1 + EASE + more), 0.6 * la, spare * la))
+            lengths.append(lb if t is ties[3] else np.clip(lb * (1 + ease + more), 0.6 * la, spare * la))
         # Real cloth is never quite even: this is where its folds begin.
         seed = len(v)
         start = np.stack([_noise(cut[:, (i + 1) % 3] / 0.035, cut[:, (i + 2) % 3] / 0.035, seed + i) for i in range(3)], 1)

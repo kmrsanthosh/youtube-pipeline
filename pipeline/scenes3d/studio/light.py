@@ -175,8 +175,10 @@ def catchlight(people, eye, subject, color=5200):
     near = min((p.head() for p in people), key=lambda h: (h - subject).length)
     d = max(0.25, (eye - near).length)
     side = (near - eye).cross(Vector((0, 0, 1))).normalized()
-    at = eye - side * (0.15 * d) + Vector((0, 0, 0.07 * d))
-    lamp("AREA", "Eyes", at, near, 0.48 * d * d, 0.075 * d, color, size_y=0.046 * d, only=eyes)
+    at = eye - side * (0.09 * d) - Vector((0, 0, 0.16 * d))
+    glint = lamp("AREA", "Eyes", at, near, 2.4 * d * d, 0.115 * d, color, size_y=0.075 * d, only=eyes)
+    glint.visible_diffuse = False
+    glint.data.use_shadow = False
 
 
 def _before(p, eye, off=45):
@@ -203,11 +205,11 @@ def face_key(p, eye, color=5200, power=14.0, far=1.9, also=()):
     thing. also: what else it falls on (the floor, a table), where the person then throws a shadow."""
     from . import check
 
-    head, way = _before(p, eye)
+    head, way = _before(p, eye, 62)
     hit, gap, _ = check.cast(head + way * 0.3, way, far, bpy.context.evaluated_depsgraph_get())
     if hit is not None:  # something stands there: hang it nearer
         far = max(0.6, 0.15 + gap)
-    return lamp("AREA", "Key", head + way * far, head - Vector((0, 0, 0.08)), power * (far / 1.9) ** 2, 0.42 * far / 1.9, color, only=[*p.everything(), *also], spread=75)
+    return lamp("AREA", "Key", head + way * far, head - Vector((0, 0, 0.08)), power * 0.72 * (far / 1.9) ** 2, 0.76 * far / 1.9, color, only=[*p.everything(), *also], spread=75)
 
 
 def sunbeam(p, eye, color, power, blockers):
@@ -268,16 +270,18 @@ def _haze_sheet(size, corners, loc, view):
     return o, n, glow
 
 
-def _glow(n, x, z, reach, power, left, right):
+def _glow(n, x, z, reach, power, left, right, depth):
     """Mist as it looks round two lamps, one on either side: thick near each, thin between them, and
     never in patches. x, z: the sheet's own axes. Returns (tint, strength)."""
     lobes = []
-    for at in (-1.5, 1.5):
+    for at in (-1.07, 1.07):
         dx, dz = n.math("DIVIDE", n.math("SUBTRACT", x, at), reach[0]), n.math("DIVIDE", z, reach[1])
         lobes.append(n.math("EXPONENT", n.math("MULTIPLY", n.math("ADD", n.math("MULTIPLY", dx, dx), n.math("MULTIPLY", dz, dz)), -1.0)))
     both = n.math("ADD", *lobes)
     edge = n.ramp(n.math("ABSOLUTE", x), 2.0, 2.95, 1, 0)
-    drift = n.ramp(n.noise(n.n("ShaderNodeCombineXYZ", X=n.math("MULTIPLY", x, 0.6), Y=z), 1.2, 3, 0.45, 0.6), 0.25, 0.75, 0.4, 1.35)
+    # Slice the same turbulent field at different depths. Stretch it along the floor.
+    coord = n.n("ShaderNodeCombineXYZ", X=x, Y=n.math("MULTIPLY", z, 1.95), Z=depth)
+    drift = n.ramp(n.noise(coord, 1.3, 3, 0.45, 0.5), 0.22, 0.78, 0.62, 1.28)
     return n.mix(n.math("DIVIDE", lobes[1], n.math("MAXIMUM", both, 1e-4)), left, right), n.math("MULTIPLY", n.math("MULTIPLY", both, edge), n.math("MULTIPLY", drift, power))
 
 
@@ -287,7 +291,7 @@ def ground_mist(t, view, size, left, right):
         o, n, glow = _haze_sheet(size, ((-3, -2.4, 0), (3, -2.4, 0), (3, 2.4, 0), (-3, 2.4, 0)), Vector((t.x, t.y, up)), view)
         o.visible_glossy = False
         x, y, _ = n.n("ShaderNodeSeparateXYZ", Vector=n.objvec(1 / size, 1 / size, 1 / size)).outputs
-        tint, strength = _glow(n, x, y, (1.0, 1.3), power, left, right)
+        tint, strength = _glow(n, x, y, (0.65, 1.1), power * 1.4, left, right, up / size)
         glow(tint, n.math("MULTIPLY", strength, n.ramp(n.math("ABSOLUTE", y), 1.4, 2.35, 1, 0)))
 
 
@@ -296,16 +300,34 @@ def stage_mist(t, view, size, left, right, front):
     camera goes round, and a low wisp before its feet (`front`: how far it reaches towards the lens).
     The camera sees light added along the ray, with no volume to sample on every bounce. Every bank thins
     out to nothing above the floor, so that no line shows where they meet."""
-    for depth, height, reach, power, high in ((1.55 * size, 0.12, (1.35, 1.0), 0.07, 0.24), (0.74 * size, 0.0, (1.0, 0.62), 0.04, 0.32), (-front, 0.0, (1.7, 0.8), 0.025, 0.16)):
+    for depth, height, reach, power, high in ((1.55 * size, 0.02, (1.1, 0.78), 0.065, 0.14), (0.74 * size, -0.22, (0.84, 0.46), 0.044, 0.14), (-front, 0.0, (1.4, 0.8), 0.022, 0.12)):
         o, n, glow = _haze_sheet(size, ((-3, 0, -2), (3, 0, -2), (3, 0, 2), (-3, 0, 2)), t + view * depth + Vector((0, 0, size * height)), view)
         x, _, z = n.n("ShaderNodeSeparateXYZ", Vector=n.objvec(1 / size, 1 / size, 1 / size)).outputs
-        tint, strength = _glow(n, x, z, reach, power, left, right)
+        tint, strength = _glow(n, x, z, reach, power, left, right, depth / size)
         floor = n.n("ShaderNodeSeparateXYZ", Vector=n.n("ShaderNodeNewGeometry").outputs["Position"]).outputs["Z"]
         rise = n.ramp(floor, 0, size * high)
         if depth < 0:
             o.visible_glossy = False
             rise = n.math("MULTIPLY", rise, n.ramp(floor, size * 0.16, size * 0.5, 1, 0))
+        elif depth > size:
+            # A broad soft reflection of the two sources through the far bank.
+            # Limit it to glossy rays so the mist never burns out in direct view.
+            reflected = n.n("ShaderNodeLightPath").outputs["Is Glossy Ray"]
+            across = n.math("SUBTRACT", n.math("ABSOLUTE", x), 1.07)
+            falloff = n.math("EXPONENT", n.math("MULTIPLY", n.math("MULTIPLY", across, across), -16))
+            boost = n.math("MULTIPLY_ADD", n.math("MULTIPLY", reflected, falloff), 3.5, 1)
+            strength = n.math("MULTIPLY", strength, boost)
         glow(tint, n.math("MULTIPLY", strength, rise))
+
+    # A low wedge of haze, starting on the floor behind the action. Its projected
+    # depth overlaps both upright banks even as the camera comes down to eye level.
+    corners = ((-3, 0, 0), (3, 0, 0), (3, 1.65, 0.42), (-3, 1.65, 0.42))
+    o, n, glow = _haze_sheet(size, corners, Vector((t.x, t.y, 0)), view)
+    o.visible_glossy = False
+    x, y, _ = n.n("ShaderNodeSeparateXYZ", Vector=n.objvec(1 / size, 1 / size, 1 / size)).outputs
+    tint, strength = _glow(n, x, n.math("SUBTRACT", y, 0.9), (1.15, 0.65), 0.072, left, right, 3.1)
+    fade = n.math("MULTIPLY", n.ramp(y, 0, 0.6), n.ramp(y, 1.1, 1.64, 1, 0))
+    glow(tint, n.math("MULTIPLY", strength, fade))
 
 
 def haze(lo, hi, density=0.02, anisotropy=0.45, color="#FFFFFF", noise=0.0):

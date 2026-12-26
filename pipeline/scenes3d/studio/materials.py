@@ -427,7 +427,7 @@ def aircraft(color="#C9CDD0", panel=1.1, rough=0.34, dirt=0.55, metallic=0.55, a
 def stage_floor(size):
     """The dark, worn, half polished floor of the black stage. It is lost in the dark behind the subject,
     long before it turns into the wall. size: that of the setup, in metres."""
-    m = photo("concrete_floor_worn_001", rough=0.44, sat=0.4, bright=0.3, dust=0.05, object_space=True).copy()
+    m = photo("concrete_floor_worn_001", rough=0.30, sat=0.4, bright=0.26, dust=0.035, bump=0.7, object_space=True).copy()
     n, b = Net(m.node_tree), m.node_tree.nodes["Principled BSDF"]
     far = n.ramp(n.n("ShaderNodeSeparateXYZ", Vector=n.objvec()).outputs[1], 0.1 * size, 1.75 * size)
     n.put(b.inputs["Specular IOR Level"], n.math("SUBTRACT", 0.5, n.math("MULTIPLY", far, 0.5)))

@@ -172,7 +172,7 @@ def skin(photo, age=0.6, beard=0.0, dark=False, veins=0.4):
     color = n.mix(n.ramp(patch, 0.34, 0.68), hs.outputs[0], (1.05, 0.90, 0.88), "MULTIPLY")
     color = n.mix(n.ramp(speck, 0.38, 0.72), color, (0.90, 0.84, 0.80), "MULTIPLY")
     color = n.mix(times(of("flush"), n.ramp(patch, 0.2, 0.8, 0.65, 1.15)), color, (0.98, 0.78, 0.78) if dark else (1.03, 0.79, 0.75), "MULTIPLY")
-    color = n.mix(lips, color, (0.97, 0.80, 0.80), "MULTIPLY")
+    color = n.mix(lips, color, (0.88, 0.66, 0.68), "MULTIPLY")
     color = n.mix(of("tired"), color, (0.82, 0.72, 0.74), "MULTIPLY")
     branch = n.noise(n.n("ShaderNodeMapping", Vector=limb, Scale=(1, 1, 0.34)), 38, 1, 0.35, 0.8)
     vein = times(n.ramp(n.math("ABSOLUTE", n.math("SUBTRACT", branch, 0.5)), 0.0, 0.075, 1, 0), n.ramp(n.noise(limb, 21, 1), 0.44, 0.62), of("back"), min(1.0, veins))
@@ -188,24 +188,24 @@ def skin(photo, age=0.6, beard=0.0, dark=False, veins=0.4):
 
     # Shine: dry and broad, a second and tighter one where the skin is oily.
     rough = n.math("ADD", n.ramp(patch, 0.3, 0.7, 0.54, 0.62), n.ramp(speck, 0.3, 0.7, -0.05, 0.05))
-    rough = n.math("ADD", rough, n.math("ADD", times(oil, -0.16), times(n.math("SUBTRACT", 1, fine), 0.03)))
+    rough = n.math("ADD", rough, n.math("ADD", times(oil, -0.115), times(n.math("SUBTRACT", 1, fine), 0.03)))
     for where, value in ((hand, 0.60), (lips, 0.47), (nail, 0.36), (wet, 0.12)):
         rough = n.math("ADD", rough, times(where, n.math("SUBTRACT", value, rough)))
     n.put(b.inputs["Roughness"], rough)
-    n.put(b.inputs["Coat Weight"], n.math("MAXIMUM", times(oil, n.ramp(speck, 0.35, 0.65, 0.10, 0.30)), n.math("MAXIMUM", times(lips, 0.12), wet)))
+    n.put(b.inputs["Coat Weight"], n.math("MAXIMUM", times(oil, n.ramp(speck, 0.35, 0.65, 0.06, 0.20)), n.math("MAXIMUM", times(lips, 0.12), wet)))
     n.put(b.inputs["Coat Roughness"], n.ramp(wet, 0, 1, 0.33, 0.08))
     b.inputs["Coat IOR"].default_value = 1.4
 
     # Relief, from the lines of the photograph down to single pores.
     grey = n.n("ShaderNodeRGBToBW", Color=im.outputs[0]).outputs[0]
-    lines = n.bump(times(grey, n.ramp(hand, 0, 1, 1, 1.8)), 0.3 + 0.6 * max(0.0, age - 0.45) / 0.5, 0.0028)
+    lines = n.bump(times(grey, n.ramp(hand, 0, 1, 1, 1.8)), 0.24 + 0.39 * max(0.0, age - 0.45) / 0.5, 0.0022)
     lines = n.bump(vein, 0.5, 0.0016, lines)
     smooth = n.math("SUBTRACT", 1, n.math("MAXIMUM", nail, wet))
     grooves = times(n.noise(n.n("ShaderNodeMapping", Vector=rest, Scale=(1, 0.2, 0.16)), 1100, 2), lips)
     folds = n.math("ADD", n.noise(rest, 330, 3, 0.6), n.math("ADD", times(n.ramp(cells(430, "DISTANCE_TO_EDGE"), 0, 0.12), hand, 0.45), grooves))
-    folds = n.bump(times(folds, mid, smooth), 0.35 + 0.25 * age, 0.0005, lines)
+    folds = n.bump(times(folds, mid, smooth), 0.25 + 0.17 * age, 0.00034, lines)
     pore = n.math("ADD", n.ramp(cells(860), 0.05, 0.45), n.noise(rest, 1500, 2))
-    pore = n.bump(times(pore, fine, smooth, n.math("SUBTRACT", 1, times(lips, 0.7))), 0.42, 0.00026, folds)
+    pore = n.bump(times(pore, fine, smooth, n.math("SUBTRACT", 1, times(lips, 0.7))), 0.34, 0.00022, folds)
     n.put(b.inputs["Normal"], pore)
     n.put(b.inputs["Coat Normal"], folds)
     m["beard"] = beard
@@ -224,7 +224,7 @@ def eye(photo):
     y = n.math("SUBTRACT", v, n.math("MULTIPLY_ADD", other, 0.4060, 0.2975))
     far = n.math("SQRT", n.math("MULTIPLY_ADD", x, x, n.math("MULTIPLY", y, y)))
     white = n.mix(n.ramp(far, 0.13, 0.32), (0.94, 0.89, 0.86), (0.86, 0.62, 0.55))
-    iris = n.n("ShaderNodeHueSaturation", Color=im.outputs[0], Saturation=0.62, Value=0.5).outputs[0]
+    iris = n.n("ShaderNodeHueSaturation", Color=im.outputs[0], Saturation=0.80, Value=0.33).outputs[0]
     ball = n.mix(n.ramp(far, 0.104, 0.122), iris, n.mix(1.0, im.outputs[0], white, "MULTIPLY"))
     ring = n.ramp(n.math("ABSOLUTE", n.math("SUBTRACT", far, 0.110)), 0.0, 0.016, 0.55, 0.0)
     ball = n.mix(ring, ball, (0.25, 0.24, 0.25), "MULTIPLY")
@@ -257,7 +257,7 @@ def card(photo, amount=1.0, grey=0.0):
     mix.data_type = "RGBA"
     mix.inputs["Factor"].default_value = grey
     t.links.new(im.outputs[0], mix.inputs["A"])
-    mix.inputs["B"].default_value = (0.45, 0.43, 0.41, 1)
+    mix.inputs["B"].default_value = (0.20, 0.17, 0.15, 1)
     t.links.new(mix.outputs["Result"], b.inputs["Base Color"])
     k = t.nodes.new("ShaderNodeMath")
     k.operation = "MULTIPLY"
