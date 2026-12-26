@@ -6,7 +6,7 @@ import { COVERR_CREDIT } from "../adapters/stock-video";
 import fs from "node:fs";
 import path from "node:path";
 import { formatValue } from "../checks/format";
-import { pictureLedger } from "../core/film";
+import { looksReal, madeScenes, pictureLedger } from "../core/film";
 import { sourceName } from "./render";
 import { insightClaims } from "../checks/insight";
 import { stopsTheRun } from "../core/llm-call";
@@ -27,7 +27,7 @@ import {
   type Package,
 } from "../schemas";
 import { FINAL_FILES } from "./qa";
-import { choosePairs, corrected, judgeThumbnails, MAX_IDEAS, renderThumbnails, showPhotos, thumbnailPhotos, unit, type DrawnThumb, type ThumbSpec } from "./thumbnails";
+import { buildThumbScenes, choosePairs, corrected, judgeThumbnails, MAX_IDEAS, renderThumbnails, showPhotos, thumbnailPhotos, unit, type DrawnThumb, type ThumbSpec } from "./thumbnails";
 import { demandFor, subjects, type SearchSuggest } from "../adapters/search-demand";
 import { describeField, type SearchField } from "../adapters/search-gap";
 import { LocalizationLlm } from "../schemas";
@@ -40,7 +40,7 @@ export const packageStage: Stage = {
   name: "package",
   inputs: () => ["dossier.json", "outline.json", "script.json", "voice/timings.json", "assets/ledger.json", ...FINAL_FILES],
   outputs: ["package/package.json", "package/description.txt", "package/studio-checklist.md"],
-  prompts: ["package", "thumbnail-judge"],
+  prompts: ["package", "thumbnail-judge", "scene-casting", "scene-judge"],
   configKeys: ["links"],
   // When and whether it uploads says nothing about the package: changing a slot must not rewrite titles.
   extraHash: (ctx) => JSON.stringify([{ ...ctx.config.publish, auto: undefined, schedule: undefined }, ctx.store.state().approvals.C ?? null, ...(ctx.store.has("sponsor.json") ? [ctx.store.readText("sponsor.json")] : [])]),
@@ -77,6 +77,7 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, fiel
       insight: `${outline.computedInsight.question} = ${outline.computedInsight.result.toFixed(1)} ${outline.computedInsight.resultUnit}`,
       claims: dossier.claims.filter((c) => c.value !== null).map((c) => `${c.id} | ${c.value} ${c.unit ?? ""} | ${c.text}`).join("\n"),
       thumbnailPlan: outline.thumbnail || "(none)",
+      renders: config.blender.enabled && config.blender.maxThumbnails > 0 ? `You may use render for up to ${config.blender.maxThumbnails} ideas.` : "render is not available for this film: use the other styles.",
       photographs: photos.size ? "They follow below, each with its id." : "(none large enough: use the object style)",
       firstPages: demand?.field?.length ? describeField(demand.field) : "(not available)",
       searchPhrases: demand?.phrases.length ? demand.phrases.map((p) => `- ${p}`).join("\n") : "(not available: write the phrase a curious viewer would type)",
@@ -112,16 +113,19 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, fiel
       if (loose.length) log.warn(`thumbnail "${t.words}" left out: ${loose.join(", ")} is in no claim`);
       return !loose.length;
     }).slice(0, tutorialRun ? 3 : MAX_IDEAS);
-    const specs = kept.map(({ t }, i): ThumbSpec => {
+    const built = await buildThumbScenes(ctx, tutorialRun ? [] : kept.flatMap(({ t, n }) => (t.style === "render" && t.staged ? [{ n, idea: t.idea, staged: t.staged }] : [])));
+    const specs = kept.map(({ t, n }, i): ThumbSpec => {
       const c = t.claim ? dossier.claims.find((x) => x.id === t.claim && x.value !== null) : undefined;
       const words = t.words.split(/\s+/).slice(0, 4).join(" ");
       if (tutorialRun) return { words, display: null, style: "screen", image: shots[i] ?? shots[0] ?? null, tool: store.has("request.json") ? store.readJson<{ tool: string }>("request.json").tool : "" };
-      const pics = t.photos.flatMap((p) => {
+      const pics: NonNullable<ThumbSpec["photos"]> = t.photos.flatMap((p) => {
         const f = photos.get(p.id);
         return f ? [{ file: f.file, width: f.width, height: f.height, focus: { x: unit(p.x), y: unit(p.y) }, subject: unit(p.height), wide: unit(p.width) }] : [];
       });
+      const scene = built.pictures.get(n);
+      if (scene) pics.unshift(scene);
       // A layout short of a photograph falls back to the next one that can be drawn.
-      const style = t.style === "split" && pics.length < 2 ? "photo" : t.style === "board" && pics.length < 2 ? "photo" : t.style;
+      const style = t.style === "render" ? "photo" : t.style === "split" && pics.length < 2 ? "photo" : t.style === "board" && pics.length < 2 ? "photo" : t.style;
       return { words, display: c ? formatValue(c.value!, c.unit) : null, claim: c?.id ?? null, style: style !== "object" && !pics.length ? "object" : style, photos: style === "object" ? [] : pics.slice(0, style === "photo" ? 1 : style === "split" ? 2 : 4), spotlight: t.spotlight, label: t.label, labels: t.labels.slice(0, 2), thing: t.thing, mark: t.mark };
     });
     // Drawings from an earlier packaging would sit beside the new ones and look chosen.
@@ -183,7 +187,8 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, fiel
       ...(store.has("scenes3d/ledger.json") ? store.read("scenes3d/ledger.json", LedgerSchema).entries : []),
       ...(store.has("earth/ledger.json") ? store.read("earth/ledger.json", LedgerSchema).entries : []),
     ];
-    const credits = ledger.filter((e) => e.attribution).map((e) => e.attribution!);
+    ledger.push(...built.credits);
+    const credits = ledger.filter((e) => e.attribution).map((e) => e.attribution!).filter((c, i, all) => all.indexOf(c) === i);
     const site = config.links.site.replace(/\/$/, "");
     const affiliate = tutorial ? config.tutorial.affiliates[tutorial.tool] : undefined;
     const tested = tutorial && store.has("spec.json") && store.has("record/recording.json")
@@ -219,9 +224,10 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, fiel
     const description = fitDescription(written);
     if (description !== written) log.warn(`description: ${bytes(written)} bytes, and YouTube allows ${DESCRIPTION_BYTES.toLocaleString("en-US")}, so the last sources were left out (all of them are in outputs/sources.md)`);
 
-    // Upload flags. Stylized charts and 3D need no label; realistic AI visuals do.
+    // Upload flags. Stylized charts and 3D need no label. Realistic AI visuals do, and so does a realistic
+    // scene of something nobody filmed, however it was made (a lone object on a dark stage is neither; lifelike people always count).
     const realisticAi = ledger.some((e) => e.aiGenerated && (e.kind === "ai_image" || e.kind === "ai_video"));
-    const synthetic = config.publish.containsSyntheticMedia === "auto" ? realisticAi : config.publish.containsSyntheticMedia;
+    const synthetic = config.publish.containsSyntheticMedia === "auto" ? realisticAi || Object.values(madeScenes(store)).some(looksReal) : config.publish.containsSyntheticMedia;
     const series = out.series && bible.series.includes(out.series) ? out.series : null;
     const playlistId = (series && config.publish.playlists[series]) || null;
 

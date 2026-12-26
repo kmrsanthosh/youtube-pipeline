@@ -214,7 +214,7 @@ There's nothing to do here except wait. After approval, the pipeline:
 4. **Checks the storyboard:** it looks at a still of every shot and puts right what is wrong before the long render: another heading, another picture or another shot. Each repair is looked at again. The stills are in `storyboard\frames\`, so you can look too.
 5. **Mixes the sound:** an original score composed for this video, a few quiet desk sounds timed to the picture, and your narrator on top.
 6. **Builds the 3D scenes** in Blender (before the storyboard) and **renders** the video in 4K. The pipeline is set for quality first, so this is the long part:
-   - each 3D scene takes about 18 minutes;
+   - each 3D chart takes about 18 minutes, and each scene built in Blender 6 to 40 minutes (indoor scenes are the slow ones);
    - the render takes about 3 to 3½ minutes per minute of video on the RTX 4050, so under an hour for a 15-minute documentary. The file is about 6 GB, so allow for the upload.
 
    For a quick draft, set `render.scale: 1` in `config.yaml`: faster still, at lower quality.

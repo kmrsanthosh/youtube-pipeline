@@ -260,13 +260,13 @@ export type Factcheck = z.infer<typeof FactcheckSchema>;
 // ---------- Visual plan (stage 6) ----------
 // The model picks shot types and points at dossier data by id; numbers on screen always come from
 // the dossier, never from the model.
-export const SHOT_TYPES = ["chart", "document", "quote", "number", "timeline", "scene3d", "photo", "footage", "map", "flow", "statement", "insight", "share", "change", "cutout", "scene", "table", "pricetag", "zoom", "doodle"] as const;
+export const SHOT_TYPES = ["chart", "document", "quote", "number", "timeline", "scene3d", "photo", "footage", "map", "flow", "statement", "insight", "share", "change", "cutout", "scene", "table", "pricetag", "zoom", "doodle", "staged"] as const;
 export const ShotType = z.enum(SHOT_TYPES);
 export type ShotType = z.infer<typeof ShotType>;
 /** Evidence visuals: built from the dossier's own data and documents. */
 export const EVIDENCE_TYPES: ShotType[] = ["chart", "document", "timeline", "scene3d", "insight", "share", "change", "scene", "table"];
 /** Shots that move and explain, drawn by the pipeline. */
-export const ANIMATED_TYPES: ShotType[] = ["scene", "scene3d", "chart", "map", "flow", "timeline", "insight", "share", "change", "zoom"];
+export const ANIMATED_TYPES: ShotType[] = ["scene", "scene3d", "chart", "map", "flow", "timeline", "insight", "share", "change", "zoom", "staged"];
 export const SCENE_KINDS = ["split", "stacks", "subtract", "crowd", "gate", "aisle", "model"] as const;
 /** What a model can be of, and the pieces each one has to name. */
 export const MODEL_PIECES = ["land", "building", "equipment", "stock", "sign", "people"] as const;
@@ -283,6 +283,55 @@ export const AI_TYPES: ShotType[] = [];
 export const THINGS = ["card", "member_card", "cart", "receipt", "price_tag", "store", "warehouse", "box", "truck", "ship", "plane", "car", "factory", "office", "bank", "house", "coins", "banknote", "phone", "laptop", "server", "calendar", "clock", "door", "key", "padlock", "document", "gavel", "person", "chair", "barrel", "pill", "burger", "shirt", "film", "disc", "lightbulb", "scales", "bag"] as const;
 
 export const POSES = ["stand", "shrug", "point", "cheer", "slump", "run"] as const;
+
+// ---------- Scenes built in Blender (scenes3d/studio/stage.py) ----------
+/** Where a staged scene can happen: a built place, a landscape, or a bare stage. */
+export const PLACES = ["studio", "open", "air", "city", "street", "land desert", "land hills", "land lake", "land mountains", "land sea", "farm", "apron", "hangar", "office", "boardroom", "interview", "evidence", "archive", "home", "lab", "shop", "warehouse", "factory", "bank"] as const;
+export const STAGE_MOODS = ["day", "late sun", "cold", "lamp light", "teal and amber", "red", "red and blue"] as const;
+export const GROUNDS = ["asphalt", "concrete", "grass", "soil", "sand", "snow", "cobbles"] as const;
+export const CAST = ["exec_navy", "exec_pinstripe", "exec_charcoal", "exec_brown", "man_shirt", "man_jacket", "clerk", "worker", "worker_young", "old_man", "detective", "woman_suit", "woman_trousers", "woman_cream", "woman_blouse", "old_woman"] as const;
+export const STAGE_FACES = ["calm", "stern", "worried", "tired", "eyes down", "slight smile", "shocked"] as const;
+export const STAGE_POSES = ["stand", "stand relaxed", "hands in pockets", "hands behind", "hands on hips", "arms crossed", "look down", "look back", "talk", "talk open", "point", "phone", "look at paper", "lean on desk", "bend over table", "handshake", "carry box", "stride", "run", "sit", "sit at desk", "think", "hands folded", "write", "type", "slump", "lean back", "sit talk"] as const;
+/** A scene is a moment held still: a thing just is there, hangs in the air, or is shown opened into its pieces. */
+export const STAGE_ACTS = ["nothing", "fly", "apart"] as const;
+
+const StagedThing = z.object({
+  id: z.string().describe("One or two plain words (truck, cash register). The same thing in another shot of the film gets the same id, find and looks, so that it is the same model"),
+  find: z.array(z.string()).describe("Two to four ways a library of 3D models might title it, plainest first, 1 to 4 words each (cash register, vintage till)"),
+  looks: z.string().describe("What it must be to be true here: kind, era, size class, colour, condition. At most 20 words"),
+  metres: z.number().describe("Its real size in metres: its longest side seen from above, or its height when it is taller than it is wide"),
+  on: z.string().nullable().describe("What it stands on: another thing's id, a piece of the place's furniture (desk, table, counter), rails for a train, or null for the ground"),
+  beside: z.string().nullable().describe("Another thing's id it stands next to, or null"),
+  side: z.enum(["left", "right", "front", "behind"]).describe("Which side of that thing"),
+  turn: z.number().describe("Degrees turned from facing the camera's side, -180 to 180; 0 for most"),
+  count: z.number().int().describe("How many of them, 1 to 60"),
+  arrange: z.enum(["row", "grid", "ring", "scatter"]).describe("How several stand; row for one"),
+  does: z.enum(STAGE_ACTS).describe("How it is held in this moment. nothing: as it stands. fly: in the air, only in air. apart: a machine opened into its pieces, only in the studio"),
+});
+const StagedPerson = z.object({
+  cast: z.enum(CAST),
+  pose: z.enum(STAGE_POSES),
+  beside: z.string().nullable().describe("A thing's id they stand by (in the studio also table), or null for a natural spot in the place"),
+  faces: z.string().nullable().describe("A thing's id they look at, or null"),
+  face: z.enum(STAGE_FACES).describe("What their face says"),
+});
+export const StagedLlm = z.object({
+  place: z.enum(PLACES),
+  mood: z.enum(STAGE_MOODS),
+  ground: z.enum(GROUNDS).nullable().describe("open only: what the ground is; otherwise null"),
+  things: z.array(StagedThing).describe("0 to 6 things, the one the shot is about first"),
+  people: z.array(StagedPerson).describe("0 to 4 people. They look real and are nobody: never a likeness"),
+  camera: z.object({
+    on: z.string().describe("A thing's id, person 1 (the first person listed; person 2 and so on), people, or all"),
+    shot: z.enum(["establishing", "wide", "full", "hero", "medium", "close", "macro", "over the shoulder"]).describe("How much of the frame the subject takes, from a little to more than all of it. over the shoulder: past the second person listed into the face of the first; needs two people facing each other"),
+    move: z.enum(["push", "pull", "arc", "slide", "sink", "rise", "overhead", "reveal", "static"]).describe("Only the camera moves. push: slowly closer. pull: slowly away. arc: round the subject. slide: sideways, so near and far come apart. sink: from above down to eye level. rise: up and over. overhead: looking down, slowly turning, as over a map. reveal: from a detail out to the whole"),
+    light: z.enum(["steady", "comes up"]).describe("comes up: it begins as a dark shape with a lit edge, and the light rises on it; for who or what a story turns out to be about, once or twice in a film"),
+    angle: z.number().describe("Degrees round the subject from its front, -180 to 180: 0 straight on, 35 three-quarter, 90 its side"),
+    eye: z.enum(["low", "eye", "high", "top"]).describe("How high the camera stands. top looks steeply down"),
+    to: z.string().nullable().describe("A second thing's id the focus moves to halfway, or null"),
+  }),
+});
+export type Staged = z.infer<typeof StagedLlm>;
 
 const SCENE_PART = z.object({
   claim: z.string().describe("Number claim id; for a model, any claim that states the label"),
@@ -372,6 +421,7 @@ export const VisualPlanLlm = z.object({
         })).describe("1-3 figures, left to right"),
         caption: z.string().describe("The joke, at most 12 words, under the drawing"),
       }).nullable().describe("Doodle shots: the film's one drawn joke; otherwise null"),
+      staged: StagedLlm.nullable().default(null).describe("Staged shots: the scene to build in 3D; otherwise null"),
       note: z.string().nullable().describe("Optional handwritten margin note: a wry aside or a pointer, at most 7 words; no new facts"),
       arrives: z.enum(["auto", "match", "flash"]).describe("auto almost always: code cuts on the word, or dissolves at a breath. match (photo right after a photo): the same thing then and now, or two things meant to be compared, lined up in the same place at the same size. flash (photo, once per film at most): a camera's flash, for the instant a picture was taken"),
       returnsTo: z.string().nullable().describe("Photo shots: the anchor of an earlier photo shot, copied exactly, to go back to that same picture, now pulled out wider because the viewer knows more; otherwise null"),
@@ -423,6 +473,7 @@ export const ShotSchema = VisualPlanLlm.shape.shots.element.extend({
   tags: VisualPlanLlm.shape.shots.element.shape.tags.default([]),
   site: VisualPlanLlm.shape.shots.element.shape.site.default(null),
   doodle: VisualPlanLlm.shape.shots.element.shape.doodle.default(null),
+  staged: VisualPlanLlm.shape.shots.element.shape.staged,
   arrives: VisualPlanLlm.shape.shots.element.shape.arrives.default("auto"),
   /** The id of the earlier shot, once the plan is checked. */
   returnsTo: VisualPlanLlm.shape.shots.element.shape.returnsTo.default(null),
@@ -517,7 +568,8 @@ export const PackageLlm = z.object({
     .array(
       z.object({
         idea: z.string().describe("What a stranger sees, and the question it puts in their head").default(""),
-        style: z.enum(["photo", "split", "board", "object"]),
+        style: z.enum(["photo", "split", "board", "object", "render"]),
+        staged: StagedLlm.nullable().describe("render: the scene to build in 3D for this picture; otherwise null").default(null),
         words: z.string().describe("One to four words, large on the thumbnail; empty when the picture says it alone"),
         claim: z.string().nullable().describe("Number claim id for a big figure above the words, or null"),
         photos: z

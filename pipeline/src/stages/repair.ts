@@ -92,9 +92,9 @@ type Severity = (typeof FrameReviewLlm)["_output"]["frames"][number]["problems"]
 const PER_CALL = 4;
 /** After the repair rounds: two ways out that need no judgement. */
 const LAST = 2;
-const TAKES_TOO_LONG = new Set(["zoom", "scene3d"]);
+const TAKES_TOO_LONG = new Set(["zoom", "scene3d", "staged"]);
 /** These end when their clip does; they can't run on under the next words. */
-const FIXED_LENGTH = new Set(["scene3d", "footage", "chapter"]);
+const FIXED_LENGTH = new Set(["scene3d", "footage", "staged", "chapter"]);
 const LONGEST_MERGED = 14;
 
 const weigh = (ps: { severity: Severity }[] | undefined) => (ps ?? []).reduce((n, p) => n + (p.severity === "block" ? 10 : 1), 0);
@@ -365,7 +365,7 @@ function repairKit(ctx: StageContext, sources: Sources) {
     const mine = words.filter((w) => w.paragraph === s.paragraph && w.index >= s.startWord && w.index < Math.max(shots[i + 1]?.startWord ?? Infinity, s.startWord + 3)).slice(0, 12).map((w) => w.text);
     const stop = mine.findLastIndex((w, k) => k >= 2 && /[.,;:!?…]["”')]*$/.test(w));
     const text = (stop > 0 ? mine.slice(0, stop + 1) : mine).join(" ").replace(/[,;:]$/, "");
-    const blank = { heading: null, claims: [], labels: [], series: [], timelineItems: [], highlight: null, photoQuery: null, caption: null, text, emphasis: null, places: [], route: false, nodes: [], links: [], change: null, things: [], scene: null, table: null, tags: [], site: null, doodle: null, note: null, arrives: "auto" as const, returnsTo: null };
+    const blank = { heading: null, claims: [], labels: [], series: [], staged: null, timelineItems: [], highlight: null, photoQuery: null, caption: null, text, emphasis: null, places: [], route: false, nodes: [], links: [], change: null, things: [], scene: null, table: null, tags: [], site: null, doodle: null, note: null, arrives: "auto" as const, returnsTo: null };
     const draft = { paragraph: s.paragraph, anchor: s.anchor, type: "statement" as const, ...blank };
     const made = buildPlan(ctx, [draft], script, dossier, outline).shots[0];
     if (!made) return null;

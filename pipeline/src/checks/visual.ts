@@ -126,7 +126,7 @@ export function checkMix(timed: TimedShot[], rules: MixRules): MixReport {
   for (let i = 0; i < timed.length; i++) {
     const t = timed[i]!;
     const prev = timed[i - 1];
-    if (prev && prev.shot.type === t.shot.type && ["cutout", "photo", "footage", "scene"].includes(t.shot.type)) {
+    if (prev && prev.shot.type === t.shot.type && ["cutout", "photo", "footage", "scene", "staged"].includes(t.shot.type)) {
       // Two photographs or sets of objects in a row are two different pictures.
       if (t.shot.type !== "cutout") runStart = t.startMs;
     } else if (prev && prev.shot.type === t.shot.type) {

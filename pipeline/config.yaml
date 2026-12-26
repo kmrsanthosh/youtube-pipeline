@@ -86,8 +86,9 @@ visuals:
   # calculation worked out on paper; share = a percentage as a hundred squares; flow = a diagram;
   # table = companies side by side, or a ranking then and now; pricetag = figures hung on a photograph
   # of the product; zoom = from the country down to one site, from the air (two per film at most);
-  # doodle = one drawn joke per film at most. Take a name out to stop the planner using it.
-  enabledTypes: [chart, document, quote, number, timeline, scene3d, photo, footage, map, flow, statement, insight, share, change, cutout, scene, table, pricetag, zoom, doodle]
+  # doodle = one drawn joke per film at most. staged = a scene
+  # built in Blender from a description. Take a name out to stop the planner using it.
+  enabledTypes: [chart, document, quote, number, timeline, scene3d, photo, footage, map, flow, statement, insight, share, change, cutout, scene, table, pricetag, zoom, doodle, staged]
   minEvidenceShare: 0.25   # charts, documents, timelines, shares, the worked calculation and 3D scenes
   minRealShare: 0.25       # photographs, film and real source pages (also behind numbers and lines of type)
   minAnimatedShare: 0.4    # animated 3D scenes, charts, maps, diagrams: what a viewer can't get from a stock library
@@ -183,6 +184,16 @@ blender:
   samples: 48
   timeoutMinutes: 60     # per shot; at 4K a 10-second shot takes about 18 minutes. A slower render
                          # falls back to the Remotion 3D version, which looks flatter
+  # Scenes built from a description (shot type staged): any place, things and people the story needs.
+  # Models are looked for online, chosen from pictures, and deleted again when the film's scenes are done.
+  maxScenes: 6           # per film; 0 turns them off
+  sceneProfile: standard # preview, development, standard, high or final: how clean the picture is
+  sceneHeight: 1080      # 1440 or 2160 is sharper and takes 2 to 4 times as long
+  sceneTimeoutMinutes: 180 # per scene; an interrupted scene carries on where it stopped
+  goodScore: 7.5         # test pictures are improved until they score this (of 10)…
+  leastScore: 5.5        # …and a scene that stays below this is not used: the film shows a photograph instead
+  reviewRounds: 2        # improvements tried per scene
+  maxThumbnails: 2       # thumbnail ideas drawn in Blender per film
 
 render:
   # Quality first. The design is 1920x1080; scale 2 renders it at 3840x2160, because YouTube

@@ -1,0 +1,124 @@
+[
+ {
+  "name": "01-interior",
+  "kind": "reconstruction",
+  "set": "office",
+  "mood": "lamp light",
+  "angle": "wide",
+  "people": [],
+  "seed": 3,
+  "frames": 120
+ },
+ {
+  "name": "02-reconstruction",
+  "kind": "reconstruction",
+  "set": "interview",
+  "mood": "teal and amber",
+  "angle": "over the shoulder",
+  "people": [
+   {
+    "cast": "man_shirt",
+    "mark": "suspect",
+    "pose": "slump",
+    "then": [
+     [
+      2,
+      "sit talk"
+     ]
+    ]
+   },
+   {
+    "cast": "exec_charcoal",
+    "mark": "detective"
+   }
+  ],
+  "seed": 3,
+  "frames": 120
+ },
+ {
+  "name": "03-aircraft",
+  "kind": "aircraft",
+  "type": "jetliner",
+  "view": "side",
+  "weather": "golden",
+  "frames": 120
+ },
+ {
+  "name": "04-machine",
+  "kind": "machine",
+  "type": "turbofan",
+  "show": "exploded",
+  "frames": 150
+ },
+ {
+  "name": "05-city",
+  "kind": "city",
+  "mood": "dusk",
+  "frames": 120
+ },
+ {
+  "name": "06-map",
+  "kind": "map",
+  "map": "us",
+  "lit": [
+   "New York",
+   "Ohio"
+  ],
+  "pins": [
+   {
+    "at": [
+     -74,
+     40.7
+    ],
+    "label": "New York",
+    "in": "New York"
+   },
+   {
+    "at": [
+     -83,
+     40
+    ],
+    "in": "Ohio"
+   }
+  ],
+  "routes": [
+   [
+    [
+     -74,
+     40.7
+    ],
+    [
+     -83,
+     40
+    ]
+   ]
+  ],
+  "frames": 120
+ },
+ {
+  "name": "07-character",
+  "kind": "reconstruction",
+  "set": "warehouse",
+  "mood": "late sun",
+  "angle": "wide",
+  "people": [
+   {
+    "cast": "worker",
+    "mark": "walk from",
+    "walkTo": "walk to"
+   }
+  ],
+  "frames": 120
+ },
+ {
+  "name": "08-landscape",
+  "kind": "landscape",
+  "land": "lake",
+  "frames": 120
+ },
+ {
+  "name": "09-materials",
+  "kind": "materials",
+  "frames": 120
+ }
+]

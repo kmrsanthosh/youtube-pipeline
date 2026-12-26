@@ -1,0 +1,348 @@
+[
+ {
+  "name": "office long low",
+  "long": 64,
+  "front": 0,
+  "for": [
+   "building",
+   "office",
+   "city"
+  ],
+  "model": {
+   "uid": "dcf171dca9174000a0fa8d44660253d0",
+   "name": "Low rise wall to wall office building",
+   "author": "aitortilla01",
+   "license": "by",
+   "path": "glbs/000-003/dcf171dca9174000a0fa8d44660253d0.glb",
+   "faces": 2708
+  }
+ },
+ {
+  "name": "office tower stone",
+  "long": 33.3,
+  "front": 0,
+  "for": [
+   "building",
+   "office",
+   "city"
+  ],
+  "model": {
+   "uid": "4d2c3f3450ef4e849056b88b49873ce2",
+   "name": "Mid rise wall to wall office building",
+   "author": "aitortilla01",
+   "license": "by",
+   "path": "glbs/000-147/4d2c3f3450ef4e849056b88b49873ce2.glb",
+   "faces": 1893
+  }
+ },
+ {
+  "name": "office glass low",
+  "long": 33,
+  "front": 0,
+  "for": [
+   "building",
+   "office",
+   "city"
+  ],
+  "model": {
+   "uid": "2dd3bdd5e0724eb1b1025a922fa754cf",
+   "name": "Low rise wall to wall office building",
+   "author": "aitortilla01",
+   "license": "by",
+   "path": "glbs/000-124/2dd3bdd5e0724eb1b1025a922fa754cf.glb",
+   "faces": 2616
+  }
+ },
+ {
+  "name": "office grid low",
+  "long": 32,
+  "front": 0,
+  "for": [
+   "building",
+   "office",
+   "city"
+  ],
+  "model": {
+   "uid": "be7583ca46f5411d8921ac85d8c33f3f",
+   "name": "Low rise wall to wall office building",
+   "author": "aitortilla01",
+   "license": "by",
+   "path": "glbs/000-112/be7583ca46f5411d8921ac85d8c33f3f.glb",
+   "faces": 2018
+  }
+ },
+ {
+  "name": "department store",
+  "long": 94,
+  "front": 0,
+  "for": [
+   "building",
+   "store"
+  ],
+  "model": {
+   "uid": "fbf28e40ff7b409191b2082497f29aeb",
+   "name": "Low rise department store building",
+   "author": "aitortilla01",
+   "license": "by",
+   "path": "glbs/000-101/fbf28e40ff7b409191b2082497f29aeb.glb",
+   "faces": 2754
+  }
+ },
+ {
+  "name": "apartment tower",
+  "long": 55.8,
+  "front": 0,
+  "for": [
+   "building",
+   "tower",
+   "city"
+  ],
+  "model": {
+   "uid": "f8c0a550cd1e441f85b46caeba6632f3",
+   "name": "Hi rise apartment building",
+   "author": "aitortilla01",
+   "license": "by",
+   "path": "glbs/000-133/f8c0a550cd1e441f85b46caeba6632f3.glb",
+   "faces": 3650
+  }
+ },
+ {
+  "name": "residential tower",
+  "long": 40,
+  "front": 0,
+  "for": [
+   "building",
+   "tower",
+   "city"
+  ],
+  "model": {
+   "uid": "18e21ef521664c06aafd3eb5990956b2",
+   "name": "Kelowna 3D Residential Tower Demo | OKN3D",
+   "author": "OKN3D | Jon Edis",
+   "license": "by",
+   "path": "glbs/000-009/18e21ef521664c06aafd3eb5990956b2.glb",
+   "faces": 420576
+  }
+ },
+ {
+  "name": "corner pub building",
+  "long": 19.3,
+  "front": 0,
+  "for": [
+   "building",
+   "street"
+  ],
+  "model": {
+   "uid": "760bb4f86d1548f79cf2959d05534277",
+   "name": "Sclater Street Corner Building",
+   "author": "artfletch",
+   "license": "by",
+   "path": "glbs/000-021/760bb4f86d1548f79cf2959d05534277.glb",
+   "faces": 971668
+  }
+ },
+ {
+  "name": "apartment house",
+  "long": 17.5,
+  "front": 0,
+  "for": [
+   "building",
+   "city"
+  ],
+  "model": {
+   "uid": "234942f51b8d4405a7370b56aa182e2f",
+   "name": "Apartment building 07",
+   "author": "gloriosa",
+   "license": "by",
+   "path": "glbs/000-063/234942f51b8d4405a7370b56aa182e2f.glb",
+   "faces": 68766
+  }
+ },
+ {
+  "name": "sedan 1953",
+  "long": 5.96,
+  "front": 0,
+  "for": [
+   "car",
+   "1950s"
+  ],
+  "model": {
+   "uid": "2935f8faa5f64ce4a3bd65af0f925c21",
+   "name": "Low Poly Car - Cadillac 75 Sedan 1953",
+   "author": "ROH3D",
+   "license": "by",
+   "path": "glbs/000-018/2935f8faa5f64ce4a3bd65af0f925c21.glb",
+   "faces": 14663
+  }
+ },
+ {
+  "name": "sedan 1971",
+  "long": 5.3,
+  "front": 180,
+  "for": [
+   "car",
+   "1970s"
+  ],
+  "model": {
+   "uid": "78f76d386a4341b0b71745bdc50fd5ab",
+   "name": "Oldsmobile Cutlass Supreme Sedan '71",
+   "author": "Barbo",
+   "license": "by",
+   "path": "glbs/000-080/78f76d386a4341b0b71745bdc50fd5ab.glb",
+   "faces": 70258
+  }
+ },
+ {
+  "name": "wagon 1970",
+  "long": 5.5,
+  "front": 90,
+  "for": [
+   "car",
+   "1970s"
+  ],
+  "model": {
+   "uid": "e0953a2cfb7349dab78fa363fe6545e8",
+   "name": "1970 Truck",
+   "author": "Raphael Escamilla",
+   "license": "by",
+   "path": "glbs/000-139/e0953a2cfb7349dab78fa363fe6545e8.glb",
+   "faces": 67180
+  }
+ },
+ {
+  "name": "trailer",
+  "long": 12,
+  "front": 0,
+  "for": [
+   "truck"
+  ],
+  "model": {
+   "uid": "cd9a5677626f4b648a4a3b1e0d9ca5b9",
+   "name": "Truck Trailer",
+   "author": "cmitche1",
+   "license": "by",
+   "path": "glbs/000-140/cd9a5677626f4b648a4a3b1e0d9ca5b9.glb",
+   "faces": 7626
+  }
+ },
+ {
+  "name": "hand truck",
+  "long": 0.6,
+  "front": 0,
+  "for": [
+   "tool"
+  ],
+  "model": {
+   "uid": "f539455450ca40df8843a602aafbda91",
+   "name": "Hand Truck",
+   "author": "HippoStance",
+   "license": "by",
+   "path": "glbs/000-137/f539455450ca40df8843a602aafbda91.glb",
+   "faces": 24136
+  }
+ },
+ {
+  "name": "dc-3",
+  "long": 29,
+  "front": 90,
+  "for": [
+   "aircraft",
+   "1940s"
+  ],
+  "model": {
+   "uid": "3381e60d25b14c6b8073c86fc13d2796",
+   "name": "Douglas-dc-3",
+   "author": "Shawn 684 M",
+   "license": "by",
+   "path": "glbs/000-075/3381e60d25b14c6b8073c86fc13d2796.glb",
+   "faces": 755641
+  }
+ },
+ {
+  "name": "747",
+  "long": 70.6,
+  "front": 0,
+  "for": [
+   "aircraft",
+   "modern"
+  ],
+  "model": {
+   "uid": "9ee5c4f627564b5b903822677954fdc2",
+   "name": "Boeing 747",
+   "author": "jwatts721",
+   "license": "by",
+   "path": "glbs/000-055/9ee5c4f627564b5b903822677954fdc2.glb",
+   "faces": 279489
+  }
+ },
+ {
+  "name": "turbofan",
+  "long": 4.2,
+  "front": 180,
+  "for": [
+   "engine",
+   "machine"
+  ],
+  "model": {
+   "uid": "349790f8fdbe4d82bbd04240d8c9a5fb",
+   "name": "Turbine | Turbofan Engine",
+   "author": "blenderbirb",
+   "license": "by",
+   "path": "glbs/000-008/349790f8fdbe4d82bbd04240d8c9a5fb.glb",
+   "faces": 315186
+  }
+ },
+ {
+  "name": "v8 in pieces",
+  "long": 1.4,
+  "front": 0,
+  "for": [
+   "engine",
+   "machine"
+  ],
+  "model": {
+   "uid": "3026bd87ca3945d6829d24c86ce695f0",
+   "name": "Disassembled V8 Engine Block",
+   "author": "Tomaso",
+   "license": "by",
+   "path": "glbs/000-158/3026bd87ca3945d6829d24c86ce695f0.glb",
+   "faces": 2197453
+  }
+ },
+ {
+  "name": "glass office tower",
+  "long": 124.4,
+  "front": 0,
+  "for": [
+   "building",
+   "office",
+   "city"
+  ],
+  "model": {
+   "uid": "156ef743326b4af78704756ce542a86f",
+   "name": "Union Carbide Building",
+   "author": "NanoRay",
+   "license": "by",
+   "path": "glbs/000-002/156ef743326b4af78704756ce542a86f.glb",
+   "faces": 396798
+  }
+ },
+ {
+  "name": "dark twin tower",
+  "long": 90.0,
+  "front": 0,
+  "for": [
+   "building",
+   "office",
+   "city"
+  ],
+  "model": {
+   "uid": "8c141fda071f4f6a927f4d7047f48ec7",
+   "name": "Skyscraper Tower",
+   "author": "VertaScan",
+   "license": "by",
+   "path": "glbs/000-048/8c141fda071f4f6a927f4d7047f48ec7.glb",
+   "faces": 103206
+  }
+ }
+]

@@ -76,6 +76,8 @@ export type ShotData =
   | { type: "doodle"; figures: { who: Thing | "person"; pose: Pose; holds: Thing | null; label: string | null; says: string | null }[]; caption: string }
   | { type: "photo"; src: string; credit: string; caption?: string | null; aspect?: number; focus?: { x: number; y: number }; treatment?: "full" | "print" }
   | { type: "footage"; src: string; credit: string; caption: string | null; rate?: number }
+  /** A scene built in Blender. `label` says it is made, on screen; `credit` names whose models stand in it. */
+  | { type: "staged"; src: string; label: string; credit: string; rate?: number }
   | { type: "chapter"; index: number; title: string; backdrop?: Backdrop | null };
 
 /**

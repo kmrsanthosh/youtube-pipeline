@@ -5,6 +5,7 @@ import { chartProblem } from "../checks/chart-data";
 import { insightClaims } from "../checks/insight";
 import { findNumbers, untracedNumbers } from "../checks/numbers";
 import { formatValue } from "../checks/format";
+import { stagedProblem } from "../checks/staged";
 import { doodleProblem, siteProblem, tableProblem, tagsProblem } from "../checks/shots";
 import { comparable, parseUnit, toBase } from "../checks/units";
 import { locate } from "../data/gazetteer";
@@ -49,7 +50,7 @@ export const makeVisualPlanStage = (images: () => ImageSearch | null = () => nul
   name: "visualplan",
   inputs: () => ["dossier.json", "outline.json", ...APPROVAL_FILES],
   outputs: ["visualplan.json"],
-  prompts: ["visualplan", "archive-scout"],
+  prompts: ["visualplan", "staged-scenes", "archive-scout"],
   configKeys: ["visuals"],
   extraHash: (ctx) => JSON.stringify(ctx.store.state().approvals.B ?? null),
   run: async (ctx) => {
@@ -62,13 +63,15 @@ export const makeVisualPlanStage = (images: () => ImageSearch | null = () => nul
     const found = describeHoldings(await scoutArchives(ctx, script, images(), footage()));
     const pages = new Set(dossier.sources.filter((s) => s.kind === "primary" && ctx.store.has(s.file.replace(/\.txt$/, ".pdf"))).map((s) => s.id));
 
+    const stages3d = v.enabledTypes.includes("staged") && ctx.config.blender.enabled && ctx.config.blender.maxScenes > 0;
     const prompt = loadPrompt(ctx.root, "visualplan", {
       style: STYLE[ctx.bible.visual_style] ?? ctx.bible.visual_style,
       minShot: v.shotSeconds[0],
       openSeconds: v.opening.seconds,
       openShots: Math.round(v.opening.seconds / v.opening.average),
       maxShot: v.shotSeconds[1],
-      types: v.enabledTypes.join(", "),
+      types: v.enabledTypes.filter((t) => t !== "staged" || stages3d).join(", "),
+      staged: stages3d ? loadPrompt(ctx.root, "staged-scenes", { maxScenes: ctx.config.blender.maxScenes }).text : "",
       thumbnail: outline.thumbnail || "(none planned)",
       max3d: MAX_3D,
       things: THINGS.join(", "),
@@ -292,6 +295,13 @@ export function buildPlan(
         if (shots.filter((s) => s.type === "zoom").length >= MAX_ZOOMS) return bad(`more than ${MAX_ZOOMS} zooms: use a map`);
         break;
       }
+      case "staged": {
+        const why = d.staged ? stagedProblem(d.staged) : "needs staged (place, things, camera)";
+        if (why) return bad(why);
+        if (!d.photoQuery?.trim()) return bad("needs a photoQuery: the real thing, shown if the scene can't be built");
+        if (shots.filter((s) => s.type === "staged").length >= ctx.config.blender.maxScenes) return bad(`more than ${ctx.config.blender.maxScenes} staged scenes`);
+        break;
+      }
       case "doodle": {
         const why = d.doodle ? doodleProblem(d.doodle) : "needs doodle (figures, caption)";
         if (why) return bad(why);
@@ -334,7 +344,7 @@ export function buildPlan(
     .map((t) => `the ${t.shot.type} shot at "${t.shot.anchor}" (${t.shot.paragraph}) runs about ${((t.endMs - t.startMs) / 1000).toFixed(0)}s: add another shot at a later anchor so no shot lasts more than ${maxShot}s`);
   pacing.push(...joins);
   const { seconds, average } = ctx.config.visuals.opening;
-  pacing.push(...paceProblems(timed.map((t) => ({ id: `"${t.shot.anchor}"`, seconds: (t.endMs - t.startMs) / 1000, atSec: t.startMs / 1000, picture: t.shot.type === "photo" || t.shot.type === "footage" })), seconds));
+  pacing.push(...paceProblems(timed.map((t) => ({ id: `"${t.shot.anchor}"`, seconds: (t.endMs - t.startMs) / 1000, atSec: t.startMs / 1000, picture: ["photo", "footage", "staged"].includes(t.shot.type) })), seconds));
   const opening = timed.filter((t) => t.startMs < seconds * 1000).length;
   const wanted = Math.round(seconds / average);
   if (est.totalMs > 60_000 && opening < wanted) pacing.push(`only ${opening} shots in the first ${seconds} seconds, where viewers decide to stay: plan at least ${wanted}, by cutting photographs and film on the phrases that name something`);

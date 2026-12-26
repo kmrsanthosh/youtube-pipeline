@@ -175,6 +175,13 @@ export function pictureDesk(ctx: StageContext, from: Sources, momentOf: (shot: S
       } else log.warn(`${shot.id}: ${site.town} isn't on the printed map either; dropping the shot`);
       return null;
     }
+    if (shot.type === "staged") {
+      // A photograph of the real thing, in case the scene can't be built.
+      const p = search && shot.photoQuery ? await findPhoto(ctx, search, shot, used, today, momentOf(shot)) : null;
+      if (p) keep(p.entry);
+      entries.push(own(`render-${shot.id}`, shot.type, today));
+      return { ...shot, assets: [`render-${shot.id}`, ...(p ? [p.entry.id] : [])], ...(p ? { caption: p.caption, focus: p.focus, aspect: p.aspect, fillsFrame: p.fillsFrame, subject: p.subject } : {}) };
+    }
     if (shot.type === "document") {
       const { page, entry } = await pageOf(shot);
       if (entry) entries.push(entry);

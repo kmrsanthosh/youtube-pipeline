@@ -1,0 +1,287 @@
+[
+ {
+  "kind": "scene",
+  "fps": 24,
+  "frames": 132,
+  "width": 1920,
+  "height": 1080,
+  "profile": "standard",
+  "seed": 7,
+  "place": "studio",
+  "mood": "red and blue",
+  "things": [
+   {
+    "id": "till",
+    "model": {
+     "uid": "2e7fd233678f493b89c01ef2caea0444",
+     "name": "Cash Register",
+     "author": "heymrwho",
+     "license": "by",
+     "path": "glbs/000-091/2e7fd233678f493b89c01ef2caea0444.glb",
+     "faces": 13872
+    },
+    "tall": 0.5,
+    "front": 90,
+    "on": "table",
+    "turn": 0
+   }
+  ],
+  "people": [
+   {
+    "cast": "exec_pinstripe",
+    "pose": "bend over table",
+    "face": "stern",
+    "beside": "table",
+    "faces": "table",
+    "side": "left"
+   },
+   {
+    "cast": "exec_charcoal",
+    "pose": "bend over table",
+    "face": "calm",
+    "beside": "table",
+    "faces": "table",
+    "side": "right"
+   }
+  ],
+  "name": "m1-rivals",
+  "camera": {
+   "on": "all",
+   "shot": "full",
+   "angle": 8,
+   "eye": "eye",
+   "move": "sink",
+   "light": "comes up"
+  }
+ },
+ {
+  "kind": "scene",
+  "fps": 24,
+  "frames": 84,
+  "width": 1920,
+  "height": 1080,
+  "profile": "standard",
+  "seed": 7,
+  "place": "studio",
+  "mood": "red and blue",
+  "things": [
+   {
+    "id": "till",
+    "model": {
+     "uid": "2e7fd233678f493b89c01ef2caea0444",
+     "name": "Cash Register",
+     "author": "heymrwho",
+     "license": "by",
+     "path": "glbs/000-091/2e7fd233678f493b89c01ef2caea0444.glb",
+     "faces": 13872
+    },
+    "tall": 0.5,
+    "front": 90,
+    "on": "table",
+    "turn": 0
+   }
+  ],
+  "people": [
+   {
+    "cast": "exec_pinstripe",
+    "pose": "bend over table",
+    "face": "stern",
+    "beside": "table",
+    "faces": "table",
+    "side": "left"
+   },
+   {
+    "cast": "exec_charcoal",
+    "pose": "bend over table",
+    "face": "calm",
+    "beside": "table",
+    "faces": "table",
+    "side": "right"
+   }
+  ],
+  "name": "m2-face",
+  "camera": {
+   "on": "person 1",
+   "shot": "close",
+   "angle": 62,
+   "eye": "eye",
+   "move": "slide"
+  }
+ },
+ {
+  "kind": "scene",
+  "fps": 24,
+  "frames": 96,
+  "width": 1920,
+  "height": 1080,
+  "profile": "standard",
+  "seed": 7,
+  "place": "studio",
+  "mood": "red and blue",
+  "things": [
+   {
+    "id": "till",
+    "model": {
+     "uid": "2e7fd233678f493b89c01ef2caea0444",
+     "name": "Cash Register",
+     "author": "heymrwho",
+     "license": "by",
+     "path": "glbs/000-091/2e7fd233678f493b89c01ef2caea0444.glb",
+     "faces": 13872
+    },
+    "tall": 0.5,
+    "front": 90,
+    "on": "table",
+    "turn": 0
+   }
+  ],
+  "people": [
+   {
+    "cast": "exec_pinstripe",
+    "pose": "bend over table",
+    "face": "stern",
+    "beside": "table",
+    "faces": "table",
+    "side": "left"
+   },
+   {
+    "cast": "exec_charcoal",
+    "pose": "bend over table",
+    "face": "calm",
+    "beside": "table",
+    "faces": "table",
+    "side": "right"
+   }
+  ],
+  "name": "m3-above",
+  "camera": {
+   "on": "till",
+   "shot": "wide",
+   "angle": 25,
+   "eye": "top",
+   "move": "overhead"
+  }
+ },
+ {
+  "kind": "scene",
+  "fps": 24,
+  "frames": 96,
+  "width": 1920,
+  "height": 1080,
+  "profile": "standard",
+  "seed": 7,
+  "name": "m4-alone",
+  "place": "studio",
+  "mood": "red",
+  "things": [],
+  "people": [
+   {
+    "cast": "old_man",
+    "pose": "slump",
+    "face": "tired"
+   }
+  ],
+  "camera": {
+   "on": "people",
+   "shot": "full",
+   "angle": 24,
+   "eye": "eye",
+   "move": "pull"
+  }
+ },
+ {
+  "kind": "scene",
+  "fps": 24,
+  "frames": 84,
+  "width": 1920,
+  "height": 1080,
+  "profile": "standard",
+  "seed": 7,
+  "name": "m5-worker",
+  "place": "warehouse",
+  "mood": "late sun",
+  "things": [],
+  "people": [
+   {
+    "cast": "worker",
+    "pose": "look back",
+    "face": "worried"
+   }
+  ],
+  "camera": {
+   "on": "people",
+   "shot": "hero",
+   "angle": 30,
+   "eye": "low",
+   "move": "slide"
+  }
+ },
+ {
+  "kind": "scene",
+  "fps": 24,
+  "frames": 84,
+  "width": 1920,
+  "height": 1080,
+  "profile": "standard",
+  "seed": 7,
+  "name": "m6-engine",
+  "place": "studio",
+  "mood": "teal and amber",
+  "things": [
+   {
+    "id": "engine",
+    "model": {
+     "uid": "3026bd87ca3945d6829d24c86ce695f0",
+     "name": "Disassembled V8 Engine Block",
+     "author": "Tomaso",
+     "license": "by",
+     "path": "glbs/000-158/3026bd87ca3945d6829d24c86ce695f0.glb",
+     "faces": 2197453
+    },
+    "long": 1.4,
+    "front": 0,
+    "does": "apart"
+   }
+  ],
+  "people": [],
+  "camera": {
+   "on": "engine",
+   "shot": "full",
+   "angle": 30,
+   "eye": "eye",
+   "move": "arc"
+  }
+ },
+ {
+  "kind": "scene",
+  "fps": 24,
+  "frames": 96,
+  "width": 1920,
+  "height": 1080,
+  "profile": "standard",
+  "seed": 7,
+  "name": "m7-decision",
+  "place": "interview",
+  "mood": "lamp light",
+  "things": [],
+  "people": [
+   {
+    "cast": "woman_suit",
+    "pose": "think",
+    "face": "worried"
+   },
+   {
+    "cast": "exec_brown",
+    "pose": "hands folded",
+    "face": "stern"
+   }
+  ],
+  "camera": {
+   "on": "person 1",
+   "shot": "medium",
+   "angle": 20,
+   "eye": "eye",
+   "move": "push"
+  }
+ }
+]

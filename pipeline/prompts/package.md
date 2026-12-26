@@ -1,5 +1,5 @@
 ---
-version: 7
+version: 8
 ---
 Package this finished documentary for YouTube. Two jobs at once: be found by people searching for this subject, and make the people who see it want to click. Never trade honesty for either.
 
@@ -55,6 +55,7 @@ Styles:
 - photo: one photograph cropped to its subject. spotlight darkens and greys everything but the subject, for a busy picture. label ties a small tag to the subject ("$151M" can't go there: figures go in claim).
 - split: two photographs that contradict each other, left then right, with one or two words over each in labels ("SAID" / "PAID", "THEN" / "NOW"). Only when both are understood at once.
 - board: an investigator's wall: the main photograph large in the middle, two or three smaller ones around it, joined by string. For frauds, hunts and cover-ups. Give the main one first.
+- render: a scene built in 3D for this one picture (staged), as real-looking as a film still. For the thing at the heart of the story when no photograph on the list shows it well, or for the impossible view that is the idea itself: the engine in pieces, forty trucks in a row, one lit typewriter in a dark office. Describe one subject, large, from a definite angle; words, claim, label and mark are laid over it as in photo. Its things are models found online, so name kinds of things, never a company's own building or a real person. It must not show something that didn't happen as if it had. {{renders}} The rules for staged: things stand on the ground, on an earlier thing, on rails (a train), or on furniture the place has (desk in office; table in interview, boardroom, archive, home, evidence; counter in shop, bank; bench in lab, factory). studio is a dark bare stage for one object, without people; open is bare ground under the sky; only air has something that flies.
 - object: one drawn object on the channel's orange (name it in thing). A last resort, when no photograph on the list shows the thing.
 Use photo for at least three ideas when the list has good ones, and board for one when the story is an investigation.
 

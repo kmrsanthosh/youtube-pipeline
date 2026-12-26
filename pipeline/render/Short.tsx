@@ -41,7 +41,7 @@ export const shortSample: ShortProps = {
 const TOP = 210;
 const TALL = 1150;
 /** How much of the wide frame matters for each kind of shot: it is framed that close, and no closer. */
-const WIDTH: Partial<Record<ShotData["type"], number>> = { chart: 1590, scene3d: 1500, scene: 1560, insight: 1450, document: 1300, footage: 1080, map: 1500, flow: 1800, timeline: 1860, doodle: 1500 };
+const WIDTH: Partial<Record<ShotData["type"], number>> = { chart: 1590, scene3d: 1500, scene: 1560, insight: 1450, document: 1300, footage: 1080, staged: 1080, map: 1500, flow: 1800, timeline: 1860, doodle: 1500 };
 
 const Wide: React.FC<{ shot: RenderShot }> = ({ shot }) => {
   const k = 1080 / (WIDTH[shot.data.type] ?? 1600);

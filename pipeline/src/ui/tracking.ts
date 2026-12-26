@@ -41,7 +41,7 @@ const CHECKPOINTS: Record<string, "S" | "B" | "C"> = { specreview: "S", review: 
  */
 const TYPICAL: Record<string, [fixed: number, perFilmMinute: number]> = {
   research: [370, 0], outline: [20, 4], script: [0, 60], editor: [18, 8], factcheck: [10, 21],
-  visualplan: [360, 56], assets: [870, 59], voice: [0, 26], earth: [360, 0], scenes3d: [360, 22], storyboard: [60, 55], sound: [14, 3],
+  visualplan: [360, 56], assets: [870, 59], voice: [0, 26], earth: [360, 0], scenes3d: [900, 240], storyboard: [60, 55], sound: [14, 3],
   render: [60, 174], qa: [0, 38], package: [45, 2], owned: [17, 2], shorts: [600, 0], upload: [60, 60],
   docs: [300, 0], spec: [90, 0], explore: [300, 0], codify: [120, 0], record: [60, 60], verify: [90, 0],
 };

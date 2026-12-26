@@ -1,3 +1,5 @@
+// Also the scenes built from a description (shot type "staged", stages/staged.ts): their models are chosen,
+// the scene is tested and improved in quick pictures, and then every frame is made, one scene at a time.
 // Stage 9a: Blender scenes (tier-2 3D). For up to `blender.maxShots` 3D shots, writes a settings
 // file, renders the template headless, and encodes the frames. Renders are cached by a fingerprint
 // of the settings and the template script, so a fix elsewhere never re-renders them. A failed or
@@ -12,28 +14,41 @@ import { ffmpeg } from "../core/media";
 import type { Stage } from "../core/runner";
 import { parseUnit } from "../checks/units";
 import { sha256 } from "../core/store";
-import type { LedgerEntry } from "../schemas";
+import { SCENES, ShotsFile, type MadeScene } from "../core/film";
+import { studioHash, type Studio } from "../adapters/scene-studio";
+import { TimingsSchema, type LedgerEntry, type Staged } from "../schemas";
+import { forgetModels, modelCredits, sceneLabel, sceneMaker, type SceneItem } from "./staged";
 import { cuesOf, lead } from "../../render/timing";
 import { buildRenderProps, directionHash } from "./render";
 
-export const scenes3dStage: Stage = {
+const ownClip = (id: string, file: string, source: string, clip: string, today: string): LedgerEntry => ({
+  id, kind: "own_work", file, source, sourceUrl: null, author: null, license: "Own work", licenseUrl: null, attribution: null, allowsTvAndLicensing: true, aiGenerated: false, retrieved: today, sha256: sha256(fs.readFileSync(clip)),
+});
+
+/** The same people and things in the same place are the same moment: every shot of it is dressed alike, only the camera stands elsewhere. */
+const tableau = (video: string, s: Staged) => parseInt(sha256(JSON.stringify([video, s.place, s.things.map((t) => t.id), s.people.map((p) => p.cast)])).slice(0, 6), 16);
+
+/** `studio`: how scenes are built; tests give one that draws nothing. */
+export const makeScenes3dStage = (studio: Studio | null = null): Stage => ({
   name: "scenes3d",
   inputs: () => ["shots.json", "voice/timings.json", "dossier.json", "outline.json"],
   outputs: ["scenes3d/index.json"],
-  prompts: [],
+  prompts: ["scene-casting", "scene-judge"],
   configKeys: ["blender", "render"],
-  extraHash: () => sha256(fs.readFileSync(TEMPLATE_SCRIPT)) + directionHash(),
+  extraHash: () => sha256(fs.readFileSync(TEMPLATE_SCRIPT)) + studioHash() + directionHash(),
   run: async (ctx) => {
     const { store, config } = ctx;
     const index: Record<string, string> = {};
+    const scenes: Record<string, MadeScene> = {};
     const entries: LedgerEntry[] = [];
     const finish = (message: string) => {
       store.writeJson("scenes3d/index.json", index);
-      store.writeJson("scenes3d/ledger.json", { entries });
+      store.writeJson("scenes3d/ledger.json", { entries: [...new Map(entries.map((e) => [e.id, e])).values()] });
+      store.writeJson(SCENES, scenes);
       return { status: "done" as const, message };
     };
     if (!config.blender.enabled) return finish("Blender off (blender.enabled in config.yaml); 3D shots use Remotion");
-    const bin = findBlender(config.blender.command);
+    const bin = studio ? { command: "none", detached: false } : findBlender(config.blender.command);
     if (!bin) return finish("Blender not found; 3D shots use Remotion (set blender.command in config.yaml)");
 
     // The same direction the render uses: when each bar is named, and how the shot arrives and leaves.
@@ -42,7 +57,9 @@ export const scenes3dStage: Stage = {
       .map((s, i) => ({ s, next: shots[i + 1]?.enter }))
       .filter((x) => x.s.data.type === "scene3d")
       .slice(0, config.blender.maxShots);
-    if (!wanted.length) return finish("no 3D shots in this video");
+    const staged = store.read("shots.json", ShotsFile).shots.filter((s) => s.type === "staged" && s.staged).slice(0, config.blender.maxScenes);
+    if (!wanted.length && !staged.length) return finish("no 3D shots in this video");
+    const parts = wanted.length + staged.length;
 
     const script = fs.readFileSync(TEMPLATE_SCRIPT);
     // Absolute: Blender runs from its own folder, so a relative path would land somewhere else.
@@ -50,7 +67,7 @@ export const scenes3dStage: Stage = {
     let rendered = 0;
     let cached = 0;
     for (const [i, { s: shot, next }] of wanted.entries()) {
-      progress(i / wanted.length);
+      progress(i / parts);
       const data = shot.data;
       if (data.type !== "scene3d") continue;
       const pre = lead(shot.enter);
@@ -100,22 +117,52 @@ export const scenes3dStage: Stage = {
       const track = path.join(cacheDir, "track.json");
       if (fs.existsSync(track)) fs.copyFileSync(track, store.path(`scenes3d/${shot.id}.track.json`));
       index[shot.id] = rel;
-      entries.push({
-        id: `blender-${shot.id}`,
-        kind: "own_work",
-        file: rel,
-        source: `Rendered in Blender from the dossier (template ${base.template})`,
-        sourceUrl: null,
-        author: null,
-        license: "Own work",
-        licenseUrl: null,
-        attribution: null,
-        allowsTvAndLicensing: true,
-        aiGenerated: false,
-        retrieved: new Date().toISOString().slice(0, 10),
-        sha256: sha256(fs.readFileSync(clip)),
-      });
+      entries.push(ownClip(`blender-${shot.id}`, rel, `Rendered in Blender from the dossier (template ${base.template})`, clip, new Date().toISOString().slice(0, 10)));
     }
-    return finish(`${Object.keys(index).length} of ${wanted.length} 3D shot(s) from Blender (${rendered} rendered, ${cached} from cache)`);
+    if (!staged.length) return finish(`${Object.keys(index).length} of ${wanted.length} 3D shot(s) from Blender (${rendered} rendered, ${cached} from cache)`);
+
+    const words = store.read("voice/timings.json", TimingsSchema).words;
+    const height = config.blender.sceneHeight;
+    const items = staged.flatMap((shot): SceneItem[] => {
+      const at = shots.findIndex((x) => x.id === shot.id);
+      const on = shots[at];
+      if (!on) return [];
+      const next = shots[at + 1]?.enter;
+      const [from, to] = [(on.startFrame / config.render.fps) * 1000, ((on.startFrame + on.durationInFrames) / config.render.fps) * 1000];
+      return [{
+        id: shot.id,
+        staged: shot.staged!,
+        about: `Heard over it: "${words.filter((w) => w.startMs >= from && w.startMs < to).map((w) => w.text).join(" ")}"`,
+        opts: { frames: lead(on.enter) + on.durationInFrames + (next ? next.frames - lead(next) : 0) + 6, fps: config.render.fps, width: Math.round((height * 16) / 9), height, seed: tableau(store.id, shot.staged!) },
+      }];
+    });
+    const today = new Date().toISOString().slice(0, 10);
+    try {
+      const maker = sceneMaker(ctx, bin, studio ?? undefined);
+      let known = await maker.cast(items.map((i) => i.staged));
+      for (const [n, item] of items.entries()) {
+        const share = (wanted.length + n) / parts;
+        progress(share);
+        const tested = await maker.test(item, known);
+        const made = tested && (await maker.film(tested, (f, of) => progress(share + f / of / parts)));
+        if (!made) {
+          log.warn(`scenes3d: ${item.id} is left out; a photograph takes its place, or the shot before runs on`);
+          continue;
+        }
+        known = await maker.cast([]); // what a review changed holds for the scenes after it
+        const rel = `scenes3d/${item.id}.mp4`;
+        fs.copyFileSync(made.clip, store.path(rel));
+        index[item.id] = rel;
+        scenes[item.id] = { frames: item.opts.frames, ...sceneLabel(tested.staged, made.report.used), score: tested.score, place: tested.staged.place };
+        entries.push({ ...ownClip(`blender-${item.id}`, rel, "Built in Blender from a description, as a reconstruction", made.clip, today) }, ...modelCredits(made.report.used, today));
+        log.info(`scenes3d: ${item.id} ${made.cached ? "from cache" : "made"}${tested.score === null ? "" : `, scored ${tested.score.toFixed(1)} of 10`}`);
+      }
+    } finally {
+      forgetModels();
+    }
+    const got = Object.keys(scenes).length;
+    return finish(`${got} of ${items.length} scene(s) built in Blender${wanted.length ? `; ${Object.keys(index).length - got} of ${wanted.length} 3D chart(s)` : ""}`);
   },
-};
+});
+
+export const scenes3dStage = makeScenes3dStage();

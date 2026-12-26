@@ -22,7 +22,7 @@ import type { Stage, StageContext } from "../core/runner";
 import { sha256 } from "../core/store";
 import { DossierSchema, LedgerSchema, OutlineSchema, ScriptSchema, TimingsSchema, type Dossier, type LedgerEntry, type Outline, type Shot } from "../schemas";
 import { shareOf, splitParts } from "./visualplan";
-import { filmShots, pictureLedger, shotFixes, ShotsFile } from "../core/film";
+import { filmShots, madeScenes, pictureLedger, shotFixes, ShotsFile } from "../core/film";
 
 const ENTRY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "render", "index.ts");
 const PUBLIC = "render-public";
@@ -178,6 +178,8 @@ export function shotData(ctx: Pick<StageContext, "store">, shot: Shot, d: Dossie
       if (!file) throw new Error(`${shot.id}: footage has no licensed asset`);
       return { type: "footage", src: path.basename(file), credit: "", caption: shot.caption ?? null };
     }
+    case "staged":
+      return { type: "staged", src: `${shot.id}.mp4`, label: shot.staged?.people.length ? "Reconstruction" : "3D illustration", credit: "" };
     case "statement":
       return { type: "statement", text: asSaid(shot.text!.trim(), spoken?.paragraph ?? ""), emphasis: shot.emphasis ?? null };
     case "share": {
@@ -411,7 +413,9 @@ export function axisTicks(ys: number[]): number[] {
 export function buildRenderProps(ctx: StageContext, opts: { planned?: boolean } = {}): { props: RenderProps; publicFiles: { from: string; to: string }[] } {
   const { store, config } = ctx;
   const dossier = store.read("dossier.json", DossierSchema);
-  const shots = opts.planned ? store.read("shots.json", ShotsFile).shots : filmShots(store);
+  const scenes = madeScenes(store);
+  // A scene that couldn't be built, with no photograph to stand in for it: the shot before runs on.
+  const shots = opts.planned ? store.read("shots.json", ShotsFile).shots : filmShots(store).filter((s) => s.type !== "staged" || scenes[s.id]);
   const outline = store.read("outline.json", OutlineSchema);
   const script = store.read("script.json", ScriptSchema);
   const timings = store.read("voice/timings.json", TimingsSchema);
@@ -456,6 +460,14 @@ export function buildRenderProps(ctx: StageContext, opts: { planned?: boolean } 
       const track = `scenes3d/${t.shot.id}.track.json`;
       data.track = store.has(track) ? store.readJson<[number, number][][]>(track) : null;
     }
+    if (data.type === "staged" && clips[t.shot.id] && scenes[t.shot.id]) {
+      const made = scenes[t.shot.id]!;
+      publicFiles.push({ from: store.path(clips[t.shot.id]!), to: data.src });
+      Object.assign(data, { label: made.label, credit: made.credit });
+      // The shot grew after the scene was made (the one after it was dropped): it plays slower rather than stopping.
+      const need = toFrame(t.endMs) - toFrame(t.startMs);
+      if (made.frames < need) data.rate = Math.max(0.55, made.frames / need);
+    }
     const portrait = data.type === "quote" ? t.shot.assets.map((a) => ledgerById.get(a)).find((e) => e?.kind === "photo" && e.file) : undefined;
     if (data.type === "quote" && portrait) {
       data.portrait = { src: path.basename(portrait.file!), credit: credit(portrait), focus: t.shot.focus ?? { x: 0.5, y: 0.35 } };
@@ -498,10 +510,10 @@ export function buildRenderProps(ctx: StageContext, opts: { planned?: boolean } 
       id: t.shot.id,
       startFrame: toFrame(t.startMs),
       durationInFrames: Math.max(1, toFrame(t.endMs) - toFrame(t.startMs)),
-      heading: ["number", "photo", "footage", "statement", "quote", "document", "pricetag", "zoom", "doodle"].includes(t.shot.type) ? null : t.shot.heading,
+      heading: ["number", "photo", "footage", "statement", "quote", "document", "pricetag", "zoom", "doodle", "staged"].includes(t.shot.type) ? null : t.shot.heading,
       // A note needs a clear margin and time to be read: a photographed page has no margin, a quick shot no time.
-      note: (data.type === "document" && data.scan) || ["table", "pricetag", "zoom", "doodle"].includes(data.type) ? null : toFrame(t.endMs) - toFrame(t.startMs) < fps * 3.5 ? null : (t.shot.note ?? null),
-      sourceTag: ["photo", "footage", "statement", "zoom", "doodle"].includes(t.shot.type) ? null : t.shot.type === "table" || t.shot.type === "pricetag" ? sourcesTag(dossier, t.shot.claims) : sourceTag(dossier, t.shot.type === "insight" || (t.shot.type === "share" && !t.shot.claims.length) ? outline.computedInsight.inputs.flatMap((i) => (i.claim ? [i.claim] : [])) : [...t.shot.claims, ...[...(t.shot.nodes ?? []), ...(t.shot.things ?? [])].flatMap((n) => (n.claim ? [n.claim] : []))], t.shot.series),
+      note: (data.type === "document" && data.scan) || ["table", "pricetag", "zoom", "doodle", "staged"].includes(data.type) ? null : toFrame(t.endMs) - toFrame(t.startMs) < fps * 3.5 ? null : (t.shot.note ?? null),
+      sourceTag: ["photo", "footage", "statement", "zoom", "doodle", "staged"].includes(t.shot.type) ? null : t.shot.type === "table" || t.shot.type === "pricetag" ? sourcesTag(dossier, t.shot.claims) : sourceTag(dossier, t.shot.type === "insight" || (t.shot.type === "share" && !t.shot.claims.length) ? outline.computedInsight.inputs.flatMap((i) => (i.claim ? [i.claim] : [])) : [...t.shot.claims, ...[...(t.shot.nodes ?? []), ...(t.shot.things ?? [])].flatMap((n) => (n.claim ? [n.claim] : []))], t.shot.series),
       data,
     };
   });

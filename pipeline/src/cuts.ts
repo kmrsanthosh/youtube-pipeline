@@ -38,7 +38,7 @@ interface Point {
 type Cut = Pick<RenderShot, "id" | "data" | "startFrame" | "durationInFrames"> & Partial<RenderShot>;
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-const PICTURES = ["photo", "footage"];
+const PICTURES = ["photo", "footage", "staged"];
 const isPicture = (s: Cut) => PICTURES.includes(s.data.type);
 /** A photograph that fills the frame: the kind that can be reframed. */
 const isFull = (s: Cut) => s.data.type === "photo" && (s.data.treatment ?? "full") === "full" && (s.data.aspect ?? 16 / 9) >= 1.25;
@@ -155,7 +155,7 @@ export function eyeOf(s: Cut, when: "in" | "out"): Point {
 /** How long after its last change a shot has nothing new to show, as a frame of the shot; null for pictures, which are looked at. */
 export function settledAt(s: Pick<RenderShot, "data" | "cues" | "durationInFrames" | "note">): number | null {
   const d = s.data;
-  if (["photo", "footage", "chapter", "map", "scene", "zoom", "doodle"].includes(d.type)) return null;
+  if (["photo", "footage", "staged", "chapter", "map", "scene", "zoom", "doodle"].includes(d.type)) return null;
   const cues = cuesOf(s);
   const busy = d.type === "chart" && d.kind === "line" ? 110 : d.type === "insight" || d.type === "change" ? 50 : d.type === "cutout" ? 34 : GROW;
   return Math.max(Math.max(...cues) + busy, s.note ? noteFrame(cues, s.durationInFrames) + 26 : 0);

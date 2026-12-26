@@ -331,7 +331,7 @@ const KIT = [
   ["assets/ledger.json", "License record of every visual"],
   ["storyboard/ledger.json", "License record of the pictures put in by repairs"],
   ["voice/ledger.json", "Narration record"],
-  ["scenes3d/ledger.json", "Blender scenes (own work)"],
+  ["scenes3d/ledger.json", "Blender scenes (own work) and the licences of the models in them"],
   ["earth/ledger.json", "Google Earth Studio shots"],
   ["sound/ledger.json", "Original score and sound effects (own work)"],
   ["qa.md", "Automatic QA report"],

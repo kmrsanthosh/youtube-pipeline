@@ -17,7 +17,7 @@ const Room: React.FC<{ shots: RenderShot[] }> = ({ shots }) => {
   const f = useCurrentFrame();
   const lit = (s: RenderShot | undefined) => {
     const d = s?.data;
-    return !d || !(d.type === "photo" || d.type === "footage" || d.type === "scene" || d.type === "zoom" || ("photo" in d && d.photo) || ("backdrop" in d && d.backdrop)) ? 1 : 0;
+    return !d || !(d.type === "photo" || d.type === "footage" || d.type === "staged" || d.type === "scene" || d.type === "zoom" || ("photo" in d && d.photo) || ("backdrop" in d && d.backdrop)) ? 1 : 0;
   };
   const from = (s: RenderShot) => s.startFrame - Math.min(lead(s.enter), s.startFrame);
   const i = Math.max(0, shots.findLastIndex((s) => from(s) <= f));

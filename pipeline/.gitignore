@@ -8,12 +8,15 @@ data/history.jsonl
 demo/
 render-public/
 scenes3d/__pycache__/
+scenes3d/studio/__pycache__/
 data/secrets/
 appeal/
 site/
 data/analytics.jsonl
 data/memos/
 data/blender-cache/
+data/blender-assets/
+data/blender-tests/
 data/assets-used.jsonl
 data/openings.jsonl
 data/dashboard.html
@@ -34,3 +37,4 @@ data/panel/
 library/photos/*
 library/footage/*
 !library/*/README.md
+data/human-generator/

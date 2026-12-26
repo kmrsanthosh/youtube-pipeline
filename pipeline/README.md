@@ -182,7 +182,17 @@ The policy check also flags risky jokes (`humor_risk`).
   - Photographs are framed so the subject starts near where the eye already is, and all move at one speed and in one direction until the story breathes. When a shot has said everything it has to say, the camera leans in slowly instead of stopping.
 - **Chapters** get a card in a longer pause.
 
-### Blender (tier-2 3D)
+### Scenes built in Blender
+
+- **Any scene:** a shot of type `staged` describes one moment held still: a place, the things and people in it, the light, and a camera that moves through it. Nothing in the scene itself moves. `scenes3d/` builds it. How to describe one, and how the engine works: [scenes3d/README.md](scenes3d/README.md).
+- **Models:** looked for online as they are needed (CC BY and CC0 only, no account), pictured from four sides, chosen by the model that writes the film, and deleted again when the film's scenes are done. Whoever made them is credited on screen and in the description.
+- **Judged before it is rendered:** three quick pictures of every scene are scored on eight points plus the engine's own technical checks (`src/checks/staged.ts`: light 20, modelling, materials, camera and storytelling 14 each, environment 10, rendering 7, compositing 5, technical 2). Below `goodScore` the description is improved, up to `reviewRounds` times; below `leastScore` the scene is not used, and the photograph found in case takes its place. The scores are a language model's judgement, not a measurement: look at the storyboard yourself.
+- **Labelled:** every scene carries "Reconstruction" (people in it) or "3D illustration" on screen. A film with a scene that has people in it, or is set anywhere but the bare studio, is uploaded with YouTube's altered-content label, because the scene looks real and didn't happen in front of a camera. `publish.containsSyntheticMedia` overrides it.
+- **Thumbnails:** up to `blender.maxThumbnails` of the six ideas can be a scene of their own (style `render`).
+- **Time:** at 1080p `standard` on the RTX 4050, 2 to 4 seconds a frame outdoors, about 9 with people on the dark stage (the mist is half of it), about 12 indoors: a 6-second shot takes 6 to 40 minutes. Frames are kept, so an interrupted scene carries on.
+- **Settings:** `maxScenes`, `sceneProfile`, `sceneHeight`, `sceneTimeoutMinutes`, `goodScore`, `leastScore`, `reviewRounds`, `maxThumbnails` under `blender:` in `config.yaml`.
+
+### Blender charts (tier-2 3D)
 
 - **Templates:** `scenes3d/render_shot.py` builds each scene from data. `paper_stacks` stacks paper sheets, one pile per value, and is used for money; `desk_bars` uses matte paper blocks. Both render in EEVEE with soft window light, shallow focus and a slow camera move.
 - **Values:** the numbers are drawn on top by Remotion, so they stay crisp and checkable.
@@ -333,6 +343,7 @@ Tokens stay in `data/secrets/`, which git ignores. Custom thumbnails need a phon
   - price tag: one to three figures hung by cords from a photograph of the product (on the desk when no photograph fits);
   - place and people: photo, footage, map, zoom (from the country to the town to one site, from the air; two per film at most), quote (with a portrait of a well-known speaker when a verified one is found);
   - doodle: one pen drawing with a dry line under it, once per film at most and often not at all. Never in the opening or as the last image, and never naming a real person;
+  - built in 3D: staged, any place, thing, machine or moment, built in Blender from a description (up to `blender.maxScenes` per film);
   - explanation and emphasis: flow, statement (a line of the script set in type as it is spoken).
   - AI-generated clips aren't built.
   - The Paper desk style lives in `render/theme.ts` and `render/shots/`.
@@ -543,7 +554,7 @@ The plan's Phase 5 adds:
 - learned topic selection;
 - refreshes;
 - dubbing;
-- more Blender templates.
+- turning wheels and propellers on downloaded models.
 
 Still open from earlier phases:
 - the scout's competitor tracking and demand signals (YouTube outliers, Wikipedia pageviews, EDGAR events);

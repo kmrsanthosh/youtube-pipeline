@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { untracedNumbers } from "../checks/numbers";
-import { filmShots, pictureLedger } from "../core/film";
+import { filmShots, madeScenes, pictureLedger } from "../core/film";
 import { CHROMIUM_OPTIONS, prepareRenderBrowser } from "../core/gpu";
 import { imageSize } from "../core/image-size";
 import { stopsTheRun } from "../core/llm-call";
@@ -15,7 +15,12 @@ import { ffmpeg } from "../core/media";
 import { loadPrompt } from "../core/prompts";
 import type { StageContext } from "../core/runner";
 import type { ContentPart } from "../ports/llm";
-import { ThumbnailJudgeLlm, type ThumbnailJudge } from "../schemas";
+import { ThumbnailJudgeLlm, type LedgerEntry, type Staged, type ThumbnailJudge } from "../schemas";
+import { findBlender } from "../adapters/blender";
+import type { Studio } from "../adapters/scene-studio";
+import { stagedProblem } from "../checks/staged";
+import { sha256 } from "../core/store";
+import { forgetModels, modelCredits, sceneMaker } from "./staged";
 
 const ENTRY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "render", "index.ts");
 
@@ -110,6 +115,42 @@ export const thumbnailProps = (s: ThumbSpec, image: string | null, seed: string,
 /** A big number may only stand beside a 3D scene that draws that very number: this year's total over 2021's stacks is a false picture. */
 export const sceneFits = (claim: string | null | undefined, drawn: string[]) => !claim || drawn.includes(claim);
 
+/** Builds the ideas that ask for a scene of their own, and returns each as a picture the layouts can crop. `n`: the idea's number. */
+export async function buildThumbScenes(ctx: StageContext, ideas: { n: number; idea: string; staged: Staged }[], studio: Studio | null = null): Promise<{ pictures: Map<number, NonNullable<ThumbSpec["photos"]>[number]>; credits: LedgerEntry[] }> {
+  const { store, config } = ctx;
+  const pictures = new Map<number, NonNullable<ThumbSpec["photos"]>[number]>();
+  const credits: LedgerEntry[] = [];
+  const bin = studio ? { command: "none", detached: false } : config.blender.enabled ? findBlender(config.blender.command) : null;
+  const usable = ideas.filter((x) => {
+    const why = stagedProblem(x.staged);
+    if (why) log.warn(`thumbnail ${x.n}: the scene can't be built: ${why}`);
+    return !why;
+  }).slice(0, config.blender.maxThumbnails);
+  if (!bin || !usable.length) return { pictures, credits };
+  try {
+    const maker = sceneMaker(ctx, bin, studio ?? undefined);
+    const known = await maker.cast(usable.map((x) => x.staged));
+    for (const x of usable) {
+      // One moment, framed wide enough for the layout to crop, and lit like the film's own scenes.
+      const opts = { frames: 1, fps: 30, width: 1920, height: 1080, seed: parseInt(sha256(store.id + x.n).slice(0, 6), 16) };
+      const tested = await maker.test({ id: `thumbnail-${x.n}`, staged: { ...x.staged, camera: { ...x.staged.camera, move: "static" } }, about: `A YouTube thumbnail, seen small. The idea: ${x.idea}. Words are laid over it later: judge only the picture. It needs one large subject that is understood in half a second.`, opts }, known);
+      const file = `package/scenes/${x.n}.png`;
+      const report = tested && (await maker.picture(tested, store.path(file)));
+      if (!report) continue;
+      const s = report.subject ?? { x: 0.5, y: 0.5, width: 0.6, height: 0.7 };
+      pictures.set(x.n, { file, width: 1920, height: 1080, focus: { x: unit(s.x), y: unit(s.y) }, subject: unit(s.height), wide: unit(s.width) });
+      credits.push(...modelCredits(report.used, new Date().toISOString().slice(0, 10)));
+    }
+  } catch (e) {
+    if (stopsTheRun(e)) throw e;
+    // The other ideas still make thumbnails.
+    log.warn(`thumbnails: no scenes from Blender: ${(e as Error).message.slice(0, 200)}`);
+  } finally {
+    forgetModels();
+  }
+  return { pictures, credits };
+}
+
 export interface DrawnThumb {
   file: string;
   words: string;
@@ -125,7 +166,8 @@ export async function renderThumbnails(ctx: StageContext, specs: ThumbSpec[], di
   fs.mkdirSync(pub, { recursive: true });
   // A still of the Blender scene, if the video has one, for the "object" thumbnail.
   let image: string | null = null;
-  const [scene, clip] = Object.entries(store.has("scenes3d/index.json") ? store.readJson<Record<string, string>>("scenes3d/index.json") : {})[0] ?? [];
+  const made = madeScenes(store); // those are places and things, not the chart this picture is taken from
+  const [scene, clip] = Object.entries(store.has("scenes3d/index.json") ? store.readJson<Record<string, string>>("scenes3d/index.json") : {}).find(([id]) => !made[id]) ?? [];
   const drawn = scene && store.has("shots.json") ? (filmShots(store).find((s) => s.id === scene)?.claims ?? []) : [];
   if (clip && specs.some((s) => s.style === "object" && !s.thing)) {
     await ffmpeg(["-sseof", "-0.5", "-i", store.path(clip), "-frames:v", "1", "-c:v", "png", path.join(pub, "scene.png")]);

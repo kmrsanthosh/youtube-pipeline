@@ -14,7 +14,7 @@ import { PriceTagShot, TableShot, ZoomShot } from "./ExplainShots";
 import { MapShot } from "./MapShot";
 import { NumberShot } from "./NumberShot";
 import { ChangeShot, CutoutShot } from "./ObjectShots";
-import { FootageShot, PhotoShot } from "./PictureShots";
+import { FootageShot, StagedShot, PhotoShot } from "./PictureShots";
 import { FlowShot, InsightShot, ShareShot } from "./ReasonShots";
 import { Scene3DShot } from "./Scene3DShot";
 import { SceneShot } from "./SceneShots";
@@ -53,6 +53,8 @@ export const ShotBody: React.FC<{ shot: RenderShot }> = ({ shot }) => {
       return <PhotoShot data={d} note={note} />;
     case "footage":
       return <FootageShot data={d} />;
+    case "staged":
+      return <StagedShot data={d} />;
     case "change":
       return <ChangeShot data={d} heading={heading} note={note} />;
     case "table":
@@ -140,7 +142,7 @@ export const ShotFrame: React.FC<{ shot: RenderShot; next?: Enter | null; }> = (
         ) : (
           <ShotBody shot={shot} />
         )}
-        {shot.evening && !["photo", "footage", "scene", "zoom"].includes(shot.data.type) && !("backdrop" in shot.data && shot.data.backdrop) && !("photo" in shot.data && shot.data.photo) ? <Lamp /> : null}
+        {shot.evening && !["photo", "footage", "staged", "scene", "zoom"].includes(shot.data.type) && !("backdrop" in shot.data && shot.data.backdrop) && !("photo" in shot.data && shot.data.photo) ? <Lamp /> : null}
         {shot.sourceTag ? shot.sourceNew === false ? <Credit text={shot.sourceTag} /> : <SourceStamp text={shot.sourceTag} seed={id} /> : null}
         {enter.kind === "flash" ? <Flash frame={frame} /> : null}
         {m.shade > 0 ? <AbsoluteFill style={{ background: `rgba(30,20,8,${m.shade})` }} /> : null}

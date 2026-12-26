@@ -153,8 +153,21 @@ export const ConfigSchema = z.object({
     })
     .default({ music: "auto", musicUnderLu: -25, musicOpenLu: -19, musicWhere: "moments", sfx: true, sfxGainDb: 0 }),
   blender: z
-    .object({ enabled: z.boolean(), command: z.string(), maxShots: z.number().int(), samples: z.number().int(), timeoutMinutes: z.number() })
-    .default({ enabled: false, command: "auto", maxShots: 4, samples: 48, timeoutMinutes: 20 }),
+    .object({ enabled: z.boolean(), command: z.string(), maxShots: z.number().int(), samples: z.number().int(), timeoutMinutes: z.number(),
+      /** Scenes built from a description (shot type "staged") in one film. */
+      maxScenes: z.number().int().default(6),
+      sceneProfile: z.enum(["preview", "development", "standard", "high", "final"]).default("standard"),
+      /** Lines of picture height; the film scales it up like any clip. */
+      sceneHeight: z.number().int().default(1080),
+      sceneTimeoutMinutes: z.number().default(180),
+      /** A test picture this good (of 10) is not improved further; one below leastScore is not used. */
+      goodScore: z.number().default(7.5),
+      leastScore: z.number().default(5.5),
+      reviewRounds: z.number().int().default(2),
+      /** Thumbnail ideas drawn in Blender for one film. */
+      maxThumbnails: z.number().int().default(2),
+    })
+    .default({ enabled: false, command: "auto", maxShots: 4, samples: 48, timeoutMinutes: 20, maxScenes: 6, sceneProfile: "standard", sceneHeight: 1080, sceneTimeoutMinutes: 180, goodScore: 7.5, leastScore: 5.5, reviewRounds: 2, maxThumbnails: 2 }),
   gpu: z
     .object({
       /** Part of the graphics card's name that must do the drawing. Empty accepts any card. */

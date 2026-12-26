@@ -110,6 +110,14 @@ const PhotoNote: React.FC<{ note: string; seed: number }> = ({ note, seed }) => 
   );
 };
 
+/** A scene built in Blender: lit and graded there, so nothing is laid over it but the line that says it is made. */
+export const StagedShot: React.FC<{ data: Extract<ShotData, { type: "staged" }> }> = ({ data }) => (
+  <AbsoluteFill style={{ background: "#0B0B0C", overflow: "hidden" }}>
+    <OffthreadVideo src={staticFile(data.src)} muted playbackRate={data.rate ?? 1} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+    <PictureCredit caption={data.label} text={data.credit} />
+  </AbsoluteFill>
+);
+
 /** Moving pictures, cut to length and graded with everything else. */
 export const FootageShot: React.FC<{ data: Extract<ShotData, { type: "footage" }> }> = ({ data }) => {
   const { f, dur } = useShot();

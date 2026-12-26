@@ -14,7 +14,7 @@ What you can't change, because code draws it: how a number is written, the sourc
 
 A new shot follows the rules of the film's plan:
 - Only claims, series and timeline entries from the lists below, by id. Every number on screen comes from its claim: a heading, label, note or caption may hold a number only if one of the shot's claims has it.
-- Kinds of shot: {{types}}. Not scene3d or zoom: those take too long to make now.
+- Kinds of shot: {{types}}. Not scene3d, staged or zoom: those take too long to make now.
 - number: exactly one number claim, and a heading that says what it counts, of what, and when. document and quote: exactly one claim, and never one whose text is a table's rows run together. chart: a series, or at least two comparable number claims with one short label each, saying the period. statement: 3 to 14 words copied exactly from the paragraph, from the anchor on, with 1 to 4 of them as emphasis. photo and footage: a photoQuery of 2 to 5 plain words. flow: 2 to 6 cards of at most 4 words. change: from, to and when, each as the claim gives it.
 - Charts, documents, timelines, shares, tables and drawn scenes are the film's evidence: when one fails, prefer another of them to a photograph.
 - Leave every field the shot doesn't need null or empty. A heading has at most 8 words.
