@@ -310,8 +310,8 @@ def _plain(image):
 
 def wool(photo, nor=None, bump=None, tint=None, kind="suit"):
     """Woven cloth: its picture, its folds, and a weave fine enough to be felt and not seen. The thread draws
-    the highlight out in one direction. Where the solver found the cloth squeezed it is creased and dull;
-    where it is pulled tight it is smooth."""
+    the highlight out in one direction. Clothes are worn stiff (cloth.py), so nothing
+    sets "squeeze" any more, and it counts as 0."""
     low, high, along, slant, fuzz, deep, relief, yarn = FABRICS[kind]
     m, t, b = _new("cloth")
     im = _image(t, photo)

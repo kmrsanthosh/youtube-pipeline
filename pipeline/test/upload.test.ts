@@ -250,7 +250,9 @@ describe("after the upload", () => {
     await run(s, yt);
     const day = (n: number) => new Date(Date.parse(rec(s).publishAt) + n * 86_400_000).toISOString();
     await expect(reschedule(s, { at: day(9), short: null, to: yt })).rejects.toThrow(/Short 1 would go public first/);
-    await expect(reschedule(s, { at: day(-1), short: 1, to: yt })).rejects.toThrow(/can't go public first/);
+    // Halfway to the film's slot, which can be less than a day off.
+    const before = new Date((Date.now() + 20 * 60_000 + Date.parse(rec(s).publishAt)) / 2).toISOString();
+    await expect(reschedule(s, { at: before, short: 1, to: yt })).rejects.toThrow(/can't go public first/);
     await reschedule(s, { at: day(9), short: 1, to: yt });
     await reschedule(s, { at: day(7), short: null, to: yt });
     expect(yt.moved.map(([id]) => id)).toEqual(["vid2", "vid1"]);

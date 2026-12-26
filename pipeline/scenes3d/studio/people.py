@@ -14,7 +14,7 @@ from mathutils import Matrix, Quaternion, Vector
 from mathutils.bvhtree import BVHTree
 
 from . import cloth, materials
-from .core import collection, log
+from .core import collection, log, rng
 
 LIBRARY = os.path.join(os.path.dirname(__file__), "..", "library", "people")  # one file each, built by make_people.py
 CAST = ["exec_navy", "exec_pinstripe", "exec_charcoal", "exec_brown", "man_shirt", "man_jacket", "clerk", "worker", "worker_young", "old_man", "detective",
@@ -479,7 +479,7 @@ class Person:
             self.hold(o, "r")
         elif thing == "box":  # as wide as the hands are apart
             a, b = at["l"], at["r"]
-            o = geo.box("Carton", ((a - b).length - 0.035, 0.30, 0.25), (0, 0, 0), props.carton(), coll, edge=0.004)
+            o = props.box_of_card(((a - b).length - 0.035, 0.30, 0.25), (0, 0, 0), 0, rng(0, "carried", self.name), coll, "THIS SIDE UP")
             self.hold(o, "r", (a + b) / 2 - wrist + Vector((0, 0, -0.04)), (0, 0, math.degrees(math.atan2(a.y - b.y, a.x - b.x))))
         else:
             raise KeyError(f"nothing called '{thing}' to hold")
