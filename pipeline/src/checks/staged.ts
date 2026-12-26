@@ -6,6 +6,15 @@ import { LookLlm, StagedLlm, type Look, type Room, type Staged } from "../schema
 export const MAX_THINGS = 6;
 export const MAX_PEOPLE = 4;
 const MOST_COPIES = 60;
+/** The film length `blender.maxScenes` is meant for, and the fewest a film of any length may have. */
+const FULL_LENGTH = 15 * 60;
+const FEWEST = 3;
+/** Under this many seconds a film is too short for rules about where its scenes come. */
+const SHORT_FILM = 5 * 60;
+/** The first scene comes within this many seconds, and no longer stretch than the second goes without one. */
+const OPENING = 40;
+const LONG_GAP = 4 * 60;
+const MAX_PLACES = 5;
 /** Furniture that places bring along: a thing may stand on it. */
 const FURNITURE: Partial<Record<Staged["place"], string[]>> = { studio: ["table"], office: ["desk"], interview: ["table"], boardroom: ["table"], shop: ["counter"], lab: ["bench"], archive: ["table"], home: ["table"], factory: ["bench"], bank: ["counter"], evidence: ["table"] };
 const CENTRES: Partial<Record<Room["centre"], string>> = { desk: "desk", table: "table", "long table": "table", counter: "counter", bench: "bench" };
@@ -67,6 +76,30 @@ const plain = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 /** Somebody called the same is the same person in every shot of the film; so is a room. */
 export const personKey = (p: { who: string }) => plain(p.who);
 export const roomKey = (r: { name: string }) => plain(r.name);
+
+/** How many staged scenes a film of this length may have, and how many to aim for: a few are lost to the quality check. */
+export function sceneBudget(max: number, seconds: number): { most: number; aim: number } {
+  if (max <= 0) return { most: 0, aim: 0 };
+  const most = Math.max(Math.min(FEWEST, max), Math.min(Math.round((max * seconds) / FULL_LENGTH), Math.round(max * 1.5)));
+  return { most, aim: Math.max(1, Math.round((most * 5) / 6)) };
+}
+
+/** What is wrong with where the staged scenes come in a film: advice for the planner, never a reason to refuse a plan. */
+export function spreadProblems(scenes: { atSec: number; staged: Staged }[], aim: number, seconds: number): string[] {
+  if (aim <= 0 || seconds < SHORT_FILM) return [];
+  const out: string[] = [];
+  if (scenes.length < Math.ceil(aim * 0.6)) out.push(`only ${scenes.length} staged scenes: aim for about ${aim}, in place of stock pictures at moments the claims support`);
+  if (!scenes.length) return out;
+  const at = scenes.map((s) => s.atSec).sort((a, b) => a - b);
+  const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  if (at[0]! > OPENING) out.push(`the first staged scene comes at ${clock(at[0]!)}: put one or more in the first ${OPENING} seconds`);
+  const stops = [...at, seconds];
+  const gap = at.map((from, i) => ({ from, to: stops[i + 1]! })).sort((a, b) => b.to - b.from - (a.to - a.from))[0]!;
+  if (gap.to - gap.from > LONG_GAP) out.push(`no staged scene between ${clock(gap.from)} and ${clock(gap.to)}: move or add one at a turn of the story there`);
+  const places = new Set(scenes.map(({ staged: s }) => (s.place === "room" && s.room ? `room ${roomKey(s.room)}` : s.place)));
+  if (places.size > MAX_PLACES) out.push(`the staged scenes use ${places.size} different places: come back to the same 3 or 4`);
+  return out;
+}
 
 /** What no library has, and the engine makes itself: paper, by the last word of what it is called. */
 export const ownProp = (t: { id: string }): "papers" | "folder" | "money" | null => {

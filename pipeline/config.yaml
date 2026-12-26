@@ -186,7 +186,9 @@ blender:
                          # falls back to the Remotion 3D version, which looks flatter
   # Scenes built from a description (shot type staged): any place, things and people the story needs.
   # Models are looked for online, chosen from pictures, and deleted again when the film's scenes are done.
-  maxScenes: 6           # per film; 0 turns them off
+  maxScenes: 12          # in a 15-minute film; shorter and longer ones get their share (3 at least, 18 at most).
+                         # The planner aims for five in six of these: about 10. Each takes about half an hour.
+                         # 0 turns them off
   sceneProfile: standard # preview, development, standard, high or final: how clean the picture is
   sceneHeight: 1080      # 1440 or 2160 is sharper and takes 2 to 4 times as long
   sceneTimeoutMinutes: 180 # per scene; an interrupted scene carries on where it stopped

@@ -6,7 +6,7 @@ import zlib from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FakeFetcher, FakeLlm, FakeTts } from "../src/adapters/fake";
 import type { Studio } from "../src/adapters/scene-studio";
-import { elsewhere, modelled, ownProp, SCENE_WEIGHTS, sceneScore, stagedProblem, stageSpec, thingKey, type Cast } from "../src/checks/staged";
+import { elsewhere, modelled, ownProp, SCENE_WEIGHTS, sceneBudget, sceneScore, spreadProblems, stagedProblem, stageSpec, thingKey, type Cast } from "../src/checks/staged";
 import { loadBible, loadConfig } from "../src/core/config";
 import { filmShots, looksReal, madeScenes, SCENES } from "../src/core/film";
 import type { StageContext } from "../src/core/runner";
@@ -352,5 +352,32 @@ describe("from description to clip", () => {
     expect(plan({}).shots).toHaveLength(1);
     expect(plan({ photoQuery: null }).errors[0]).toContain("photoQuery");
     expect(plan({ staged: null }).errors[0]).toContain("needs staged");
+  });
+});
+
+describe("how many staged scenes, and where", () => {
+  it("gives a film its share by length", () => {
+    expect(sceneBudget(12, 900)).toEqual({ most: 12, aim: 10 });
+    expect(sceneBudget(12, 480)).toEqual({ most: 6, aim: 5 });
+    expect(sceneBudget(12, 1200)).toEqual({ most: 16, aim: 13 });
+    expect(sceneBudget(12, 60).most).toBe(3);
+    expect(sceneBudget(12, 7200).most).toBe(18);
+    expect(sceneBudget(1, 60)).toEqual({ most: 1, aim: 1 });
+    expect(sceneBudget(0, 900)).toEqual({ most: 0, aim: 0 });
+  });
+
+  const at = (...secs: number[]) => secs.map((atSec) => ({ atSec, staged: scene() }));
+  const good = at(3, 12, 25, 150, 270, 390, 510, 640, 760, 880);
+  it("is content with an opening, turns and an ending", () => expect(spreadProblems(good, 10, 900)).toEqual([]));
+  it("says when they are few, late, bunched or everywhere", () => {
+    expect(spreadProblems([], 10, 900).join()).toMatch(/only 0 staged scenes: aim for about 10/);
+    expect(spreadProblems(at(130, 240, 360, 480, 600, 720, 840), 10, 900).join()).toMatch(/comes at 2:10/);
+    expect(spreadProblems(at(3, 12, 25, 40, 60, 80, 100), 10, 900).join()).toMatch(/between 1:40 and 15:00/);
+    const places = ["studio", "street", "office", "shop", "bank", "home"] as const;
+    expect(spreadProblems(good.map((g, i) => ({ ...g, staged: scene({ place: places[i % 6]! }) })), 10, 900).join()).toMatch(/6 different places/);
+  });
+  it("leaves short films and films without them alone", () => {
+    expect(spreadProblems([], 3, 120)).toEqual([]);
+    expect(spreadProblems([], 0, 900)).toEqual([]);
   });
 });

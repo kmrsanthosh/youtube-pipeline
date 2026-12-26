@@ -191,6 +191,7 @@ The policy check also flags risky jokes (`humor_risk`).
 - **Labelled:** every scene carries "Reconstruction" (people in it) or "3D illustration" on screen. A film with a scene that has people in it, or is set anywhere but the bare studio, is uploaded with YouTube's altered-content label, because the scene looks real and didn't happen in front of a camera. `publish.containsSyntheticMedia` overrides it.
 - **Thumbnails:** up to `blender.maxThumbnails` of the six ideas can be a scene of their own (style `render`).
 - **Time:** at 1080p `standard` on the RTX 4050, 2 to 4 seconds a frame outdoors, about 9 with people on the dark stage (the mist is half of it), about 12 indoors: a 6-second shot takes 6 to 40 minutes. Frames are kept, so an interrupted scene carries on.
+- **How many, and where:** `maxScenes` is for a film of 15 minutes; other lengths get their share, 3 at least and one and a half times the number at most. The planner is told to aim for five in six of them (about 10 of 12), because some don't pass the check: two or three short ones in the first 40 seconds, one at each turn, one or two at the end, in three or four places that come back. `spreadProblems` in `src/checks/staged.ts` asks for a better plan when they are few, late, bunched or scattered over too many places; it never refuses one. Each takes about half an hour, so 12 are a night's work.
 - **Settings:** `maxScenes`, `sceneProfile`, `sceneHeight`, `sceneTimeoutMinutes`, `goodScore`, `leastScore`, `reviewRounds`, `newPeople`, `maxThumbnails` under `blender:` in `config.yaml`.
 
 ### Blender charts (tier-2 3D)
@@ -344,7 +345,7 @@ Tokens stay in `data/secrets/`, which git ignores. Custom thumbnails need a phon
   - price tag: one to three figures hung by cords from a photograph of the product (on the desk when no photograph fits);
   - place and people: photo, footage, map, zoom (from the country to the town to one site, from the air; two per film at most), quote (with a portrait of a well-known speaker when a verified one is found);
   - doodle: one pen drawing with a dry line under it, once per film at most and often not at all. Never in the opening or as the last image, and never naming a real person;
-  - built in 3D: staged, any place, thing, machine or moment, built in Blender from a description (up to `blender.maxScenes` per film);
+  - built in 3D: staged, any place, thing, machine or moment, built in Blender from a description (`blender.maxScenes` in a 15-minute film, in proportion for other lengths);
   - explanation and emphasis: flow, statement (a line of the script set in type as it is spoken).
   - AI-generated clips aren't built.
   - The Paper desk style lives in `render/theme.ts` and `render/shots/`.

@@ -12,6 +12,7 @@ import { log } from "../core/log";
 import { progress } from "../core/progress";
 import { ffmpeg } from "../core/media";
 import type { Stage } from "../core/runner";
+import { sceneBudget } from "../checks/staged";
 import { parseUnit } from "../checks/units";
 import { sha256 } from "../core/store";
 import { SCENES, ShotsFile, type MadeScene } from "../core/film";
@@ -57,7 +58,9 @@ export const makeScenes3dStage = (studio: Studio | null = null): Stage => ({
       .map((s, i) => ({ s, next: shots[i + 1]?.enter }))
       .filter((x) => x.s.data.type === "scene3d")
       .slice(0, config.blender.maxShots);
-    const staged = store.read("shots.json", ShotsFile).shots.filter((s) => s.type === "staged" && s.staged).slice(0, config.blender.maxScenes);
+    // The plan kept to the number for the length it expected; the voice may come out a little shorter.
+    const { most } = sceneBudget(config.blender.maxScenes, store.read("voice/timings.json", TimingsSchema).durationMs / 1000);
+    const staged = store.read("shots.json", ShotsFile).shots.filter((s) => s.type === "staged" && s.staged).slice(0, most && most + 1);
     if (!wanted.length && !staged.length) return finish("no 3D shots in this video");
     const parts = wanted.length + staged.length;
 

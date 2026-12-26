@@ -5,7 +5,7 @@ import { chartProblem } from "../checks/chart-data";
 import { insightClaims } from "../checks/insight";
 import { findNumbers, untracedNumbers } from "../checks/numbers";
 import { formatValue } from "../checks/format";
-import { stagedProblem } from "../checks/staged";
+import { sceneBudget, spreadProblems, stagedProblem } from "../checks/staged";
 import { doodleProblem, siteProblem, tableProblem, tagsProblem } from "../checks/shots";
 import { comparable, parseUnit, toBase } from "../checks/units";
 import { locate } from "../data/gazetteer";
@@ -64,6 +64,7 @@ export const makeVisualPlanStage = (images: () => ImageSearch | null = () => nul
     const pages = new Set(dossier.sources.filter((s) => s.kind === "primary" && ctx.store.has(s.file.replace(/\.txt$/, ".pdf"))).map((s) => s.id));
 
     const stages3d = v.enabledTypes.includes("staged") && ctx.config.blender.enabled && ctx.config.blender.maxScenes > 0;
+    const budget = sceneBudget(ctx.config.blender.maxScenes, estimate(ctx.config, scriptWords(script.paragraphs)).totalMs / 1000);
     const prompt = loadPrompt(ctx.root, "visualplan", {
       style: STYLE[ctx.bible.visual_style] ?? ctx.bible.visual_style,
       minShot: v.shotSeconds[0],
@@ -71,7 +72,7 @@ export const makeVisualPlanStage = (images: () => ImageSearch | null = () => nul
       openShots: Math.round(v.opening.seconds / v.opening.average),
       maxShot: v.shotSeconds[1],
       types: v.enabledTypes.filter((t) => t !== "staged" || stages3d).join(", "),
-      staged: stages3d ? loadPrompt(ctx.root, "staged-scenes", { maxScenes: ctx.config.blender.maxScenes }).text : "",
+      staged: stages3d ? loadPrompt(ctx.root, "staged-scenes", { maxScenes: budget.most, aim: budget.aim }).text : "",
       thumbnail: outline.thumbnail || "(none planned)",
       max3d: MAX_3D,
       things: THINGS.join(", "),
@@ -151,6 +152,9 @@ export const makeVisualPlanStage = (images: () => ImageSearch | null = () => nul
 
 export const visualPlanStage = makeVisualPlanStage();
 
+/** When each word is spoken, before the voice exists. */
+const estimate = (config: StageContext["config"], words: ReturnType<typeof scriptWords>) => estimateWordStarts(words, config.visuals.wordsPerMinute, config.voice.paragraphGapMs);
+
 /** Validates draft shots; invalid ones are dropped and reported. */
 export function buildPlan(
   ctx: Pick<StageContext, "config">,
@@ -160,6 +164,9 @@ export function buildPlan(
   outline: Outline,
 ): { shots: Shot[]; errors: string[]; mix: ReturnType<typeof checkMix>; pacing: string[] } {
   const words = scriptWords(script.paragraphs);
+  const est = estimate(ctx.config, words);
+  const stagedOn = ctx.config.visuals.enabledTypes.includes("staged") && ctx.config.blender.enabled;
+  const budget = sceneBudget(ctx.config.blender.maxScenes, est.totalMs / 1000);
   const claims = new Map(dossier.claims.map((c) => [c.id, c]));
   const series = new Set(dossier.dataSeries.map((s) => s.id));
   const enabled = new Set(ctx.config.visuals.enabledTypes);
@@ -299,7 +306,7 @@ export function buildPlan(
         const why = d.staged ? stagedProblem(d.staged) : "needs staged (place, things, camera)";
         if (why) return bad(why);
         if (!d.photoQuery?.trim()) return bad("needs a photoQuery: the real thing, shown if the scene can't be built");
-        if (shots.filter((s) => s.type === "staged").length >= ctx.config.blender.maxScenes) return bad(`more than ${ctx.config.blender.maxScenes} staged scenes`);
+        if (shots.filter((s) => s.type === "staged").length >= budget.most) return bad(`more than ${budget.most} staged scenes`);
         break;
       }
       case "doodle": {
@@ -333,7 +340,6 @@ export function buildPlan(
   shots.sort((a, b) => a.startWord - b.startWord);
   shots.forEach((s, i) => (s.id = `v${i + 1}`));
   const joins = settleJoins(shots, words);
-  const est = estimateWordStarts(words, ctx.config.visuals.wordsPerMinute, ctx.config.voice.paragraphGapMs);
   const timed = timeShots(shots, est.starts, est.totalMs);
   const mix = checkMix(timed, ctx.config.visuals);
   if (shots.length === 0) errors.push("no valid shots");
@@ -356,6 +362,7 @@ export function buildPlan(
   const typed = timed.filter((t) => t.shot.type === "statement");
   const allowed = Math.max(2, Math.round(est.totalMs / 45_000));
   if (typed.length > allowed) pacing.push(`${typed.length} statement shots: keep at most ${allowed}, for the lines that turn the story, and show the others with an object, a picture or evidence`);
+  if (stagedOn) pacing.push(...spreadProblems(timed.flatMap((t) => (t.shot.type === "staged" && t.shot.staged ? [{ atSec: t.startMs / 1000, staged: t.shot.staged }] : [])), budget.aim, est.totalMs / 1000));
   return { shots, errors, mix, pacing };
 }
 
