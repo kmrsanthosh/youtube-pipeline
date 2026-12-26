@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 M, W = 1, 0
 CAST = {
     "exec_navy": dict(sex=M, age=0.70, muscle=0.5, weight=0.58, height=0.58, race=(0, 1, 0), skin="middleage_caucasian_male", wear=["toigo_male_suit_3"], hair="short02", melanin=0.62, grey=0.25, brow="eyebrow012", eye="brown", seed=5),
-    "exec_pinstripe": dict(sex=M, age=0.84, muscle=0.45, weight=0.68, height=0.52, race=(0, 1, 0), skin="old_caucasian_male", wear=["toigo_male_double-breasted_suit"], hair="short04", melanin=0.4, grey=0.8, brow="eyebrow009", eye="grey", seed=11),
+    "exec_pinstripe": dict(sex=M, age=0.84, muscle=0.45, weight=0.68, height=0.52, race=(0, 1, 0), skin="old_caucasian_male", wear=["toigo_male_double-breasted_suit"], hair="short04", melanin=0.7, grey=0.8, brow="eyebrow009", eye="grey", seed=11),
     "exec_charcoal": dict(sex=M, age=0.66, muscle=0.58, weight=0.52, height=0.57, race=(0, 0, 1), skin="middleage_african_male", wear=["male_elegantsuit01"], hair="afro01", melanin=0.97, grey=0.08, brow="eyebrow008", eye="brown", seed=17, crop=0.35),
     "exec_brown": dict(sex=M, age=0.72, muscle=0.5, weight=0.55, height=0.54, race=(1, 0, 0), skin="middleage_asian_male", wear=["toigo_male_suit_tie_and_jacket"], hair="short04", melanin=0.95, grey=0.12, brow="eyebrow008", eye="brown", tint=(0.5, 0.9, 0.9), seed=23),
     "man_shirt": dict(sex=M, age=0.56, muscle=0.55, weight=0.47, height=0.58, race=(0.15, 0.85, 0), skin="young_caucasian_male2", wear=["male_casualsuit01"], hair="short02", melanin=0.75, brow="eyebrow012", eye="green", seed=29),
@@ -35,13 +35,13 @@ CAST = {
     "clerk": dict(sex=M, age=0.54, muscle=0.45, weight=0.44, height=0.5, race=(0, 0, 1), skin="young_african_male", wear=["male_casualsuit03"], hair="afro01", melanin=0.97, brow="eyebrow008", eye="brown", seed=37, crop=0.45, glasses="spamrakuen_tbm_glasses_frames_01"),
     "worker": dict(sex=M, age=0.66, muscle=0.72, weight=0.58, height=0.6, race=(0, 1, 0), skin="middleage_caucasian_male", wear=["male_worksuit01"], hair="short01", melanin=0.7, grey=0.1, brow="eyebrow009", eye="brownlight", tint=(0.5, 0.7, 0.55), beard=1.0, seed=41),
     "worker_young": dict(sex=M, age=0.53, muscle=0.62, weight=0.48, height=0.55, race=(1, 0, 0), skin="young_asian_male", wear=["male_worksuit01"], hair="short02", melanin=0.95, brow="eyebrow012", eye="brown", tint=(0.52, 0.45, 0.7), seed=43),
-    "old_man": dict(sex=M, age=0.92, muscle=0.38, weight=0.5, height=0.5, race=(0, 1, 0), skin="old_caucasian_male", wear=["toigo_fisherman_sweater", "toigo_wool_pants"], hair="short01", melanin=0.3, grey=0.95, brow="eyebrow009", eye="blue", tint=(0.5, 0.35, 0.5), seed=47),
+    "old_man": dict(sex=M, age=0.92, muscle=0.38, weight=0.5, height=0.5, race=(0, 1, 0), skin="old_caucasian_male", wear=["toigo_fisherman_sweater", "toigo_wool_pants"], hair="short01", melanin=0.75, grey=0.88, brow="eyebrow009", eye="blue", tint=(0.5, 0.35, 0.5), seed=47, crop=0.46),
     "detective": dict(sex=M, age=0.70, muscle=0.5, weight=0.5, height=0.58, race=(0, 1, 0), skin="middleage_caucasian_male", wear=["toigo_male_suit_tie_and_jacket"], hair="short04", melanin=0.8, brow="eyebrow008", eye="grey", hat="fedora01", tint=(0.5, 0.75, 0.75), beard=0.7, seed=53),
-    "woman_suit": dict(sex=W, age=0.62, muscle=0.5, weight=0.48, height=0.56, race=(0, 1, 0), skin="middleage_caucasian_female", wear=["toigo_female_suit"], hair="toigo_blunt_bob", melanin=0.5, brow="eyebrow001", eye="bluegreen", seed=59),
+    "woman_suit": dict(sex=W, age=0.62, muscle=0.5, weight=0.48, height=0.56, race=(0, 1, 0), skin="middleage_caucasian_female", wear=["toigo_female_suit"], hair="toigo_blunt_bob", melanin=0.6, brow="eyebrow001", eye="bluegreen", seed=59),
     "woman_trousers": dict(sex=W, age=0.64, muscle=0.5, weight=0.52, height=0.6, race=(0, 0, 1), skin="middleage_african_female", wear=["toigo_female_double-breasted_suit"], hair="afro01", melanin=0.97, brow="eyebrow004", eye="brown", seed=61, crop=0.8),
     "woman_cream": dict(sex=W, age=0.54, muscle=0.5, weight=0.45, height=0.55, race=(1, 0, 0), skin="young_asian_female", wear=["toigo_female_suit_2"], hair="long01", melanin=0.95, brow="eyebrow004", eye="brown", tint=(0.32, 0.22, 1.05), seed=67),
-    "woman_blouse": dict(sex=W, age=0.57, muscle=0.5, weight=0.48, height=0.52, race=(0, 1, 0), skin="young_caucasian_female", wear=["female_elegantsuit01"], hair="braid01", melanin=0.6, brow="eyebrow001", eye="brownlight", seed=71),
-    "old_woman": dict(sex=W, age=0.90, muscle=0.4, weight=0.55, height=0.46, race=(0, 1, 0), skin="old_caucasian_female", wear=["female_elegantsuit01"], hair="ponytail01", melanin=0.3, grey=0.9, brow="eyebrow004", eye="blue", tint=(0.5, 0.6, 0.6), seed=73),
+    "woman_blouse": dict(sex=W, age=0.57, muscle=0.5, weight=0.48, height=0.52, race=(0, 1, 0), skin="young_caucasian_female", wear=["female_elegantsuit01"], hair="braid01", melanin=0.6, brow="eyebrow001", eye="brownlight", seed=71, crop=0.75),
+    "old_woman": dict(sex=W, age=0.90, muscle=0.4, weight=0.55, height=0.46, race=(0, 1, 0), skin="old_caucasian_female", wear=["female_elegantsuit01"], hair="ponytail01", melanin=0.8, grey=0.85, brow="eyebrow004", eye="blue", tint=(0.5, 0.6, 0.6), seed=73),
 }
 # What a face says, as muscles pulled: from MakeHuman's own units
 BOTH = lambda name, w: {name.replace("*", "left"): w, name.replace("*", "right"): w}
@@ -74,7 +74,7 @@ def main(out, only):
     from bl_ext.user_default.mpfb.services.locationservice import LocationService
     from bl_ext.user_default.mpfb.services.targetservice import TargetService
 
-    from studio import flesh, hair
+    from studio import cloth, flesh, hair
 
     data = LocationService.get_user_data()
     targets = LocationService.get_mpfb_data("targets")
@@ -131,10 +131,15 @@ def main(out, only):
             freeze(o, rig, 2 if part in ("body", "eyes") else 1 if len(o.data.vertices) < 16000 else 0, faces.get(part))
             o.name = f"{name}.{part}"
             move(o, coll)
+        eyes = parts["eyes"].data.vertices
+        eye_line = sum((v.co for v in eyes), Vector()) / len(eyes)
         for part, o in parts.items():
             o.data.materials.clear()
             if part == "body":
-                mat = flesh.skin(sorted(glob.glob(os.path.join(data, "skins", c["skin"], "*.png")))[0], c["age"], c.get("beard", 0.35 if c["sex"] and c["age"] > 0.55 else 0.0), 1.0 if c["race"][2] else 0.78)
+                flesh.zones(o.data, parts["eyes"].data, rig.data.bones)
+                mat = flesh.skin(sorted(glob.glob(os.path.join(data, "skins", c["skin"], "*.png")))[0], c["age"], c.get("beard", 0.35 if c["sex"] and c["age"] > 0.55 else 0.0), dark=bool(c["race"][2]), veins=c["sex"] * c["muscle"] + max(0.0, c["age"] - 0.7))
+                if mat["beard"]:
+                    flesh.jaw(o.data, eye_line)
             elif part == "eyes":
                 mat = flesh.eye(os.path.join(data, "eyes", "materials", c["eye"] + "_eye.png"))
             elif part in ("brows", "lashes"):
@@ -148,13 +153,24 @@ def main(out, only):
                 nor = next((f for f in files if re.search(r"norm|nrm", os.path.basename(f), re.I)), None)
                 bump = next((f for f in files if re.search(r"bump", os.path.basename(f), re.I)), None)
                 if part == "hair":
-                    mat = flesh.cap(base, c["melanin"], c.get("grey", 0))
-                    im = bpy.data.images.load(base, check_existing=True)
+                    style = c["hair"]
+                    if style.startswith("short") and c["age"] > 0.7:
+                        hair.recede(o.data, eye_line, c["age"])
+                    if style == "braid01":
+                        hair.lift(o.data, eye_line)
+                    hair.trim(o.data, eye_line.z - (0.09 if style.startswith("short") else 0.27), eye_line.z + (0.06 if c.get("hat") else 1))
+                    if c.get("crop"):  # close to the head
+                        squash(o, body, c["crop"])
+                    hair.clear(o.data, body)
                     bpy.context.view_layer.update()
-                    short = c["hair"].startswith(("short", "afro"))
-                    curly = c["hair"].startswith("afro")
-                    st = hair.strands(o, im, 24000, 0.018 if curly else 0.034 if short else 0.075, 7, 0.00005 if curly else 0.000055, 0.004 if curly else 0.0028, 2.2 if curly else 0.5 if short else 0.22, (0, 0.6, -0.5) if c["hair"] == "short04" else (0, 0.35, -1), c["seed"], f"{name}.strands")
-                    st.data.materials.append(hair.shade(c["melanin"], 0.3, c.get("grey", 0)))
+                    if style.startswith("afro"):
+                        st = hair.coils(o, body, c["seed"], f"{name}.strands")
+                    else:
+                        kind = "swept" if style == "short04" else "short" if style.startswith("short") else "tied" if style == "ponytail01" else "long"
+                        st = hair.strands(o, bpy.data.images.load(base, check_existing=True), kind, body, [parts[p] for p in parts if p.startswith("cloth")], c["seed"], f"{name}.strands")
+                    hair.settle(o, body, "mixamorig:Head")
+                    mat = flesh.cap(base, c["melanin"], c.get("grey", 0), not style.startswith(("short", "afro", "pony")))
+                    st.data.materials.append(hair.shade(c["melanin"], c.get("grey", 0)))
                     coll.objects.link(st)
                     world = st.matrix_world.copy()
                     st.parent, st.parent_type, st.parent_bone = rig, "BONE", "mixamorig:Head"
@@ -163,10 +179,8 @@ def main(out, only):
                 elif part == "glasses":
                     mat = flesh.plastic()
                 else:
-                    mat = flesh.wool(base, nor, bump, c.get("tint") if part.startswith("cloth") else (0.5, 0.3, 0.35))
+                    mat = flesh.wool(base, nor, bump, c.get("tint") if part.startswith("cloth") else (0.5, 0.3, 0.35), cloth.kind(name, part) if part.startswith("cloth") else "suit")
             o.data.materials.append(mat)
-        if c.get("crop"):  # close to the head
-            squash(parts["hair"], coll.objects[f"{name}.strands"], body, c["crop"])
         rig.name = rig.data.name = name + ".rig"
         move(rig, coll)
         tmp = tempfile.mkdtemp(prefix="people-")
@@ -204,20 +218,13 @@ def shape(o):
     return bpy.data.meshes.new_from_object(o.evaluated_get(deps), preserve_all_data_layers=True, depsgraph=deps)
 
 
-def squash(cards, strands, body, k):
+def squash(cards, body, k):
     """Brings a head of hair closer to the skull, for a short cut."""
     from mathutils.bvhtree import BVHTree
 
     tree = BVHTree.FromPolygons([v.co for v in body.data.vertices], [p.vertices for p in body.data.polygons])
     for v in cards.data.vertices:
-        hit = tree.find_nearest(v.co)
-        v.co = hit[0].lerp(v.co, k * 0.8)
-    mw = strands.matrix_world
-    back = mw.inverted()
-    att = strands.data.attributes["position"].data
-    for a in att:
-        w = mw @ a.vector
-        a.vector = back @ tree.find_nearest(w)[0].lerp(w, k)
+        v.co = tree.find_nearest(v.co)[0].lerp(v.co, k)
 
 
 def move(o, coll):

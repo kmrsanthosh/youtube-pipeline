@@ -7,7 +7,7 @@ import math
 import os
 
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Color, Matrix, Vector
 
 from . import shelf
 from .core import log
@@ -47,6 +47,20 @@ def _stage(objs):
     return out
 
 
+def _tame(objs):
+    """Plain colours as an uploader leaves them: toy blue, or the white that nobody changed. Real paint is
+    never that pure or that bright. Colours that come from a picture are left alone."""
+    for m in {m for o in objs for m in o.data.materials if m and m.node_tree}:
+        for b in m.node_tree.nodes:
+            c = b.inputs["Base Color"] if b.type == "BSDF_PRINCIPLED" else None
+            if c is None or c.links:
+                continue
+            k = Color(c.default_value[:3])
+            k.s = min(k.s, 0.9)
+            k.v = min(k.v, 0.55 - 0.27 * k.s)  # the stronger a pigment, the less light it gives back
+            c.default_value = (*k, c.default_value[3])
+
+
 def load(path, key=None, frame=None):
     """One clean mesh object from a .glb, in the file's own size, kept out of the scene."""
     key = key or path
@@ -83,6 +97,7 @@ def load(path, key=None, frame=None):
         log(f"models: left out a floor or backdrop ({len(o.data.polygons)} faces)")
         solid.remove(o)
         bpy.data.objects.remove(o)
+    _tame(solid)
     lo, hi = _box(solid)
     if max(hi - lo) <= 0 or not all(math.isfinite(v) for v in (*lo, *hi)):
         raise ValueError("the model has no size")
@@ -146,6 +161,7 @@ def bring_apart(m, long=None, tall=None, front=0.0, coll=None, label=None, amoun
         for o in new:
             bpy.data.objects.remove(o)
         raise ValueError(f"the model has only {len(parts)} separate piece(s)")
+    _tame(parts)
     lo, hi = _box(parts)
     mid, d = (lo + hi) / 2, hi - lo
     k = tall / d.z if tall else (long / max(d.x, d.y) if long else 1.0)
@@ -170,6 +186,22 @@ def bring_apart(m, long=None, tall=None, front=0.0, coll=None, label=None, amoun
         for c in out:
             c["asset"] = m["uid"]
     return out
+
+
+def polish(parts):
+    """Break up a strip light on plain metal. Keep the maker's roughness maps where there are any."""
+    from .materials import Net
+
+    for mat in {m for o in parts for m in o.data.materials if m and m.node_tree}:
+        for b in list(mat.node_tree.nodes):
+            if b.type != "BSDF_PRINCIPLED":
+                continue
+            metal, rough = b.inputs["Metallic"], b.inputs["Roughness"]
+            if metal.links or metal.default_value < 0.5 or rough.links or rough.default_value > 0.6:
+                continue
+            n = Net(mat.node_tree)
+            r = rough.default_value
+            n.put(rough, n.ramp(n.noise(n.objvec(), 18, 3), 0.28, 0.72, max(0.035, r - 0.02), r + 0.045))
 
 
 def known(*want, limit=None):

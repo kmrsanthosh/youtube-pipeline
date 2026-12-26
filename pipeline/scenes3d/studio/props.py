@@ -1,8 +1,11 @@
 """Things in a room that the free library lacks, or that need to be exact: chairs people really sit
 in, lamps with a bulb where the light comes from, blinds, papers, money, files, an evidence board."""
 import math
+import random
 
+import bmesh
 import bpy
+from mathutils import Vector
 
 from . import geo, light
 from . import materials as mt
@@ -156,7 +159,7 @@ def ream(loc, h=0.05, turn=0, coll=None, seed=0, color="#EAE2D2"):
     return group("ream", out, loc, turn)
 
 
-def folder(loc, turn=0, thick=0.018, color="#B9975E", coll=None, seed=0):
+def folder(loc=(0, 0, 0), turn=0, thick=0.018, color="#B9975E", coll=None, seed=0):
     p = [geo.box("Back", (0.235, 0.315, 0.0014), (0, 0, 0), mt.paper(color, age=0.5), coll, edge=0), geo.box("Pages", (0.21, 0.297, thick), (0.004, 0, 0.0016), mt.paper(), coll, edge=0.0008),
          geo.box("Front", (0.235, 0.31, 0.0014), (0, 0, thick + 0.002), mt.paper(color, age=0.5), coll, (0, math.radians(-0.8), math.radians(0.6)), edge=0)]
     p.append(geo.box("Tab", (0.08, 0.016, 0.0014), (0.05, 0.162, 0.0003), mt.paper(color, age=0.5), coll, edge=0))
@@ -237,7 +240,7 @@ def books(loc, width, coll=None, seed=0, turn=0.0, height=0.25, depth=0.18, gap=
     return group("books", out, loc, turn) if out else None
 
 
-def filing_cabinet(loc, turn=0, drawers=4, color="#5E665F", coll=None, open_drawer=None):
+def filing_cabinet(loc=(0, 0, 0), turn=0, drawers=4, color="#5E665F", coll=None, open_drawer=None):
     pm, st = mt.paint(color, 0.42, 0.45), mt.metal("steel", 0.3)
     h = 0.33 * drawers + 0.05
     p = [geo.box("Case", (0.46, 0.62, h), (0, 0, 0), pm, coll, edge=0.006)]
@@ -268,14 +271,14 @@ def blinds(centre, w, h, turn=0.0, tilt=38, coll=None, color="#D8D0C0", slat=0.0
     return group("blinds", p, (centre[0], centre[1], centre[2] - h / 2), turn)
 
 
-def mug(loc, coll=None, color="#D9D2C4"):
+def mug(loc=(0, 0, 0), coll=None, color="#D9D2C4"):
     m = mt.plastic(color, 0.18, 0.0, 0.0)
     p = [geo.lathe("Mug", [(0, 0.004), (0.036, 0.0), (0.04, 0.01), (0.04, 0.092), (0.0385, 0.095), (0.036, 0.092), (0.036, 0.012), (0, 0.01)], mat=m, coll=coll), geo.cyl("Coffee", 0.0358, 0.001, (0, 0, 0.076), mt.water("#120A05", 6), coll, edge=0),
          geo.tube("Ear", [(0.038, 0, 0.075), (0.064, 0, 0.07), (0.064, 0, 0.032), (0.038, 0, 0.024)], 0.0055, m, coll)]
     return group("mug", p, loc, 40)
 
 
-def telephone(loc, turn=0, coll=None, color="#15161A", lifted=False):
+def telephone(loc=(0, 0, 0), turn=0, coll=None, color="#15161A", lifted=False):
     """A desk telephone of the wired kind."""
     pl = mt.plastic(color, 0.3, 0.1)
     p = [geo.prism("Body", [(-0.1, 0), (0.1, 0), (0.085, 0.075), (0.05, 0.095), (-0.05, 0.095), (-0.085, 0.075)], 0.2, (0, 0.1, 0), pl, coll, (math.radians(90), 0, 0), edge=0.012),
@@ -361,33 +364,139 @@ def cork_board(loc, turn=0, size=(2.4, 1.4), coll=None, seed=0, cards=11, string
     return group("cork board", p, loc, turn)
 
 
-def crate_pallet(loc, turn=0, coll=None, boxes=(3, 2, 3), seed=0, missing=0.12):
-    """A pallet of cardboard cartons."""
+CARTONS = ((3, 2, 0.34), (4, 2, 0.28), (3, 3, 0.24), (2, 2, 0.40))  # how many lie side by side on a pallet, and their height
+
+
+def crate_pallet(loc=(0, 0, 0), turn=0, coll=None, layers=3, seed=0, missing=0.18):
+    """A pallet of cardboard cartons, all of one kind, as goods come; layers is counted in cartons of 34 cm."""
     r = rng(seed, "pallet", loc)
-    wood, card, tape = mt.surface("plywood"), carton(), mt.plastic("#A98B5B", 0.25, 0.0, 0.0)
+    wood = mt.surface("plywood")
     p = [geo.box("Board", (1.2, 0.1, 0.02), (0, y, 0.124), wood, coll) for y in (-0.45, -0.27, -0.09, 0.09, 0.27, 0.45)]
     p += [geo.box("Block", (0.1, 0.1, 0.1), (x, y, 0.022), wood, coll) for x in (-0.55, 0, 0.55) for y in (-0.45, 0, 0.45)]
     p += [geo.box("Runner", (0.1, 1.0, 0.02), (x, 0, 0), wood, coll) for x in (-0.55, 0, 0.55)]
-    nx, ny, nz = boxes
-    sx, sy, sz = 1.16 / nx, 0.96 / ny, 0.34
+    nx, ny, sz = CARTONS[seed % len(CARTONS)]
+    sx, sy, nz = 1.16 / nx, 0.96 / ny, round(layers * 0.34 / sz)
+    words = r.choice(("THIS SIDE UP", "FRAGILE", "HANDLE WITH CARE", "KEEP DRY"))
+    printed, labelled = r.random() < 0.7, r.choice((0.35, 0.9))
     for k in range(nz):
+        lean = r.gauss(0, 0.006), r.gauss(0, 0.006)
         for i in range(nx):
             for j in range(ny):
                 if k == nz - 1 and r.random() < missing:
                     continue
-                x, y, z = (i - (nx - 1) / 2) * sx, (j - (ny - 1) / 2) * sy, 0.146 + k * sz
-                t = math.radians(r.gauss(0, 1.2))
-                p.append(geo.box("Carton", (sx - 0.012, sy - 0.012, sz - 0.004), (x, y, z), card, coll, (0, 0, t), edge=0.005))
-                p.append(geo.box("Tape", (sx - 0.01, 0.05, sz - 0.002), (x, y, z), tape, coll, (0, 0, t), edge=0.001))
+                at = ((i - (nx - 1) / 2) * sx + lean[0] + r.gauss(0, 0.003), (j - (ny - 1) / 2) * sy + lean[1] + r.gauss(0, 0.004), 0.146 + k * sz)
+                p.append(box_of_card((sx - 0.012, sy - 0.012, sz - 0.003), at, math.radians(r.gauss(0, 1.4)), r, coll, words if printed else "", r.random() < labelled))
     return group("pallet", p, loc, turn)
 
 
+def _letters(text, tall):
+    """Flat letters around the origin: (points, faces)."""
+    key = (text, tall)
+    if key not in _letters.made:
+        o = geo.text("Letters", text, tall, 0, mat=None)
+        o.rotation_euler = (0, 0, 0)
+        bpy.context.view_layer.update()
+        me = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+        _letters.made[key] = [tuple(v.co[:2]) for v in me.vertices], [tuple(f.vertices) for f in me.polygons]
+        bpy.data.objects.remove(o)
+        bpy.data.meshes.remove(me)
+    return _letters.made[key]
+
+
+_letters.made = {}
+
+
+def box_of_card(size, loc, turn, r, coll=None, words="", label=True):
+    """One carton: walls that bulge a little, tape over the top seam, now and then a crushed corner, and on its
+    sides what is printed or stuck there. It stands on loc."""
+    a, b, h = size[0] / 2, size[1] / 2, size[2]
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=6, use_grid_fill=True)
+    for v in bm.verts:
+        v.co = Vector((v.co.x * size[0], v.co.y * size[1], (v.co.z + 0.5) * h))
+
+    def sheet(place, w, t, mat, cuts=4):
+        """A strip that lies on the box; place turns (across, up) on it into a point."""
+        g = [[bm.verts.new(place((u / cuts - 0.5) * w, (v / cuts - 0.5) * t)) for u in range(cuts + 1)] for v in range(cuts + 1)]
+        for v in range(cuts):
+            for u in range(cuts):
+                bm.faces.new((g[v][u], g[v][u + 1], g[v + 1][u + 1], g[v + 1][u])).material_index = mat
+
+    def side(way, x, z, tilt=0.0, off=0.0006):
+        """On a wall: way is 0 to 3, x to the right as one looks at it, z up."""
+        c, s = math.cos(tilt), math.sin(tilt)
+
+        def at(u, v):
+            u, v = x + u * c - v * s, z + u * s + v * c
+            return Vector(((u, -b - off, v), (a + off, u, v), (-u, b + off, v), (-a - off, -u, v))[way])
+
+        return at
+
+    long = b > a  # the seam runs along the longer side
+    wide = 0.05
+    e = b if long else a
+    sheet(lambda u, v: Vector((u, v, h + 0.0005) if long else (-v, u, h + 0.0005)), wide, 2 * e, 1)
+    for way in ((0, 2) if long else (1, 3)):
+        down = r.uniform(0.05, 0.08)
+        sheet(side(way, 0, h - down / 2, off=0.0005), wide, down, 1)
+        sheet(side(way, 0, 0.03, off=0.0005), wide, 0.06, 1)
+
+    def write(at, text, tall, mat=3):
+        points, faces = _letters(text, tall)
+        vs = [bm.verts.new(at(x, y)) for x, y in points]
+        for f in faces:
+            bm.faces.new([vs[i] for i in f]).material_index = mat
+
+    for way in range(4):
+        half = a if way in (0, 2) else b
+        if words:
+            x = -half * 0.55
+            for k in (-0.024, 0.024):
+                at = side(way, x + k, h * 0.68)
+                f = bm.faces.new([bm.verts.new(at(u, v)) for u, v in ((-0.005, -0.03), (0.005, -0.03), (0.005, 0.006), (0.016, 0.006), (0, 0.032), (-0.016, 0.006), (-0.005, 0.006))])
+                f.material_index = 3
+            sheet(side(way, x, h * 0.68 - 0.04), 0.085, 0.005, 3, 1)
+            write(side(way, half * 0.28, h * 0.68), words, min(0.030, half * 1.15 / (0.62 * len(words))))
+        if label and way in (0, 2, r.randrange(4)):
+            x, z, tilt = half * 0.42 + r.gauss(0, 0.008), h * 0.36 + r.gauss(0, 0.006), r.gauss(0, 0.03)
+            sheet(side(way, x, z, tilt), 0.105, 0.07, 2)
+            u = -0.044
+            bars = random.Random(len(words) * 7 + 3)  # the same goods, the same code
+            while u < 0.03:
+                w = bars.choice((0.0008, 0.0008, 0.0016, 0.0024))
+                sheet(lambda s_, t_, u=u, w=w: side(way, x, z, tilt, 0.0010)(u + w / 2 + s_, 0.012 + t_), w, 0.028, 3, 1)
+                u += w + bars.choice((0.0010, 0.0016, 0.0026))
+            write(lambda s_, t_: side(way, x, z, tilt, 0.0010)(s_ - 0.008, t_ - 0.014), f"LOT {bars.randrange(1000, 9999)}  QTY {bars.choice((6, 12, 24))}", 0.0095)
+
+    puff = [max(0.0, r.gauss(0.0028, 0.0018)) for _ in range(3)]
+    hurt = r.random() < 0.14 and (r.choice((-1, 1)), r.choice((-1, 1)), r.uniform(0.010, 0.024))
+    for v in bm.verts:
+        x, y, z = v.co
+        cx, cy, cz = (math.cos(min(1, abs(q)) * math.pi / 2) for q in (x / a, y / b, 2 * z / h - 1))
+        v.co = Vector((x + math.copysign(puff[0] * cy * cz, x) * (abs(x) / a) ** 3, y + math.copysign(puff[1] * cx * cz, y) * (abs(y) / b) ** 3, z - puff[2] * cx * cy * z / h))
+        if hurt:
+            k = max(0.0, 1 - (v.co - Vector((hurt[0] * a, hurt[1] * b, h))).length / 0.12) ** 2 * hurt[2]
+            v.co -= Vector((hurt[0] * k, hurt[1] * k, 1.3 * k))
+    tone = r.random()
+    o = geo.from_bm("Carton", bm, card(), coll, loc, (0, 0, turn))
+    for m in (mt.plastic("#A07C4A", 0.3, 0.0, 0.1), mt.paper("#E4E0D6", age=0.15), mt.plastic("#1D1A18", 0.75, 0.0, 0.0)):
+        o.data.materials.append(m)
+    o.data.attributes.new("tone", "FLOAT", "POINT").data.foreach_set("value", [tone] * len(o.data.vertices))
+    return geo.bevel(o, 0.004)
+
+
+def carton(loc=(0, 0, 0), turn=0, coll=None, seed=0, words="THIS SIDE UP"):
+    """A single carton of goods."""
+    return box_of_card((0.46, 0.34, 0.32), loc, math.radians(turn), rng(seed, "carton", loc), coll, words)
+
+
 @mt.cached
-def carton():
+def card():
     m, n, b = mt.blank("carton")
-    r = n.t.nodes.new("ShaderNodeObjectInfo").outputs["Random"]
+    r = n.math("FRACT", n.math("ADD", n.t.nodes.new("ShaderNodeObjectInfo").outputs["Random"], n.n("ShaderNodeAttribute", {"attribute_name": "tone"}).outputs["Fac"]))
     v = n.objvec()
-    c = n.mix(r, "#A87F4F", "#8E6A40")
+    c = n.mix(r, "#AF8653", "#86643C")
     c = n.mix(n.ramp(n.noise(v, 5, 9, 0.65), 0.35, 0.75, 0, 0.4), c, "#6E5233")
     flute = n.n("ShaderNodeTexWave", {"bands_direction": "X"}, Scale=60.0, Vector=v)
     mt.finish(n, b, c, 0.88, n.bump(n.math("ADD", n.math("MULTIPLY", flute.outputs[0], 0.2), n.noise(v, 12, 6)), 0.12, 0.002), edge=0.25, edge_color="#D2B083", grime=0.3, dust=0.25)

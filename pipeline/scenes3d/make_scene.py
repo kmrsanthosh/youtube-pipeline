@@ -62,13 +62,14 @@ def main():
                 at = os.path.join(out, f"still_{int(f)}.png")
                 render.still(at, int(f))
                 report["measured"][str(f)], faults = check.picture(at)
+                faults = build.readable(s, report["measured"][str(f)], faults)
                 report["findings"] += [x for x in faults if x not in report["findings"]]
         elif spec.get("still"):
             took = render.still(os.path.join(out, "still.png"), int(spec["still"]))
             report["stillSeconds"] = took
             report["subject"] = build.stage.seen(s)
             m, seen = check.picture(os.path.join(out, "still.png"))
-            report["measured"], report["findings"] = m, report["findings"] + [f for f in seen if f not in report["findings"]]
+            report["measured"], report["findings"] = m, report["findings"] + [f for f in build.readable(s, m, seen) if f not in report["findings"]]
         else:
             n = min(s.frames, int(spec.get("last") or s.frames))
 

@@ -230,23 +230,22 @@ def office(s, period="1960s"):
 
 
 def interview(s, period="modern"):
-    """A bare interview room: one lamp over a steel table, two chairs, a dark mirror."""
+    """A bare interview room: one lamp over a dark wooden table, two chairs, a dark mirror."""
     s.size = (4.6, 5.2, 2.8)
     conc = mt.surface("painted concrete")
     shell(s, mt.surface("concrete"), conc, conc, {"back": [(-1.45, 0, 0.92, 2.08)]}, None)
     door(s, "back", -1.45, mat=mt.paint("#47504F", 0.45, 0.5))
     q, _ = on_wall(s, "back", 0.75, 1.0, 0.012)
-    geo.box("Mirror", (2.0, 0.02, 1.0), q, mt.glass("#1B2226", 0.02, 0.5, thin=False), s.coll)
+    geo.box("Mirror", (2.0, 0.02, 1.0), q, mt.mirror(), s.coll)
     geo.box("Mirror back", (2.06, 0.012, 1.06), q + Vector((0, 0.012, -0.03)), mt.metal("gunmetal"), s.coll)
-    steel = mt.metal("steel", 0.36, brushed=0.7, grime=0.4)
-    props.table((1.35, 0.78, 0.75), (0, 0.1, 0), 0, steel, mt.metal("gunmetal", 0.4), s.coll, 0.028, 0.04)
+    props.table((1.35, 0.78, 0.75), (0, 0.1, 0), 0, mt.surface("dark wood"), mt.metal("gunmetal", 0.4), s.coll, 0.028, 0.04)
     props.plain_chair((0, 0.95, 0), 0, s.coll)
     props.plain_chair((0.05, -0.78, 0), 180, s.coll)
     props.folder((0.12, -0.02, 0.75), 168, 0.014, "#B9975E", s.coll)
     props.papers((-0.22, 0.02, 0.75), 3, 0.06, s.coll, s.seed, turn=175)
     props.mug((0.42, 0.3, 0.75), s.coll)
     s.model("security_camera_01", (2.05, 2.35, 2.35), 215)
-    props.pendant((0, 0.12, 1.98), 0.82, s.coll, on=42, spot=112)
+    props.pendant((0, 0.12, 1.98), 0.82, s.coll, on=42, glow=4600, spot=112)
     s.mark("suspect", (0, 0.90, 0), 0, "slump")
     s.mark("detective", (0.05, -0.76, 0), 180, "sit at desk")
     s.mark("standing", (-1.25, 0.25, 0), 60, "arms crossed")
@@ -362,9 +361,9 @@ _pal = {}
 
 def _pallet(s, loc, turn, layers):
     """Loaded pallets repeat: a few joined meshes, placed many times."""
-    k = (layers, s.rng.randrange(3))
+    k = (layers, s.rng.randrange(4))
     if k not in _pal or _pal[k].name not in bpy.data.objects:
-        g = props.crate_pallet((0, 0, 0), 0, s.coll, (3, 2, layers), seed=k[1])
+        g = props.crate_pallet((0, 0, 0), 0, s.coll, layers, seed=k[1])
         parts = [o for o in g.children]
         bpy.context.view_layer.update()
         o = geo.join(parts, f"Pallet {k}")
@@ -638,7 +637,7 @@ MOODS = {
     # lamps in the room, daylight through windows (power per m², colour), sun beam, haze, sky seen outside
     "lamp light": dict(practical=1.0, window=12, color="#5B86B8", shaft=0, haze=0.018, sky=("rooftop_night", 0.22), finish="noir", exposure=0.35),
     "day": dict(practical=0.0, window=170, color=6300, shaft=0, haze=0.008, sky=("kloofendal_overcast_puresky", 1.6), finish="neutral", exposure=0.0),
-    "late sun": dict(practical=0.3, window=20, color=5200, shaft=14, haze=0.04, sky=("belfast_sunset_puresky", 1.2), finish="golden", exposure=0.1),
+    "late sun": dict(practical=0.18, window=20, color=5200, shaft=14, haze=0.04, sky=("belfast_sunset_puresky", 1.2), finish="golden", exposure=0.1),
     "cold": dict(practical=0.9, window=16, color="#7FB4C8", shaft=0, haze=0.012, sky=("rooftop_night", 0.4), finish="overcast", exposure=0.2),
     "teal and amber": dict(practical=1.0, window=55, color="#1FA79E", shaft=0, haze=0.024, sky=("rooftop_night", 0.25), finish="noir", exposure=0.3),
     "red and blue": dict(practical=0.0, window=46, color="#2A62FF", shaft=0, haze=0.03, sky=("rooftop_night", 0.15), finish="noir", exposure=0.3),
@@ -679,10 +678,18 @@ def mood(s, name="lamp light", subject=None, cam=None, rim=True, people=()):
     for i, (c, size, inward) in enumerate(s.windows):
         share = size[0] * size[1]
         light.window_light(c, size, inward, m["window"] * share, m["color"], m["shaft"] if m["shaft"] and share > big * 0.5 else 0, s.coll)
+    pane, _, glow = light.glow_material("Roof light haze")
+    glow("#C9DCEB", 1.5)
     for a, b in getattr(s, "shafts", []) if m["shaft"] or m["window"] > 60 else []:
-        light.lamp("SPOT", "Shaft", a, b, 900 * max(1.5, m["shaft"]), 0.25, m["color"] if m["shaft"] else 6200, spot=24, blend=0.25, coll=s.coll)
+        # A roof light, so that the shaft begins somewhere. Late in the day it brings only the sky.
+        light.lamp("SPOT", "Shaft", a, b, 900 * (3 if m["shaft"] else 1.5), 0.25, 6200, spot=24, blend=0.25, coll=s.coll)
+        o = geo.box("Roof light", (1.1, 0.8, 0.03), Vector(a) + Vector((0, 0, 0.04)), pane, s.coll)
+        o.visible_shadow = o.visible_diffuse = o.visible_glossy = o.visible_transmission = False  # the lamp gives the light
     w, d, h = s.size
-    if m["haze"]:
+    # Save the volume for shafts of light. In a windowless room graze the far wall instead.
+    mist = bool(m["haze"] and (s.windows or getattr(s, "shafts", None)))
+    bpy.context.scene["room_mist"] = mist
+    if mist:
         k = 2.4 / max(w, d, 3)
         light.haze((-w / 2 + 0.02, -d / 2 - 3, 0.01), (w / 2 - 0.02, d / 2 - 0.02, h - 0.01), m["haze"] * min(1.6, k * 2.2), 0.55)
     if subject is not None:
@@ -690,23 +697,31 @@ def mood(s, name="lamp light", subject=None, cam=None, rim=True, people=()):
         c = Vector(cam) if cam is not None else Vector((1, -3, 1.5))
         view = (t - c).normalized()
         side = Vector((-view.y, view.x, 0)).normalized()
+        light.catchlight(people, c, t)
+        if not s.windows and people:
+            light.lamp("AREA", "Wall bounce", (w * 0.35, d * 0.36, h * 0.76), (0, d / 2, 1.2), 16, 0.8, "#75ABCA", size_y=1.4, coll=s.coll)
         if not s.windows and name in ("day", "late sun"):
             light.lamp("AREA", "Key", t - view * 1.6 + side * 1.9 + Vector((0, 0, 1.4)), t, 120, 1.6, m["color"], coll=s.coll)
         if rim:
             p = t + view * 1.5 - side * 1.3 + Vector((0, 0, 1.15))
             p.x, p.y = max(-w / 2 + 0.25, min(w / 2 - 0.25, p.x)), max(-d / 2, min(d / 2 - 0.25, p.y))
             p.z = min(h - 0.15, p.z)
-            light.lamp("AREA", "Rim", p, t + Vector((0, 0, 0.25)), 26 if name != "day" else 14, 0.45, "#8FC3D9" if name not in ("late sun", "red", "red and blue") else ("#FFC98A" if name == "late sun" else "#FF3A1E"), only=only, coll=s.coll)
+            light.lamp("AREA", "Rim", p, t + Vector((0, 0, 0.25)), 34 if name != "day" else 14, 0.32, "#8FC3D9" if name not in ("late sun", "red", "red and blue") else ("#FFC98A" if name == "late sun" else "#FF3A1E"), size_y=0.85, only=only, coll=s.coll)
             at = [Vector(a) for a in getattr(s, "practicals_at", [])]
-            if m["practical"] and at:  # the lamp in the picture gets help from one just outside it
+            if m["shaft"] and people:  # low sun, on the one the picture is of
+                light.sunbeam(min(people, key=lambda q: (q.head() - t).length), c, 2900, 30000, only)
+            elif m["practical"] and at:  # the lamp in the picture gets help from one just outside it
                 near = min(at, key=lambda a: (a - t).length)
                 k = near + (t - near) * 0.12 - Vector((view.x, view.y, 0)) * 0.55 + Vector((0, 0, 0.22))
-                light.lamp("AREA", "Key", k, t, 7.5 * m["practical"], 0.3, 2900, only=only, coll=s.coll)
+                light.lamp("AREA", "Key", k, t, 7.5 * m["practical"], 0.3, 4600, only=only, coll=s.coll)
+            elif m["practical"] and people:
+                for q in people:
+                    light.face_key(q, c, 3800 if name != "cold" else 5600, 9 * m["practical"])
             elif m["practical"]:
-                k = t - view * 1.25 - side * 1.0 + Vector((0, 0, 0.5))
-                light.lamp("AREA", "Key", k, t, 9 * m["practical"], 0.6, 3300 if name != "cold" else 5600, only=only, coll=s.coll)
+                light.lamp("AREA", "Key", t - view * 1.25 - side * 1.0 + Vector((0, 0, 0.5)), t, 9 * m["practical"], 0.6, 3800 if name != "cold" else 5600, coll=s.coll)
             f = t - view * 2.2 + side * 1.7 + Vector((0, 0, 0.5))
-            light.lamp("AREA", "Fill", f, t, 5 if name not in ("day", "late sun") else 12, 1.8, m["color"] if name != "lamp light" else 4200, only=only, coll=s.coll)
+            light.lamp("AREA", "Fill", f, t, 8 if name not in ("day", "late sun") else 16, 1.8, "#94B6D3" if name == "late sun" else m["color"] if name != "lamp light" else 5600, only=only, coll=s.coll)
+    light.not_in([o for o in s.coll.objects if o.name.startswith("Mirror")])
     return m
 
 

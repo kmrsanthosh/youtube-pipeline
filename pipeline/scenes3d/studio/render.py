@@ -61,13 +61,17 @@ def configure(width=1920, height=1080, fps=30, frames=120, profile="standard", e
         c = sc.cycles
         c.device = "GPU" if kind else "CPU"
         c.samples, c.use_adaptive_sampling, c.adaptive_threshold = samples or p["samples"], True, p["noise"]
+        if profile == "standard" and not samples and "room_mist" in sc:
+            # Long indirect paths indoors, especially through a light shaft.
+            c.samples, c.adaptive_threshold = (36, 0.05) if sc["room_mist"] else (56, 0.042)
         c.use_denoising = True
         c.denoiser = "OPTIX" if kind == "OPTIX" else "OPENIMAGEDENOISE"
         c.denoising_input_passes = "RGB_ALBEDO_NORMAL"
         c.max_bounces, c.diffuse_bounces, c.glossy_bounces, c.transmission_bounces = 8, 3, 4, 8
         c.volume_bounces, c.transparent_max_bounces = 0, 16
         c.volume_biased, c.volume_step_rate, c.volume_max_steps = True, 4.0, 64
-        c.sample_clamp_indirect, c.sample_clamp_direct = 6.0, 0.0
+        # In a room with mist few samples meet many lamps: without a limit some leave red sparks on skin.
+        c.sample_clamp_indirect, c.sample_clamp_direct = 6.0, 6.0 if sc.get("room_mist") else 0.0
         c.caustics_reflective = c.caustics_refractive = False
         c.blur_glossy = 1.0
         c.use_light_tree = True

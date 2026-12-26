@@ -148,6 +148,166 @@ def practical(loc, energy=25, color=2700, radius=0.035, coll=None):
     return lamp("POINT", "Practical", loc, None, energy, radius, color, coll=coll)
 
 
+def not_in(mirrors):
+    """A lamp outside the picture must not show in a dark mirror as a bright spot that nothing explains."""
+    if not mirrors:
+        return
+    c = bpy.data.collections.new("No lamps in it")
+    for o in mirrors:
+        c.objects.link(o)
+    for x in c.collection_objects:
+        x.light_linking.link_state = "EXCLUDE"
+    for o in bpy.context.scene.objects:
+        if o.type == "LIGHT" and o.light_linking.receiver_collection is None:
+            o.light_linking.receiver_collection = c
+        elif o.type == "MESH" and o.data.materials and all(m and m.name.startswith("emit") for m in o.data.materials):
+            for x in [o, *(o.parent.children if o.parent else ())]:
+                if x.type == "MESH":
+                    x.visible_glossy = x.visible_transmission = False  # both: the silver lies behind glass. The lamp still gives the shine on the table
+
+
+def catchlight(people, eye, subject, color=5200):
+    """A small softbox just off the lens. Keep its reflection out of shoes and glasses."""
+    eyes = [p.parts["eyes"] for p in people if "eyes" in p.parts]
+    if not eyes:
+        return
+    # A shoulder in front of the camera can be much nearer than the face in focus.
+    near = min((p.head() for p in people), key=lambda h: (h - subject).length)
+    d = max(0.25, (eye - near).length)
+    side = (near - eye).cross(Vector((0, 0, 1))).normalized()
+    at = eye - side * (0.15 * d) + Vector((0, 0, 0.07 * d))
+    lamp("AREA", "Eyes", at, near, 0.48 * d * d, 0.075 * d, color, size_y=0.046 * d, only=eyes)
+
+
+def _before(p, eye, off=45):
+    """Where the lamp of a face hangs: (the head, the way to the lamp). It is `off` degrees or more beside the
+    lens, on the side the face is turned to, so that the cheek nearer to the camera falls into shadow. A bowed
+    head gets it lower."""
+    from . import core
+
+    head, up = p.head(), (p.rig.matrix_world.to_3x3() @ p.rig.pose.bones["mixamorig:Head"].matrix.to_3x3() @ Vector((0, 1, 0))).normalized()
+    look = p.rig.matrix_world.to_3x3() @ Vector((0, -1, 0))
+    if "eyes" in p.parts:
+        lo, hi = core.bbox([p.parts["eyes"]])
+        look = (lo + hi) / 2 - head
+    look = (look - up * look.dot(up)).normalized()
+    lens = math.atan2(eye.y - head.y, eye.x - head.x)
+    turn = (math.atan2(look.y, look.x) - lens + math.pi) % (2 * math.pi) - math.pi
+    a = lens + math.copysign(math.radians(off) + 0.4 * max(0.0, abs(turn) - math.radians(60)), turn)
+    h = max(math.radians(6), min(math.radians(42), math.radians(34) + 0.6 * math.asin(max(-1.0, min(1.0, look.z)))))
+    return head, Vector((math.cos(a) * math.cos(h), math.sin(a) * math.cos(h), math.sin(h)))
+
+
+def face_key(p, eye, color=5200, power=14.0, far=1.9, also=()):
+    """The one lamp a person is seen by. Its cone closes towards the knees, so the face stays the brightest
+    thing. also: what else it falls on (the floor, a table), where the person then throws a shadow."""
+    from . import check
+
+    head, way = _before(p, eye)
+    hit, gap, _ = check.cast(head + way * 0.3, way, far, bpy.context.evaluated_depsgraph_get())
+    if hit is not None:  # something stands there: hang it nearer
+        far = max(0.6, 0.15 + gap)
+    return lamp("AREA", "Key", head + way * far, head - Vector((0, 0, 0.08)), power * (far / 1.9) ** 2, 0.42 * far / 1.9, color, only=[*p.everything(), *also], spread=75)
+
+
+def sunbeam(p, eye, color, power, blockers):
+    """A shaft of low sun that falls on a face from the side, as from a window outside the picture. Walls and
+    shelves don't stop it, only blockers do. The mist of a room is too thin to show it, so a tube that only
+    adds light is drawn along it."""
+    from . import geo
+
+    head, way = _before(p, eye, 78)
+    aim = head - Vector((0, 0, 0.12))
+    o = lamp("SPOT", "Sunbeam", aim + way * 14, aim, power, 0.05, color, spot=3.6, blend=0.3)
+    o.visible_volume_scatter = False  # the tube shows the shaft, without the noise
+    c = bpy.data.collections.new("Sunbeam_stops")
+    for x in blockers:
+        c.objects.link(x)
+    o.light_linking.blocker_collection = c
+    m, n, glow = glow_material("Sunbeam haze")
+    z = n.n("ShaderNodeSeparateXYZ", Vector=n.objvec()).outputs[2]
+    g = n.t.nodes.new("ShaderNodeNewGeometry").outputs
+    soft = n.math("POWER", n.math("ABSOLUTE", n.n("ShaderNodeVectorMath", {"operation": "DOT_PRODUCT"}, i0=g["Normal"], i1=g["Incoming"]).outputs["Value"]), 2.5)
+    streak = n.ramp(n.noise(n.objvec(5, 5, 0.25), 1.0, 3), 0.25, 0.75, 0.55, 1.2)
+    glow(_colour(color), n.math("MULTIPLY", n.math("MULTIPLY", soft, streak), n.math("MULTIPLY", n.ramp(z, 0.25, 1.3), power * 8e-6)))
+    tube = geo.cyl("Sunbeam haze", 0.40, 12, (0, 0, 0), m, seg=64, edge=0)
+    tube.location, tube.rotation_euler = aim, way.to_track_quat("Z", "Y").to_euler()
+    tube["haze"] = True
+    tube.visible_shadow = tube.visible_diffuse = tube.visible_glossy = tube.visible_transmission = False
+    return o
+
+
+def glow_material(name):
+    """A material that only adds light to what is behind it: (it, its nodes, how to finish it)."""
+    m = bpy.data.materials.new(name)
+    if m.node_tree is None:
+        m.use_nodes = True
+    try:  # Never spend light samples on glow visible only to the lens.
+        m.cycles.emission_sampling = "NONE"
+    except (AttributeError, TypeError, ValueError):
+        pass
+    n = Net(m.node_tree)
+
+    def glow(tint, strength):
+        lit = n.n("ShaderNodeEmission", Color=tint, Strength=strength)
+        n.put(m.node_tree.nodes["Material Output"].inputs["Surface"], n.n("ShaderNodeAddShader", i0=n.n("ShaderNodeBsdfTransparent"), i1=lit))
+
+    return m, n, glow
+
+
+def _haze_sheet(size, corners, loc, view):
+    """A sheet that only adds light: (it, its nodes, how to finish it)."""
+    me = bpy.data.meshes.new("Mist")
+    me.from_pydata([tuple(c * size for c in p) for p in corners], [], [(0, 1, 2, 3)])
+    o = new_object("Mist", me, loc=loc)
+    o.rotation_euler.z = math.atan2(-view.x, view.y)
+    o["haze"] = True
+    o.visible_shadow = o.visible_diffuse = o.visible_transmission = False
+    m, n, glow = glow_material("Stage haze")
+    me.materials.append(m)
+    return o, n, glow
+
+
+def _glow(n, x, z, reach, power, left, right):
+    """Mist as it looks round two lamps, one on either side: thick near each, thin between them, and
+    never in patches. x, z: the sheet's own axes. Returns (tint, strength)."""
+    lobes = []
+    for at in (-1.5, 1.5):
+        dx, dz = n.math("DIVIDE", n.math("SUBTRACT", x, at), reach[0]), n.math("DIVIDE", z, reach[1])
+        lobes.append(n.math("EXPONENT", n.math("MULTIPLY", n.math("ADD", n.math("MULTIPLY", dx, dx), n.math("MULTIPLY", dz, dz)), -1.0)))
+    both = n.math("ADD", *lobes)
+    edge = n.ramp(n.math("ABSOLUTE", x), 2.0, 2.95, 1, 0)
+    drift = n.ramp(n.noise(n.n("ShaderNodeCombineXYZ", X=n.math("MULTIPLY", x, 0.6), Y=z), 1.2, 3, 0.45, 0.6), 0.25, 0.75, 0.4, 1.35)
+    return n.mix(n.math("DIVIDE", lobes[1], n.math("MAXIMUM", both, 1e-4)), left, right), n.math("MULTIPLY", n.math("MULTIPLY", both, edge), n.math("MULTIPLY", drift, power))
+
+
+def ground_mist(t, view, size, left, right):
+    """Mist on the floor, seen from above: two thin layers that slide over each other when the camera turns."""
+    for up, power in ((0.03, 0.05), (0.32, 0.035)):
+        o, n, glow = _haze_sheet(size, ((-3, -2.4, 0), (3, -2.4, 0), (3, 2.4, 0), (-3, 2.4, 0)), Vector((t.x, t.y, up)), view)
+        o.visible_glossy = False
+        x, y, _ = n.n("ShaderNodeSeparateXYZ", Vector=n.objvec(1 / size, 1 / size, 1 / size)).outputs
+        tint, strength = _glow(n, x, y, (1.0, 1.3), power, left, right)
+        glow(tint, n.math("MULTIPLY", strength, n.ramp(n.math("ABSOLUTE", y), 1.4, 2.35, 1, 0)))
+
+
+def stage_mist(t, view, size, left, right, front):
+    """Backlit mist at three depths: two banks behind the subject that slide past each other when the
+    camera goes round, and a low wisp before its feet (`front`: how far it reaches towards the lens).
+    The camera sees light added along the ray, with no volume to sample on every bounce. Every bank thins
+    out to nothing above the floor, so that no line shows where they meet."""
+    for depth, height, reach, power, high in ((1.55 * size, 0.12, (1.35, 1.0), 0.07, 0.24), (0.74 * size, 0.0, (1.0, 0.62), 0.04, 0.32), (-front, 0.0, (1.7, 0.8), 0.025, 0.16)):
+        o, n, glow = _haze_sheet(size, ((-3, 0, -2), (3, 0, -2), (3, 0, 2), (-3, 0, 2)), t + view * depth + Vector((0, 0, size * height)), view)
+        x, _, z = n.n("ShaderNodeSeparateXYZ", Vector=n.objvec(1 / size, 1 / size, 1 / size)).outputs
+        tint, strength = _glow(n, x, z, reach, power, left, right)
+        floor = n.n("ShaderNodeSeparateXYZ", Vector=n.n("ShaderNodeNewGeometry").outputs["Position"]).outputs["Z"]
+        rise = n.ramp(floor, 0, size * high)
+        if depth < 0:
+            o.visible_glossy = False
+            rise = n.math("MULTIPLY", rise, n.ramp(floor, size * 0.16, size * 0.5, 1, 0))
+        glow(tint, n.math("MULTIPLY", strength, rise))
+
+
 def haze(lo, hi, density=0.02, anisotropy=0.45, color="#FFFFFF", noise=0.0):
     """Air you can see: a box of thin mist, so beams and depth show."""
     lo, hi = Vector(lo), Vector(hi)

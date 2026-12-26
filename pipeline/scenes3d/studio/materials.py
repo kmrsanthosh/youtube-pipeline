@@ -292,6 +292,16 @@ def glass(tint="#F2F6F5", rough=0.0, dirt=0.25, thin=True):
 
 
 @cached
+def mirror(color="#8A8782"):
+    """A one-way mirror: it gives back a quarter of the light, enough to tell who sits opposite."""
+    m, n, b = blank("mirror")
+    b.inputs["Metallic"].default_value = 1.0
+    n.put(b.inputs["Base Color"], color)
+    n.put(b.inputs["Roughness"], n.ramp(n.noise(n.objvec(), 3, 9, 0.7), 0.4, 0.8, 0.0, 0.05))
+    return m
+
+
+@cached
 def plaster(color="#E9E4DA"):
     """The skin of the studio's people: matte white porcelain. Never a real person's likeness."""
     m, n, b = blank("plaster")
@@ -413,6 +423,18 @@ def aircraft(color="#C9CDD0", panel=1.1, rough=0.34, dirt=0.55, metallic=0.55, a
     return m
 
 
+@cached
+def stage_floor(size):
+    """The dark, worn, half polished floor of the black stage. It is lost in the dark behind the subject,
+    long before it turns into the wall. size: that of the setup, in metres."""
+    m = photo("concrete_floor_worn_001", rough=0.44, sat=0.4, bright=0.3, dust=0.05, object_space=True).copy()
+    n, b = Net(m.node_tree), m.node_tree.nodes["Principled BSDF"]
+    far = n.ramp(n.n("ShaderNodeSeparateXYZ", Vector=n.objvec()).outputs[1], 0.1 * size, 1.75 * size)
+    n.put(b.inputs["Specular IOR Level"], n.math("SUBTRACT", 0.5, n.math("MULTIPLY", far, 0.5)))
+    n.put(b.inputs["Base Color"], n.mix(far, b.inputs["Base Color"].links[0].from_socket, "#000000"))
+    return m
+
+
 def assign(obj, mat, faces=None):
     """Gives an object a material, or only the faces for which faces(polygon) is true."""
     me = obj.data
@@ -438,6 +460,7 @@ SURFACES = {
     "walnut": lambda: photo("rosewood_veneer1", rough=0.8, edge=0.3, sat=0.55, tint="#C9A27A", tint_amount=0.35, bright=0.8),
     "oak": lambda: photo("oak_veneer_01", edge=0.25),
     "worn table": lambda: photo("wood_table_worn", edge=0.3, grime=0.3),
+    "dark wood": lambda: photo("rosewood_veneer1", rough=0.95, sat=0.6, bright=0.32, edge=0.15, dust=0.05, object_space=True),
     "plywood": lambda: photo("plywood", edge=0.15, grime=0.2),
     "concrete": lambda: photo("concrete_floor_worn_001", grime=0.35, dust=0.1),
     "concrete wall": lambda: photo("concrete_wall_008", grime=0.4),

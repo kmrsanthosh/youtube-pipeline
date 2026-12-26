@@ -14,10 +14,35 @@ Results go to a folder named after the scene: `still.png` or `f_0001.png…`, `r
 
 1. **Models are looked for online**, live (`studio/shelf.py`): the search is Sketchfab's public one, the files come from the Objaverse collection, and neither needs an account. Only CC BY and CC0 are taken. Names and tags that point to a game, a film or another brand's characters are left out, and so are uploads that say they were ripped from a game.
 2. **They are chosen by looking** (`look_models.py`): each candidate is pictured from four sides. In the pipeline, the language model picks one, says which side is its front and how large the real thing is. The search wants every word, so when too little is found it asks again with fewer. Nothing good: the model gives other wordings, once.
-3. **The scene is built** (`make_scene.py`, `studio/stage.py`): place, light, things, people, and a camera that is placed so that the subject fills the frame. The clothes fall into folds by a short cloth simulation, once per scene. The camera looks for a side from which the subject is in the clear and nobody's head is cut off; its way is shortened when something would come between; it stays above the waves, and small things of the room are taken away when they block the view.
+3. **The scene is built** (`make_scene.py`, `studio/stage.py`): place, light, things, people, and a camera that is placed so that the subject fills the frame. The clothes are hung on each person by gravity, once per scene (see Clothes). The camera looks for a side from which the subject is in the clear and nobody's head is cut off; its way is shortened when something would come between; it stays above the waves, and small things of the room are taken away when they block the view.
 4. **It is checked** (`studio/check.py`): missing textures, broken nodes, a camera inside something or under water, a subject that is hidden, out of focus or leaves the picture, heads cut off, feet off the floor, exposure. It looks at seven moments of the shot.
 5. **Test pictures are judged** and the description improved (pipeline only, `src/stages/staged.ts`), then all frames are made. An interrupted render carries on with the frames that are missing.
 6. **The models are deleted** when the film's scenes are done. They are fetched again if a scene is ever made again.
+
+## Clothes
+
+`studio/cloth.py` hangs the clothes when a person has taken their pose, and then holds them still. It takes 7 to 40 seconds a person, on the processor.
+
+- **Gravity and collision.** Every garment is solved as threads that keep their length, resist slanting and resist folding (projective dynamics, all threads of a garment together). The body, the layers beneath and the furniture within reach push back and rub. The order is that of dressing: trousers, shirt, jacket; dungarees over all.
+- **Folds and tension.** The garment remembers the shape it was cut in. Bending an arm squeezes the inside of the sleeve into folds and pulls it tight over the elbow. Edges that touch, such as pockets and collars, are sewn on. Sleeves and trouser legs are cut a little longer than the limb (`SPARE`), and the spare length lies in slanted folds, more in some places than in others.
+- **Fine geometry.** The solved garment is made finer (up to about 220,000 points), and small creases are cut into the mesh where the cloth is squeezed, across the direction of the squeeze.
+- **Fabric.** `flesh.wool` has four fabrics (`suit`, `shirt`, `work`, `knit`), each with its own roughness, sheen, weave depth and anisotropy: the highlight is drawn out along the thread. Squeezed cloth is creased and dull, taut cloth smooth.
+- **Stiff parts.** The collar, the lapels and the buttoned edge of a jacket keep their shape, as if lined with canvas (`_canvas`); the rest of it folds.
+- **Seams, buttons and layers.** Separate pieces of a garment are held together by stitches. Buttons and brooches ride on the cloth beneath them without bending. Trouser cloth that a jacket hides is taken away, so that it can't show through.
+
+No point settles further than 4.5 cm from where it starts, which is where the pose put it, freed from what it lay in and gathered into its first folds (collars, cuffs and waistbands hardly at all), so a garment can't slide off in any pose. The numbers are at the top of the file. Blender's own cloth solver was tried first: jackets slid by 10 to 15 cm and loose pieces came off. Too smooth or too creased: change `fold` in `KINDS` (lower folds more), `SPARE` or `CREASE`.
+
+## Poses
+
+A pose (`POSES` in `studio/people.py`) is written in metres and says what each hand is on: a table, the body, the other arm, the other hand, the chin, a pocket. When it is held (`Person.freeze`), it is fitted to the person and the place:
+
+- **The table is measured**, not assumed: where its edge is and how high it is. The person leans until hands and elbows reach it. Somebody who sits with no table in front puts the elbows on the knees or the hands in the lap (`LAP`).
+- **Contact.** The last step measures the distance from the skin of each hand to what it is on, clothes included, moves the hand there, and bends each finger until it touches.
+- **Weight.** Whoever stands has the hip over one leg, the other knee gives a little, and the shoulders are not level.
+- **Hands** have a few shapes (`HANDS`): relaxed, resting, flat, cupped, fingertips, fist, pinch, pointing, open. Left and right differ slightly.
+- **Skirts.** Whoever sits in a skirt keeps their knees together.
+- **What a pose implies** is put into the hands (`HOLDS`): a sheet of paper, a phone, a pen, a carton.
+- **Two people in one pose** don't look alike: the second takes the variation in `AGAIN`, or the mirrored pose. Two people who face each other look each other in the eyes (`meet`).
 
 ## Describing a scene
 
@@ -40,13 +65,19 @@ Results go to a folder named after the scene: `still.png` or `f_0001.png…`, `r
 | `count`, `arrange`, `gap` | several of it: `row`, `grid`, `ring`, `scatter` |
 | `does`, `amount` | `apart` (exploded view), `fly` (in the air, only in `air`) |
 | `camera.shot` | how much of the frame the subject takes: `establishing`, `wide`, `full`, `hero`, `medium`, `close`, `macro`; or `over the shoulder`: past the second person into the face of the first |
-| `camera.move` | `static`, `push`, `pull`, `arc`, `slide`, `sink` (from above to eye level), `rise`, `overhead` (turning, looking down), `reveal` (from a detail to the whole) |
+| `camera.move` | `static`, `push`, `pull`, `arc`, `slide`, `sink` (from above to eye level), `rise`, `overhead` (turning, looking down, as high as it takes to have the heads in the picture), `reveal` (from a detail to the whole) |
 | `camera.on` | a thing's id, `person 1`, `people`, `all` |
 | `camera.light` | `steady`, or `comes up`: a dark shape first, then the face |
 | `camera.space` | `left` or `right`: room for words, on a thumbnail |
 | `profile` | `preview`, `development`, `standard`, `high`, `final` (samples, noise and texture size) |
 
 A train goes on rails: add `{"id": "rails", "own": "railway", "exact": true}` and put the train `on` it.
+
+**Light.** Each person has one key (`light.face_key`): it hangs in front of the face, 45 degrees or more off the lens on the side the face is turned to, and its cone closes towards the knees. Everything else is two to three stops lower: the edges of colour from behind, and the lamp on things when people are in the picture. In a room at `late sun` the key is a shaft of sun through the mist (`light.sunbeam`); walls and shelves don't stop it.
+
+**The dark stage.** The floor is a worn, dark concrete that is lit by lamps: the two colours fall on it in pools from behind, and the keys reach it, so everything that stands there throws a shadow. A lamp that is linked to the subject only (light linking) leaves no shadow, so a new lamp on the stage must reach the floor too, or be weak. The coloured mist is carried by three fixed transparent layers: two behind the subject, which the moving camera sees at different depths, and a low one before its feet. They thin out to nothing above the floor, so there is no line. Views from above have two thin layers over the floor instead, because the upright ones would be seen edge on. Rooms with windows or shafts keep volume scattering. At `standard`, furnished interiors use up to 36 samples with mist and 56 without it. Explicit sample counts still take priority.
+
+The skin, eye, cloth and hair shaders and the hairline are built into the cast. Rebuild with `make_people.py` after changing `studio/flesh.py` or `studio/hair.py`. The pose, drape, lights and camera work with the existing cast.
 
 The older kinds stay: `reconstruction`, `aircraft`, `machine`, `city`, `map`, `landscape`, `materials` (`studio/build.py`). Maps of countries and US states are drawn from Natural Earth data.
 
@@ -69,7 +100,7 @@ The older kinds stay: `reconstruction`, `aircraft`, `machine`, `city`, `map`, `l
 ## Known limits
 
 - People are lifelike and nobody: 16 of them, 7 faces, set poses. They don't grip arbitrary objects, and very close (`macro`) skin and cloth look like a good game, not like film.
-- Clothes are one simulated layer; where a jacket, shirt and tie are one mesh, small folds can show through each other.
+- A garment doesn't push against itself, only against what lies under it: deep inside a bent elbow two folds can touch.
 - Downloaded models are as good as whoever made them. An aircraft may have its wheels down in flight.
 - `apart` needs a model made of separate pieces; a model that is one mesh stays whole.
 - Named buildings and exact company vehicles are rarely available. The planner is told to ask for kinds of things and to use photographs for the rest.

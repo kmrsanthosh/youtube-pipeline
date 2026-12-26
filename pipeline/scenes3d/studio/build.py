@@ -427,6 +427,13 @@ def materials_scene(s, spec):
 
 
 # ---- looking at it before the real render --------------------------------------------------------
+def readable(s, m, seen):
+    """What check.picture found, without the darkness of a stage that is meant to be dark."""
+    if getattr(s, "low_key", False) and m["p95"] > 0.12:
+        return [f for f in seen if "too dark to read" not in f["why"]]
+    return seen
+
+
 def settle(s, work, tries=3):
     """Checks the scene, renders it small, measures the picture and corrects the exposure.
     Returns {"findings", "measured", "tries"}; a finding of level "stop" means: do not render."""
@@ -453,7 +460,7 @@ def settle(s, work, tries=3):
         if m["white"] > 0.06:
             step = -0.45
         elif getattr(s, "low_key", False):  # a dark stage is meant to be dark
-            step = min(0.6, 0.8 * math.log2(0.26 / max(0.05, m["p95"]))) if m["p95"] < 0.24 else 0.0
+            step = min(0.6, 0.8 * math.log2(0.20 / max(0.05, m["p95"]))) if m["p95"] < 0.18 else 0.0
         elif m["p95"] < 0.42:
             step = min(1.0, 0.8 * math.log2(0.50 / max(0.05, m["p95"])))
         elif m.get("subject", 1) < 0.07 and m["p95"] < 0.8:
@@ -464,9 +471,7 @@ def settle(s, work, tries=3):
         finish(s)
         core.log(f"settle: exposure {step:+.2f} (p95 {m['p95']}, burnt {m['white']})")
     os.remove(path)
-    if getattr(s, "low_key", False) and m["p95"] > 0.12:
-        seen = [f for f in seen if "too dark to read" not in f["why"]]
-    return {"findings": found + seen, "measured": m, "tries": n, "exposure": round(s.exposure, 2)}
+    return {"findings": found + readable(s, m, seen), "measured": m, "tries": n, "exposure": round(s.exposure, 2)}
 
 
 def track(s):

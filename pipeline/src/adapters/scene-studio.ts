@@ -56,11 +56,23 @@ const read = <T>(file: string): T | null => {
   }
 };
 
-/** Changes when the engine does, so that a scene made by an older one is made again. */
+/** The cast's files are large: each is read again only when it has changed. */
+const hashes = new Map<string, { at: string; hash: string }>();
+function fileHash(f: string): string {
+  const s = fs.statSync(f);
+  const at = `${s.size} ${s.mtimeMs}`;
+  const known = hashes.get(f);
+  if (known?.at === at) return known.hash;
+  const hash = createHash("sha256").update(fs.readFileSync(f)).digest("hex");
+  hashes.set(f, { at, hash });
+  return hash;
+}
+
+/** Changes when the engine or its cast does, so that a scene made by an older one is made again. */
 export function studioHash(): string {
   const h = createHash("sha256");
-  const dir = path.join(HOME, "studio");
-  for (const f of [path.join(HOME, "make_scene.py"), path.join(HOME, "library", "known.json"), ...fs.readdirSync(dir).filter((x) => x.endsWith(".py")).sort().map((x) => path.join(dir, x))]) h.update(fs.readFileSync(f));
+  const all = (dir: string, ending: string) => fs.readdirSync(dir).filter((x) => x.endsWith(ending)).sort().map((x) => path.join(dir, x));
+  for (const f of [path.join(HOME, "make_scene.py"), path.join(HOME, "library", "known.json"), ...all(path.join(HOME, "studio"), ".py"), ...all(path.join(HOME, "library", "people"), ".blend")]) h.update(fileHash(f));
   return h.digest("hex");
 }
 

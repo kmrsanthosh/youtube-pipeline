@@ -13,10 +13,10 @@ from .materials import Net
 LOOKS = {
     # exposure, contrast, saturation, shadow tint, highlight tint, tint amount, bloom, vignette, grain
     "neutral": dict(contrast=0.06, sat=1.0, shadow="#8890A0", light="#FFF6E8", tint=0.12, bloom=0.08, vignette=0.22, grain=0.025),
-    "noir": dict(contrast=0.14, sat=0.92, shadow="#5F8A94", light="#FFE3C2", tint=0.25, bloom=0.16, vignette=0.42, grain=0.04),
+    "noir": dict(contrast=0.075, sat=0.94, shadow="#688699", light="#FFEAD4", tint=0.20, bloom=0.115, vignette=0.31, grain=0.032),
     "warm desk": dict(contrast=0.10, sat=0.96, shadow="#8C7F78", light="#FFEBD0", tint=0.22, bloom=0.10, vignette=0.36, grain=0.03),
     "overcast": dict(contrast=0.08, sat=0.82, shadow="#7F919E", light="#F4F1E8", tint=0.22, bloom=0.08, vignette=0.24, grain=0.025),
-    "golden": dict(contrast=0.08, sat=1.02, shadow="#7C86A4", light="#FFD9A6", tint=0.25, bloom=0.16, vignette=0.24, grain=0.025),
+    "golden": dict(contrast=0.065, sat=0.96, shadow="#748BA4", light="#FFE2BB", tint=0.22, bloom=0.12, vignette=0.24, grain=0.025),
     "blueprint": dict(contrast=0.05, sat=0.9, shadow="#7F95A8", light="#FFFFFF", tint=0.1, bloom=0.12, vignette=0.3, grain=0.02),
 }
 
@@ -47,8 +47,11 @@ def look(name="neutral", exposure=0.0, **over):
         g = tree.nodes.new("CompositorNodeGlare")
         g.inputs["Type"].default_value = "Bloom"
         g.inputs["Quality"].default_value = "High"
-        for k, v in (("Threshold", 1.1), ("Smoothness", 0.4), ("Maximum", 12.0), ("Clamp", True), ("Strength", s["bloom"]), ("Size", 0.55)):
+        # Keep a close halo on glints without spreading the key across a whole cheek.
+        for k, v in (("Threshold", 1.35), ("Smoothness", 0.65), ("Maximum", 12.0), ("Clamp", True), ("Strength", s["bloom"]), ("Size", 0.43)):
             g.inputs[k].default_value = v
+        if "Tint" in g.inputs and g.inputs["Tint"].type == "RGBA":
+            n.put(g.inputs["Tint"], "#FFF1E7")
         n.put(g.inputs["Image"], img)
         img = g.outputs["Image"]
     # Tint shadows and lights apart: lift goes to one hue, gain to the other.
@@ -91,7 +94,7 @@ def look(name="neutral", exposure=0.0, **over):
             node.inputs["Scale"].default_value = (0.95, 0.95)
         else:
             node.inputs["Luminance Noise"].default_value = amount
-            node.inputs["Chroma Noise"].default_value = amount * 0.25
+            node.inputs["Chroma Noise"].default_value = amount * 0.10
             node.inputs["Animated"].default_value = True
         img = node.outputs["Image"]
     n.put(tree.nodes.new("NodeGroupOutput").inputs[0], img)

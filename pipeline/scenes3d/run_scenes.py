@@ -39,7 +39,7 @@ def run(spec, timeout, exe):
     path = os.path.join(out, "scene.json")
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(spec, fh, indent=1)
-    subprocess.Popen([exe, "-b", "--factory-startup", "--python-exit-code", "1", "--python", os.path.join(HERE, "make_scene.py"), "--", path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    ours = subprocess.Popen([exe, "-b", "--factory-startup", "--python-exit-code", "1", "--python", os.path.join(HERE, "make_scene.py"), "--", path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     t, pid = time.time(), None
     while time.time() - t < timeout:
         if os.path.exists(done):
@@ -51,12 +51,14 @@ def run(spec, timeout, exe):
                     pid = json.load(fh)["pid"]
             except (OSError, ValueError):
                 pass
-        elif pid and int(time.time() - t) % 10 == 0 and not alive(pid):
+        elif pid and int(time.time() - t) % 10 == 0 and not (ours.poll() is None if ours.pid == pid else alive(pid)):  # the Store launcher starts Blender as somebody else's child
             time.sleep(1)
             if not os.path.exists(done):
                 return {"ok": False, "error": "Blender stopped before it finished"}
         time.sleep(0.5)
-    if pid:  # only the Blender this call started
+    if pid is None or pid == ours.pid:
+        ours.kill()
+    elif pid:  # only the Blender this call started
         subprocess.run(["taskkill", "/PID", str(pid), "/F"] if os.name == "nt" else ["kill", str(pid)], capture_output=True)
     return {"ok": False, "error": f"timed out after {timeout} s"}
 
