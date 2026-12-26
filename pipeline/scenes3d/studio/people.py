@@ -153,9 +153,10 @@ def _mirror(q):
 
 
 class Person:
-    def __init__(self, cast, name=None, loc=(0, 0, 0), turn=0.0, coll=None, skin=None, tint=None):
+    def __init__(self, cast, name=None, loc=(0, 0, 0), turn=0.0, coll=None, skin=None, tint=None, file=None):
+        """file: where somebody made for one film is kept (make_people.py); the standing cast is in the library."""
         self.cast = cast
-        home = _library(cast)
+        home = _library(cast, file)
         self.name = name or cast
         self.root = bpy.data.objects.new(self.name, None)
         self.root.empty_display_size = 0.2
@@ -932,17 +933,17 @@ def gait(ph, stride, k=1.0, run=False, carry=None):
 _homes = {}
 
 
-def _library(cast):
-    if cast not in CAST:
+def _library(cast, file=None):
+    if not file and cast not in CAST:
         raise KeyError(f"no person called '{cast}'; known: {', '.join(CAST)}")
-    name = "person_" + cast
+    name = file or "person_" + cast
     if name in _homes and _homes[name].name in bpy.data.collections:
         return _homes[name]
-    path = os.path.join(os.path.abspath(LIBRARY), cast + ".blend")
+    path = file or os.path.join(os.path.abspath(LIBRARY), cast + ".blend")
     if not os.path.exists(path):
         raise FileNotFoundError(f"{path} is missing: build it with make_people.py")
     with bpy.data.libraries.load(path) as (src, dst):
-        dst.collections = [name]
+        dst.collections = [next(c for c in src.collections if c.startswith("person_"))]
     _homes[name] = dst.collections[0]
     log(f"person loaded: {cast}")
     return _homes[name]

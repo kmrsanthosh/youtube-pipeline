@@ -191,6 +191,7 @@ blender:
   sceneHeight: 1080      # 1440 or 2160 is sharper and takes 2 to 4 times as long
   sceneTimeoutMinutes: 180 # per scene; an interrupted scene carries on where it stopped
   goodScore: 7.5         # test pictures are improved until they score this (of 10)…
+  newPeople: true        # people made for each film (about 30 seconds each); false: the 16 standing ones play everybody
   leastScore: 5.5        # …and a scene that stays below this is not used: the film shows a photograph instead
   reviewRounds: 2        # improvements tried per scene
   maxThumbnails: 2       # thumbnail ideas drawn in Blender per film

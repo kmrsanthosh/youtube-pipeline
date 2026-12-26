@@ -143,7 +143,7 @@ def _pixel(n):
     return n.math("DIVIDE", n.math("MULTIPLY", n.n("ShaderNodeCameraData").outputs["View Distance"], 36.0), lens)
 
 
-def skin(photo, age=0.6, beard=0.0, dark=False, veins=0.4):
+def skin(photo, age=0.6, beard=0.0, dark=False, veins=0.4, tone=None, lined=0.0):
     """Skin from a photograph of skin and what `zones` marked: light goes in and comes out red, blood and tone are
     uneven, only nose, forehead and lips are oily, pores and creases stand out in raking light."""
     m, t, b = _new("skin")
@@ -169,7 +169,8 @@ def skin(photo, age=0.6, beard=0.0, dark=False, veins=0.4):
     # Colour: the photograph, then blood, tiredness and patches that no two square centimetres share.
     hs = n.n("ShaderNodeHueSaturation", Color=im.outputs[0], Value=0.95 if dark else 0.74, Saturation=0.92 if dark else 1.04)
     patch, speck = n.noise(rest, 42, 3), n.noise(rest, 210, 3, 0.65)
-    color = n.mix(n.ramp(patch, 0.34, 0.68), hs.outputs[0], (1.05, 0.90, 0.88), "MULTIPLY")
+    bare = n.mix(1.0, hs.outputs[0], tone, "MULTIPLY") if tone else hs.outputs[0]
+    color = n.mix(n.ramp(patch, 0.34, 0.68), bare, (1.05, 0.90, 0.88), "MULTIPLY")
     color = n.mix(n.ramp(speck, 0.38, 0.72), color, (0.90, 0.84, 0.80), "MULTIPLY")
     color = n.mix(times(of("flush"), n.ramp(patch, 0.2, 0.8, 0.65, 1.15)), color, (0.98, 0.78, 0.78) if dark else (1.03, 0.79, 0.75), "MULTIPLY")
     color = n.mix(lips, color, (0.88, 0.66, 0.68), "MULTIPLY")
@@ -198,7 +199,7 @@ def skin(photo, age=0.6, beard=0.0, dark=False, veins=0.4):
 
     # Relief, from the lines of the photograph down to single pores.
     grey = n.n("ShaderNodeRGBToBW", Color=im.outputs[0]).outputs[0]
-    lines = n.bump(times(grey, n.ramp(hand, 0, 1, 1, 1.8)), 0.24 + 0.39 * max(0.0, age - 0.45) / 0.5, 0.0022)
+    lines = n.bump(times(grey, n.ramp(hand, 0, 1, 1, 1.8)), 0.24 + 0.39 * max(0.0, age - 0.45) / 0.5 + 0.9 * lined, 0.0022 + 0.0012 * lined)
     lines = n.bump(vein, 0.5, 0.0016, lines)
     smooth = n.math("SUBTRACT", 1, n.math("MAXIMUM", nail, wet))
     grooves = times(n.noise(n.n("ShaderNodeMapping", Vector=rest, Scale=(1, 0.2, 0.16)), 1100, 2), lips)
@@ -290,6 +291,7 @@ def cap(photo, melanin, grey=0.0, solid=False):
 
 FABRICS = {  # roughness from .. to, shine drawn out along the thread, its turn (a twill runs at a slant), sheen, weave depth, relief of the picture, mix of the yarn
     "suit": (0.70, 0.92, 0.40, 0.125, 0.42, 1.0, 0.40, 0.11),
+    "trousers": (0.70, 0.92, 0.40, 0.125, 0.42, 1.0, 0.40, 0.11),
     "shirt": (0.58, 0.82, 0.30, 0.0, 0.16, 0.7, 1.00, 0.04),
     "work": (0.70, 0.94, 0.40, 0.125, 0.12, 1.5, 1.20, 0.09),
     "knit": (0.80, 0.98, 0.20, 0.25, 0.60, 1.6, 1.35, 0.08),
@@ -308,7 +310,23 @@ def _plain(image):
     return tuple(float(x) for x in np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4))
 
 
-def wool(photo, nor=None, bump=None, tint=None, kind="suit"):
+PALE = {"dark": (0.20, 0.34), "denim": (0.36, 0.52)}  # what is lighter than this keeps its own colour
+
+
+def _light(image, where):
+    """How light the cloth that is to be dyed is, on average, in linear light."""
+    import numpy as np
+
+    px = np.empty(len(image.pixels), np.float32)
+    image.pixels.foreach_get(px)
+    c = px.reshape(-1, image.channels)[::7]
+    c = c[c[:, 3] > 0.5, :3] if image.channels == 4 else c[:, :3]
+    c = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4) @ np.array([0.2126, 0.7152, 0.0722])
+    c = c[(c > 0.002) & (c < PALE.get(where, (2.0,))[0])]
+    return max(0.004, float(np.median(c))) if len(c) else 0.1
+
+
+def wool(photo, nor=None, bump=None, tint=None, kind="suit", dye=None):
     """Woven cloth: its picture, its folds, and a weave fine enough to be felt and not seen. The thread draws
     the highlight out in one direction. Clothes are worn stiff (cloth.py), so nothing
     sets "squeeze" any more, and it counts as 0."""
@@ -318,10 +336,23 @@ def wool(photo, nor=None, bump=None, tint=None, kind="suit"):
     hs = t.nodes.new("ShaderNodeHueSaturation")
     hs.inputs["Hue"].default_value, hs.inputs["Saturation"].default_value, hs.inputs["Value"].default_value = tint or (0.5, 1.0, 1.0)
     n = Net(t)
-    if kind == "suit":  # shadows painted into the picture go: the light of the scene makes its own
+    if kind in ("suit", "trousers"):  # shadows painted into the picture go: the light of the scene makes its own
         n.put(hs.inputs["Color"], n.mix(1.0, im.outputs[0], tuple(0.8 * x for x in _plain(im.image)), "LIGHTEN"))
     else:
         t.links.new(im.outputs[0], hs.inputs["Color"])
+    col = hs.outputs[0]
+    if dye:  # (colour, for "all", "dark", "denim" or "top"): light and shade of the picture stay; a white shirt and a tie keep theirs
+        grey = n.n("ShaderNodeRGBToBW", Color=im.outputs[0]).outputs[0]
+        shade = n.math("MINIMUM", n.math("MAXIMUM", n.math("DIVIDE", grey, _light(im.image, dye[1])), 0.35), 1.7)
+        if dye[1] == "top":  # creases painted into the picture of the shirt; clothes are worn without any
+            shade = n.math("ADD", 0.8, n.math("MULTIPLY", shade, 0.2))
+        dyed = n.mix(1.0, dye[0], n.n("ShaderNodeCombineColor", Red=shade, Green=shade, Blue=shade), "MULTIPLY")
+        much = n.math("SUBTRACT", 1, n.n("ShaderNodeAttribute", {"attribute_name": "undyed"}).outputs["Fac"])
+        if dye[1] in PALE:
+            much = n.math("MULTIPLY", much, n.ramp(grey, *PALE[dye[1]], 1, 0))
+        col = n.mix(n.math("MULTIPLY", much, 0.8 if dye[1] == "denim" else 1), col, dyed)
+        # The fuzz of dyed wool has its colour too; white fuzz turns burgundy into pink.
+        b.inputs["Sheen Tint"].default_value = (*(0.25 + 0.75 * x / max(dye[0]) for x in dye[0]), 1)
     hem = n.n("ShaderNodeAttribute", {"attribute_name": "hem"}).outputs["Fac"]
     crease = n.ramp(n.math("ABSOLUTE", n.math("SUBTRACT", hem, 0.72)), 0.0, 0.14, 1, 0)
     if im.image.depth == 32:
@@ -347,9 +378,9 @@ def wool(photo, nor=None, bump=None, tint=None, kind="suit"):
     # Yarn is spun from lighter and darker wool. Coarser than the weave, it carries the cloth a few metres further. White cloth is even.
     spun = n.noise(n.n("ShaderNodeMapping", Vector=uv, Scale=(1, 0.45, 1)), 620, 2)
     far = n.ramp(n.n("ShaderNodeCameraData").outputs["View Distance"], 1.2, 3.6, yarn, 0.25 * yarn)
-    far = n.math("MULTIPLY", far, n.ramp(n.n("ShaderNodeRGBToBW", Color=hs.outputs[0]).outputs[0], 0.12, 0.45, 1, 0.1))
+    far = n.math("MULTIPLY", far, n.ramp(n.n("ShaderNodeRGBToBW", Color=col).outputs[0], 0.12, 0.45, 1, 0.1))
     tone = n.math("ADD", 1.0, n.math("MULTIPLY", n.math("SUBTRACT", spun, 0.5), n.math("MULTIPLY", far, 4.0)))
-    cloth = n.mix(crease, hs.outputs[0], (0.74, 0.74, 0.74), "MULTIPLY")
+    cloth = n.mix(crease, col, (0.74, 0.74, 0.74), "MULTIPLY")
     n.put(b.inputs["Base Color"], n.mix(1.0, cloth, n.n("ShaderNodeCombineColor", Red=tone, Green=tone, Blue=tone), "MULTIPLY"))
     squeeze = n.n("ShaderNodeAttribute", {"attribute_name": "squeeze"}).outputs["Fac"]
     n.put(b.inputs["Roughness"], n.math("ADD", n.ramp(weave, 0.56, 1.44, low, high), n.math("MULTIPLY", squeeze, 0.08)))

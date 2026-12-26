@@ -6,13 +6,13 @@ import zlib from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FakeFetcher, FakeLlm, FakeTts } from "../src/adapters/fake";
 import type { Studio } from "../src/adapters/scene-studio";
-import { SCENE_WEIGHTS, sceneScore, stagedProblem, stageSpec, thingKey, type Cast } from "../src/checks/staged";
+import { elsewhere, modelled, ownProp, SCENE_WEIGHTS, sceneScore, stagedProblem, stageSpec, thingKey, type Cast } from "../src/checks/staged";
 import { loadBible, loadConfig } from "../src/core/config";
 import { filmShots, looksReal, madeScenes, SCENES } from "../src/core/film";
 import type { StageContext } from "../src/core/runner";
 import { VideoStore } from "../src/core/store";
 import { buildContext, runVideo } from "../src/pipeline";
-import { LedgerSchema, type Shot, type Staged } from "../src/schemas";
+import { LedgerSchema, type Look, type Room, type Shot, type Staged } from "../src/schemas";
 import { buildRenderProps } from "../src/stages/render";
 import { approveScript } from "../src/stages/review";
 import { makeScenes3dStage } from "../src/stages/scenes3d";
@@ -20,9 +20,11 @@ import { buildThumbScenes } from "../src/stages/thumbnails";
 import { buildPlan } from "../src/stages/visualplan";
 
 const thing = (id: string, over: Partial<Staged["things"][number]> = {}): Staged["things"][number] => ({ id, find: [id], looks: `an ordinary ${id}`, metres: 12, on: null, beside: null, side: "right", turn: 0, count: 1, arrange: "row", does: "nothing", ...over });
-const scene = (over: Partial<Staged> = {}): Staged => ({ place: "open", mood: "day", ground: "asphalt", things: [thing("truck")], people: [], camera: { on: "truck", shot: "full", move: "push", light: "steady", angle: 35, eye: "eye", to: null }, ...over });
+const scene = (over: Partial<Staged> = {}): Staged => ({ place: "open", room: null, mood: "day", ground: "asphalt", things: [thing("truck")], people: [], camera: { on: "truck", shot: "full", move: "push", light: "steady", angle: 35, eye: "eye", to: null }, ...over });
 const model = (name: string): Cast => ({ model: { uid: name.padEnd(32, "0"), name, author: "Ann", license: "by", path: `glbs/000-000/${name}.glb` }, front: 90, metres: 12, tall: false });
-const person = (over: Partial<Staged["people"][number]>): Staged["people"][number] => ({ cast: "clerk", pose: "stand", face: "calm", beside: null, faces: null, ...over });
+const LOOK: Look = { sex: "man", age: 30, from: "african", build: "average", hair: "short", hairColour: "black", wears: "shirt and trousers", colour: "blue", extras: [] };
+const ROOM: Room = { name: "Diner 1958", year: 1958, width: 8, depth: 6, height: 3, floor: "terrazzo", walls: "painted", paint: "pale green", lower: "tiled", ceiling: "plain", windows: "wide", windowsAt: "left", blinds: false, door: true, lamps: "hanging lamps", centre: "counter", wood: "steel", shelves: "goods", along: [{ id: "jukebox", find: ["jukebox"], looks: "a 1950s jukebox", metres: 1.5, wall: "right", hangs: false, count: 1 }], like: "office" };
+const person = (over: Partial<Staged["people"][number]>): Staged["people"][number] => ({ who: "clerk", look: LOOK, pose: "stand", face: "calm", beside: null, faces: null, ...over });
 const OPTS = { frames: 90, fps: 30, width: 1920, height: 1080, seed: 1 };
 
 describe("what the planner may ask for", () => {
@@ -46,6 +48,11 @@ describe("what the planner may ask for", () => {
     ["a camera on nothing", scene({ camera: camera({ on: "boat" }) }), "not in the scene"],
     ["a camera on people who aren't there", scene({ camera: camera({ on: "people" }) }), "there are none"],
     ["a shoulder nobody has", scene({ camera: camera({ shot: "over the shoulder" }) }), "two people"],
+    ["a room nobody described", scene({ place: "room" }), "needs the description"],
+    ["a till on the counter of a room of its own", scene({ place: "room", room: ROOM, things: [thing("truck", { on: "counter" })] }), null],
+    ["a desk in a room that has a counter", scene({ place: "room", room: ROOM, things: [thing("truck", { on: "desk" })] }), "furniture of the room (counter)"],
+    ["a piece of a room without a size", scene({ place: "room", room: { ...ROOM, along: [{ ...ROOM.along[0]!, metres: 0 }] } }), "a real size"],
+    ["somebody who is nobody in the story", scene({ people: [person({ who: " " })] }), "a word for who they are"],
     ["a focus that goes nowhere", scene({ camera: camera({ to: "boat" }) }), "not in the scene"],
   ])("%s", (_name, s, why) => {
     const got = stagedProblem(s);
@@ -69,6 +76,30 @@ describe("the description for the engine", () => {
   it("is nothing without the thing the shot is about", () => {
     const s = scene({ things: [thing("truck"), thing("box")] });
     expect(stageSpec(s, known(s.things[1]!), OPTS)).toBeNull();
+  });
+  it("carries a room with the models that were found, the same for every shot in it", () => {
+    const s = scene({ place: "room", room: { ...ROOM, along: [...ROOM.along, { ...ROOM.along[0]!, id: "sign", find: ["sign"] }] }, things: [], people: [person({})], camera: { ...scene().camera, on: "people" } });
+    const known = new Map([[thingKey(ROOM.along[0]!), model("jukebox")]]);
+    const a = stageSpec(s, known, OPTS)!.room as { along: unknown[]; seed: number };
+    expect(a).toMatchObject({ centre: "counter", along: [{ id: "jukebox", long: 12, wall: "right", hangs: false }] });
+    expect((stageSpec({ ...s, room: { ...s.room!, name: " diner  1958" } }, known, { ...OPTS, seed: 9 })!.room as { seed: number }).seed).toBe(a.seed);
+  });
+  it("takes the file of whoever was made for the film, and the look of the others", () => {
+    const s = scene({ people: [person({ who: "Clerk" }), person({ who: "founder" })] });
+    const made = stageSpec(s, known(...s.things), OPTS, new Map([["clerk", "C:/x.blend"]]))!.people as { file?: string; look: Look }[];
+    expect(made.map((p) => p.file)).toEqual(["C:/x.blend", undefined]);
+    expect(made[1]!.look).toEqual(LOOK);
+  });
+  it("lets the engine make what no library has", () => {
+    const s = scene({ things: [thing("truck"), thing("signed contract", { on: "truck", count: 3 })] });
+    expect(modelled(s).map((t) => t.id)).toEqual(["truck"]);
+    expect(stageSpec(s, known(s.things[0]!), OPTS)!.things).toMatchObject([{ id: "truck" }, { id: "signed contract", own: "papers", on: "truck" }]);
+    expect(["paper cup", "filing cabinet", "folder", "cash register", "cash"].map((id) => ownProp({ id }))).toEqual([null, null, "folder", null, "money"]);
+  });
+  it("moves a scene to the nearest ready place, with what stood on the counter", () => {
+    const s = elsewhere(scene({ place: "room", room: ROOM, things: [thing("till", { on: "counter" }), thing("cup", { on: "till" })], people: [person({ beside: "counter", faces: "till" })], camera: { ...scene().camera, on: "till" } }));
+    expect(s).toMatchObject({ place: "office", room: null, things: [{ on: "desk" }, { on: "till" }], people: [{ beside: "desk", faces: "till" }] });
+    expect(stagedProblem(s)).toBeNull();
   });
   it("lays the rails under a train", () => {
     const s = scene({ things: [thing("truck", { on: "rails" })] });
@@ -127,11 +158,17 @@ describe("from description to clip", () => {
   let asks: string[] = [];
   let choice: number | null = 1;
   let marks: number[] = [];
+  let verdicts: ("good" | "passable" | "bad")[] = [];
 
   /** Draws nothing, but answers and leaves files behind as Blender does. */
   const studio: Studio = async (script, job, dir) => {
     jobs.push({ script, job });
     fs.mkdirSync(dir, { recursive: true });
+    if (script === "make_people.py") {
+      const people = job.people as { id: string }[];
+      for (const p of people) fs.writeFileSync(path.join(dir, `${p.id}.blend`), "somebody");
+      return { ok: true, people: Object.fromEntries(people.map((p) => [p.id, { ok: true }])) };
+    }
     if (script === "look_models.py") {
       const things = job.things as { id: string }[];
       things.forEach((_, i) => png(path.join(dir, `${i + 1}.png`)));
@@ -145,6 +182,10 @@ describe("from description to clip", () => {
   };
   const llm = {
     json: (o: { output: { name: string }; label: string }) => {
+      if (o.output.name === "people_judge") {
+        asks.push(o.label);
+        return Promise.resolve({ people: [{ who: "", verdict: verdicts.shift() ?? "good", problem: "a hat in the air", look: { ...LOOK, hair: "bald" } }] });
+      }
       if (!o.output.name.startsWith("scene_")) return (ctx.llm.json as (x: unknown) => unknown)(o);
       asks.push(o.label);
       if (o.output.name === "scene_casting") return Promise.resolve({ things: [{ id: "truck", choice, front: 2, metres: 14, why: "", find: choice ? null : ["lorry"] }] });
@@ -154,7 +195,7 @@ describe("from description to clip", () => {
   } as unknown as StageContext["llm"];
   const run = async (o: { choice?: number | null; marks?: number[] } = {}) => {
     [jobs, asks, choice, marks] = [[], [], o.choice === undefined ? 1 : o.choice, o.marks ?? []];
-    for (const f of ["scenes3d/casting.json", SCENES]) fs.rmSync(store.path(f), { force: true });
+    for (const f of ["scenes3d/casting.json", "scenes3d/people.json", "scenes3d/rooms.json", SCENES]) fs.rmSync(store.path(f), { force: true });
     fs.rmSync(path.join(dataRoot, "data", "blender-cache"), { recursive: true, force: true });
     return makeScenes3dStage(studio).run({ ...ctx, llm });
   };
@@ -221,6 +262,69 @@ describe("from description to clip", () => {
     expect(jobs.map((j) => (j.job.things as { find?: string[] }[])[0]!.find)).toEqual([["truck"], ["lorry"]]);
     expect(madeScenes(store)).toEqual({});
   }, 60_000);
+
+  describe("with people and a room made for the film", () => {
+    const put = (staged: Staged) => {
+      const file = store.readJson<{ shots: Shot[] }>("shots.json");
+      file.shots.find((x) => x.id === id)!.staged = staged;
+      store.writeJson("shots.json", file);
+    };
+    const scenes = () => jobs.filter((j) => j.script === "make_scene.py" && j.job.camera && (j.job.camera as { on: string }).on === "truck");
+    const cast = () => (scenes().at(-1)!.job.people as { cast: string; file?: string; look: Look }[])[0]!;
+    const staged = scene({ place: "room", room: ROOM, people: [person({ who: "founder" })] });
+    beforeAll(() => put(staged));
+    afterAll(() => {
+      put(scene());
+      fs.rmSync(store.path(SCENES), { force: true });
+    });
+
+    it("makes them once, looks at them, and uses them in every picture", async () => {
+      verdicts = [];
+      expect(await run()).toMatchObject({ message: "1 of 1 scene(s) built in Blender" });
+      expect(jobs.filter((j) => j.script === "make_people.py")).toHaveLength(1);
+      expect(cast().file).toMatch(/people[\\/][0-9a-f-]+\.blend$/);
+      expect(scenes().at(-1)!.job).toMatchObject({ place: "room", room: { centre: "counter" } });
+      expect(madeScenes(store)[id]).toMatchObject({ label: "Reconstruction", place: "room" });
+      // The next stage that needs the founder and the diner gets the same ones, whatever it asks for.
+      jobs = [];
+      const again = { ...staged, room: { ...ROOM, wood: "oak" as const }, people: [person({ who: "Founder", look: { ...LOOK, age: 70 } })] };
+      await buildThumbScenes({ ...ctx, llm }, [{ n: 6, idea: "the founder", staged: again }], studio);
+      expect(jobs.some((j) => j.script === "make_people.py")).toBe(false);
+      expect(cast().look.age).toBe(30);
+      expect(scenes().at(-1)!.job).toMatchObject({ room: { wood: "steel" } });
+    }, 60_000);
+
+    it("tries again when one didn't come out well", async () => {
+      verdicts = ["passable", "good"];
+      await run();
+      const made = jobs.filter((j) => j.script === "make_people.py").map((j) => (j.job.people as { id: string; look: Look }[])[0]!);
+      expect(made.map((p) => p.look.hair)).toEqual(["short", "bald"]);
+      expect(made[0]!.id).not.toBe(made[1]!.id);
+      expect(cast()).toMatchObject({ look: { hair: "bald" }, file: expect.stringContaining(made[1]!.id) });
+    }, 60_000);
+
+    it("lets the standing cast play whoever can't be made well", async () => {
+      verdicts = ["bad", "bad"];
+      expect(await run()).toMatchObject({ message: "1 of 1 scene(s) built in Blender" });
+      expect(cast().file).toBeUndefined();
+      expect(cast().look).toBeTruthy(); // the engine looks for the nearest by it
+    }, 60_000);
+
+    it("keeps a passable one when the next try is no better", async () => {
+      verdicts = ["passable", "bad"];
+      await run();
+      const first = (jobs.find((j) => j.script === "make_people.py")!.job.people as { id: string }[])[0]!;
+      expect(cast()).toMatchObject({ look: { hair: "short" }, file: expect.stringContaining(first.id) });
+    }, 60_000);
+
+    it("sets the scene in a ready-made place when the room stays poor", async () => {
+      verdicts = [];
+      await run({ marks: [3, 3, 3, 8] });
+      expect(scenes().at(-1)!.job).toMatchObject({ place: "office", profile: "standard" });
+      expect(scenes().at(-1)!.job.room).toBeUndefined();
+      expect(store.has("scenes3d/rooms.json")).toBe(false);
+    }, 60_000);
+  });
 
   it("falls back to the photograph that was found in case", () => {
     const file = store.readJson<{ shots: Shot[] }>("shots.json");

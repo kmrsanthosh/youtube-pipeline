@@ -47,7 +47,7 @@ A pose (`POSES` in `studio/people.py`) is written in metres and says what each h
 ```json
 {"name": "till", "kind": "scene", "place": "shop", "mood": "day",
  "things": [{"id": "till", "model": {"uid": "…", "path": "glbs/…", "name": "…", "author": "…", "license": "by"}, "tall": 0.5, "front": 90, "on": "counter"}],
- "people": [{"cast": "clerk", "pose": "stand", "face": "tired", "beside": "till", "side": "behind", "faces": "till"}],
+ "people": [{"look": {"sex": "man", "age": 30, "from": "african", "build": "average", "hair": "short", "hairColour": "black", "wears": "shirt and trousers", "colour": "blue", "extras": []}, "pose": "stand", "face": "tired", "beside": "till", "side": "behind", "faces": "till"}],
  "camera": {"on": "till", "shot": "medium", "move": "push", "angle": 20, "eye": "eye"},
  "frames": 120, "fps": 30, "width": 1920, "height": 1080, "profile": "standard"}
 ```
@@ -55,6 +55,8 @@ A pose (`POSES` in `studio/people.py`) is written in metres and says what each h
 | Field | Values |
 |---|---|
 | `place` | `studio` (black stage with mist and coloured light; a round `table` appears when something is put on it or somebody at it, and a chair under whoever sits), `open`, `air`, `city`, `land desert`, `land hills`, `land lake`, `land mountains`, `land sea`, or a furnished set: `street`, `office`, `interview`, `boardroom`, `warehouse`, `factory`, `shop`, `lab`, `archive`, `home`, `evidence`, `bank`, `hangar`, `apron`, `farm` |
+| `room` | with `place` `room`: a room made for the film, in the words of `studio/plans.py` (size in metres, year, floor, walls, windows, lamps, the furniture in the middle, shelves) and `along`, models against its walls |
+| `people[].look`, `file` | how somebody looks, in the words of `studio/looks.py`; `file` is where they were built by `make_people.py`. Without a file the nearest of the standing cast plays them (`cast` names one) |
 | `mood` | `day`, `late sun`, `cold`, `lamp light`, `teal and amber`, `red`, `red and blue`: on the black stage, the two colours behind the people |
 | `people[].pose`, `face` | `POSES` and `FACES` in `studio/people.py`; `stride` and `run` are a step caught halfway |
 | `things[].model` | a row found by `python scenes3d/studio/shelf.py search "cash register" -n 8`; `poly` takes a Poly Haven id instead |
@@ -85,6 +87,14 @@ The older kinds stay: `reconstruction`, `aircraft`, `machine`, `city`, `map`, `l
 
 A render uses the whole computer: every processor thread, normal priority, and no pauses. The graphics card looks after its own temperature by slowing down. Only one Blender works at a time (`studio/load.py`), because two would share one card and both take longer.
 
+## People and rooms made for one film
+
+The planner describes who and where a story needs; the engine builds them once, and they stay the same to the end of that film (`scenes3d/people.json` and `rooms.json` in the film's folder).
+
+- **People** (`make_people.py <job.json>`, `studio/looks.py`): body, face, age, skin, hair and clothes from free parts, dyed in the colour asked for. Faces come from random numbers, so they are nobody. About 10 seconds each. Two test pictures of each are judged (`prompts/people-judge.md`); whoever fails is made once more, and then the nearest of the 16 standing people plays them. The same happens when the generator isn't installed: it is a Blender profile with the free MPFB add-on and its CC0 parts in `data/human-generator/profile`, not in the repository. `blender.newPeople: false` turns this off.
+- **Rooms** (`studio/rooms.py`, `studio/plans.py`): sizes that can't be are corrected, windows and pieces along the walls are spread so that they never overlap the door or each other. A room is judged in the test pictures of its first scene and may be improved there. If the scene stays poor, it is set in the nearest furnished place (`like`).
+- New clothes, hair, floors or furniture: add the word in `looks.py` or `plans.py` and in `src/schemas.ts`; a test compares them.
+
 ## Tools
 
 - `compare.py <before> <after> <out>` puts two sets of stills side by side.
@@ -93,13 +103,13 @@ A render uses the whole computer: every processor thread, normal priority, and n
 
 ## Tests
 
-- `python -m unittest discover -s scenes3d/tests`: search rules, licences, addresses, clean-up, one Blender at a time. No Blender needed.
+- `python -m unittest discover -s scenes3d/tests`: search rules, licences, addresses, clean-up, looks and room plans, one Blender at a time. No Blender needed.
 - `npx vitest run test/staged.test.ts`: planning, choosing, judging, falling back, credits, thumbnails, with the engine played by a fake.
 - `python scenes3d/run_scenes.py scenes3d/examples/test-scenes.json --still 60 --profile preview`: the ten kinds of scene, for real. A few seconds each.
 
 ## Known limits
 
-- People are lifelike and nobody: 16 of them, 7 faces, set poses. They don't grip arbitrary objects, and very close (`macro`) skin and cloth look like a good game, not like film.
+- People are lifelike and nobody: made for each film, or one of 16 standing ones, each with 7 expressions and set poses. Their clothes come from 11 kinds of outfit, all of the 20th century or later; no uniforms and no children. They don't grip arbitrary objects, and very close (`macro`) skin and cloth look like a good game, not like film.
 - Stiff clothes can look like plastic or a mannequin's when the camera is very close.
 - Downloaded models are as good as whoever made them. An aircraft may have its wheels down in flight.
 - `apart` needs a model made of separate pieces; a model that is one mesh stays whole.

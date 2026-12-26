@@ -7,6 +7,11 @@ What MakeHuman exports is CC0, and only assets whose own file says CC0 are used:
 Faces come from random numbers and a skin made from many people: nobody's likeness.
 
   BLENDER_USER_RESOURCES=<profile> blender -b --python make_people.py -- <done.json> library/people [id ...]
+
+The pipeline makes people for one film with a job: {"out_dir": …, "people": [{"id", "look", "seed"}, …]}, looks as in
+studio/looks.py. Each becomes <out_dir>/<id>.blend; who can't be made doesn't cost the others.
+
+  BLENDER_USER_RESOURCES=<profile> blender -b --python make_people.py -- <job.json>
 """
 import glob
 import json
@@ -65,7 +70,8 @@ def allowed(path):
     return bool(re.search(r"CC[-_ ]?0", head)) and not re.search(r"AGPL|CC[-_ ]?BY", head, re.I)
 
 
-def main(out, only):
+def main(out, only, cast=None, patient=False):
+    """cast: recipes to use instead of the standing cast. patient: one who can't be made is noted, and the rest go on."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     addon_utils.enable("cycles", default_set=True)
     addon_utils.enable("io_anim_bvh")
@@ -79,117 +85,217 @@ def main(out, only):
     data = LocationService.get_user_data()
     targets = LocationService.get_mpfb_data("targets")
     os.makedirs(out, exist_ok=True)
-    made = {}
-    for name in only or CAST:
-        for block in (bpy.data.objects, bpy.data.meshes, bpy.data.armatures, bpy.data.materials, bpy.data.images, bpy.data.hair_curves, bpy.data.collections):
-            for x in list(block):
-                block.remove(x)
-        c = CAST[name]
-        rnd = random.Random(c["seed"])
-        kin = ("asian", "caucasian", "african")[max(range(3), key=lambda i: c["race"][i])]
-
-        def asset(folder, which, ext="*.mhclo"):
-            f = sorted(glob.glob(os.path.join(data, folder, which, ext)))[0]
-            if ext == "*.mhclo" and not allowed(f):
-                raise PermissionError(f"{which} is not CC0")
-            return f
-
-        m = TargetService.get_default_macro_info_dict()
-        m.update(gender=c["sex"], age=c["age"], muscle=c["muscle"], weight=c["weight"], height=c["height"], proportions=0.72)
-        m["race"] = dict(zip(("asian", "caucasian", "african"), map(float, c["race"])))
-        body = HumanService.create_human(macro_detail_dict=m)
-        body.name = name
-
-        def pull(target, w):
-            found = glob.glob(os.path.join(targets, "**", target + ".target.gz"), recursive=True)
-            found = [f for f in found if kin in f.replace("\\", "/").split("/")] or found
-            if not found:
-                print("no such shape:", target)
-                return
-            TargetService.load_target(body, found[0], weight=w, name=target)
-
-        for a in rnd.sample(ODD, 8):  # no face is the same on both sides
-            pull(f"{a}-{rnd.choice('lr')}", rnd.uniform(0.2, 0.55))
-        for more, less in SHAPE:
-            w = rnd.gauss(0, 0.32)
-            pull(more if w > 0 else less, min(0.65, abs(w)))
-        units = sorted({u for f in FACES.values() for u in f})
-        for u in units:
-            pull(u, 0.0)
-        rig = HumanService.add_builtin_rig(body, "mixamo")
-        parts = {"body": body}
-        want = [("Eyes", "eyes", "high-poly", "eyes"), ("Eyebrows", "eyebrows", c["brow"], "brows"), ("Eyelashes", "eyelashes", "eyelashes03" if c["sex"] else "eyelashes01", "lashes")]
-        want += [("Clothes", "clothes", w, f"cloth{i}") for i, w in enumerate(c["wear"])]
-        want += [("Clothes", "clothes", "shoes03" if c["sex"] else "toigo_ballet_flats", "shoes"), ("Hair", "hair", c["hair"], "hair")]
-        want += [("Clothes", "clothes", c[k], k) for k in ("hat", "glasses") if c.get(k)]
-        for kind, folder, which, part in want:
-            parts[part] = HumanService.add_mhclo_asset(asset(folder, which), body, asset_type=kind, subdiv_levels=0)
-        coll = bpy.data.collections.new("person_" + name)
-        bpy.context.scene.collection.children.link(coll)
-        faces = expressions(body, parts, FACES, HumanService, TargetService)
-        for part, o in parts.items():
-            freeze(o, rig, 2 if part in ("body", "eyes") else 1 if len(o.data.vertices) < 16000 else 0, faces.get(part))
-            o.name = f"{name}.{part}"
-            move(o, coll)
-        eyes = parts["eyes"].data.vertices
-        eye_line = sum((v.co for v in eyes), Vector()) / len(eyes)
-        for part, o in parts.items():
-            o.data.materials.clear()
-            if part == "body":
-                flesh.zones(o.data, parts["eyes"].data, rig.data.bones)
-                mat = flesh.skin(sorted(glob.glob(os.path.join(data, "skins", c["skin"], "*.png")))[0], c["age"], c.get("beard", 0.35 if c["sex"] and c["age"] > 0.55 else 0.0), dark=bool(c["race"][2]), veins=c["sex"] * c["muscle"] + max(0.0, c["age"] - 0.7))
-                if mat["beard"]:
-                    flesh.jaw(o.data, eye_line)
-            elif part == "eyes":
-                mat = flesh.eye(os.path.join(data, "eyes", "materials", c["eye"] + "_eye.png"))
-            elif part in ("brows", "lashes"):
-                mat = flesh.card(asset("eyebrows", c["brow"], "*.png") if part == "brows" else asset("eyelashes", "eyelashes03" if c["sex"] else "eyelashes01", "*.png"), 1.0 if part == "brows" else 0.45 if c["sex"] else 0.8, c.get("grey", 0) * 0.5 if part == "brows" else 0)
-            elif part == "shoes":
-                mat = flesh.leather()
-            else:
-                which = next(w for _, _, w, p in want if p == part)
-                files = glob.glob(os.path.join(data, "hair" if part == "hair" else "clothes", which, "*.png"))
-                base = next(f for f in sorted(files, key=lambda f: ("diff" not in f.lower(), f)) if not re.search(r"norm|nrm|bump|spec|_ao", os.path.basename(f), re.I))
-                nor = next((f for f in files if re.search(r"norm|nrm", os.path.basename(f), re.I)), None)
-                bump = next((f for f in files if re.search(r"bump", os.path.basename(f), re.I)), None)
-                if part == "hair":
-                    style = c["hair"]
-                    if style.startswith("short") and c["age"] > 0.7:
-                        hair.recede(o.data, eye_line, c["age"])
-                    if style == "braid01":
-                        hair.lift(o.data, eye_line)
-                    hair.trim(o.data, eye_line.z - (0.09 if style.startswith("short") else 0.27), eye_line.z + (0.06 if c.get("hat") else 1))
-                    if c.get("crop"):  # close to the head
-                        squash(o, body, c["crop"])
-                    hair.clear(o.data, body)
-                    bpy.context.view_layer.update()
-                    if style.startswith("afro"):
-                        st = hair.coils(o, body, c["seed"], f"{name}.strands")
-                    else:
-                        kind = "swept" if style == "short04" else "short" if style.startswith("short") else "tied" if style == "ponytail01" else "long"
-                        st = hair.strands(o, bpy.data.images.load(base, check_existing=True), kind, body, [parts[p] for p in parts if p.startswith("cloth")], c["seed"], f"{name}.strands")
-                    hair.settle(o, body, "mixamorig:Head")
-                    mat = flesh.cap(base, c["melanin"], c.get("grey", 0), not style.startswith(("short", "afro", "pony")))
-                    st.data.materials.append(hair.shade(c["melanin"], c.get("grey", 0)))
-                    coll.objects.link(st)
-                    world = st.matrix_world.copy()
-                    st.parent, st.parent_type, st.parent_bone = rig, "BONE", "mixamorig:Head"
-                    bpy.context.view_layer.update()
-                    st.matrix_world = world
-                elif part == "glasses":
-                    mat = flesh.plastic()
-                else:
-                    mat = flesh.wool(base, nor, bump, c.get("tint") if part.startswith("cloth") else (0.5, 0.3, 0.35), cloth.kind(name, part) if part.startswith("cloth") else "suit")
-            o.data.materials.append(mat)
-        rig.name = rig.data.name = name + ".rig"
-        move(rig, coll)
-        tmp = tempfile.mkdtemp(prefix="people-")
-        shrink(tmp)
-        path = os.path.join(out, name + ".blend")
-        bpy.data.libraries.write(path, {coll}, compress=True)
-        made[name] = {"mb": round(os.path.getsize(path) / 1e6, 1), "hairs": len(coll.objects[f"{name}.strands"].data.curves), "parts": {p: len(o.data.vertices) for p, o in parts.items()}}
+    made, cast = {}, cast or CAST
+    for name in only or cast:
+        try:
+            made[name] = person(name, cast[name], out, data, targets, HumanService, TargetService, cloth, flesh, hair)
+        except Exception as e:
+            if not patient:
+                raise
+            traceback.print_exc()
+            made[name] = {"error": f"{type(e).__name__}: {e}"[:300]}
         print(name, made[name], flush=True)
     return made
+
+
+def person(name, c, out, data, targets, HumanService, TargetService, cloth, flesh, hair):
+    """Builds one person and writes <out>/<name>.blend."""
+    for block in (bpy.data.objects, bpy.data.meshes, bpy.data.armatures, bpy.data.materials, bpy.data.images, bpy.data.hair_curves, bpy.data.collections):
+        for x in list(block):
+            block.remove(x)
+    rnd = random.Random(c["seed"])
+    kin = ("asian", "caucasian", "african")[max(range(3), key=lambda i: c["race"][i])]
+
+    def asset(folder, which, ext="*.mhclo"):
+        f = sorted(glob.glob(os.path.join(data, folder, which, ext)))[0]
+        if ext == "*.mhclo" and not allowed(f):
+            raise PermissionError(f"{which} is not CC0")
+        return f
+
+    m = TargetService.get_default_macro_info_dict()
+    m.update(gender=c["sex"], age=c["age"], muscle=c["muscle"], weight=c["weight"], height=c["height"], proportions=0.72)
+    m["race"] = dict(zip(("asian", "caucasian", "african"), map(float, c["race"])))
+    body = HumanService.create_human(macro_detail_dict=m)
+    body.name = name
+
+    def pull(target, w):
+        found = glob.glob(os.path.join(targets, "**", target + ".target.gz"), recursive=True)
+        found = [f for f in found if kin in f.replace("\\", "/").split("/")] or found
+        if not found:
+            print("no such shape:", target)
+            return
+        TargetService.load_target(body, found[0], weight=w, name=target)
+
+    for a in rnd.sample(ODD, 8):  # no face is the same on both sides
+        pull(f"{a}-{rnd.choice('lr')}", rnd.uniform(0.2, 0.55))
+    for more, less in SHAPE:
+        w = rnd.gauss(0, 0.32)
+        pull(more if w > 0 else less, min(0.65, abs(w)))
+    if c.get("fabric") and not c["sex"]:  # nothing of the body shows through a jumper
+        pull("nipple-point-decr", 1.0)
+        pull("nipple-size-decr", 1.0)
+    if c.get("lined"):  # the years are in the shape of the head too
+        pull("head-age-incr", 0.75 * c["lined"])
+    units = sorted({u for f in FACES.values() for u in f})
+    for u in units:
+        pull(u, 0.0)
+    rig = HumanService.add_builtin_rig(body, "mixamo")
+    parts = {"body": body}
+    want = [("Eyes", "eyes", "high-poly", "eyes"), ("Eyebrows", "eyebrows", c["brow"], "brows"), ("Eyelashes", "eyelashes", "eyelashes03" if c["sex"] else "eyelashes01", "lashes")]
+    want += [("Clothes", "clothes", w, f"cloth{i}") for i, w in enumerate(c["wear"])]
+    want += [("Clothes", "clothes", "shoes03" if c["sex"] else "toigo_ballet_flats", "shoes"), *([("Hair", "hair", c["hair"], "hair")] if c["hair"] else [])]
+    want += [("Clothes", "clothes", c[k], k) for k in ("hat", "glasses") if c.get(k)]
+    for kind, folder, which, part in want:
+        parts[part] = HumanService.add_mhclo_asset(asset(folder, which), body, asset_type=kind, subdiv_levels=0)
+    coll = bpy.data.collections.new("person_" + name)
+    bpy.context.scene.collection.children.link(coll)
+    faces = expressions(body, parts, FACES, HumanService, TargetService)
+    for part, o in parts.items():
+        freeze(o, rig, 2 if part in ("body", "eyes") else 1 if len(o.data.vertices) < 16000 else 0, faces.get(part))
+        o.name = f"{name}.{part}"
+        move(o, coll)
+    eyes = parts["eyes"].data.vertices
+    eye_line = sum((v.co for v in eyes), Vector()) / len(eyes)
+    for part, o in parts.items():
+        o.data.materials.clear()
+        if part == "body":
+            flesh.zones(o.data, parts["eyes"].data, rig.data.bones)
+            mat = flesh.skin(sorted(glob.glob(os.path.join(data, "skins", c["skin"], "*.png")))[0], c["age"], c.get("beard", 0.35 if c["sex"] and c["age"] > 0.55 else 0.0), tone=c.get("tone"), lined=c.get("lined", 0.0), dark=c.get("dark", bool(c["race"][2])), veins=c["sex"] * c["muscle"] + max(0.0, c["age"] - 0.7))
+            if mat["beard"]:
+                flesh.jaw(o.data, eye_line)
+        elif part == "eyes":
+            mat = flesh.eye(os.path.join(data, "eyes", "materials", c["eye"] + "_eye.png"))
+        elif part in ("brows", "lashes"):
+            mat = flesh.card(asset("eyebrows", c["brow"], "*.png") if part == "brows" else asset("eyelashes", "eyelashes03" if c["sex"] else "eyelashes01", "*.png"), 1.0 if part == "brows" else 0.45 if c["sex"] else 0.8, c.get("grey", 0) * (0.85 if c.get("lined") else 0.5) if part == "brows" else 0)
+        elif part == "shoes":
+            mat = flesh.leather()
+        else:
+            which = next(w for _, _, w, p in want if p == part)
+            files = glob.glob(os.path.join(data, "hair" if part == "hair" else "clothes", which, "*.png"))
+            base = next(f for f in sorted(files, key=lambda f: ("diff" not in f.lower(), f)) if not re.search(r"norm|nrm|bump|spec|_ao", os.path.basename(f), re.I))
+            nor = next((f for f in files if re.search(r"norm|nrm", os.path.basename(f), re.I)), None)
+            bump = next((f for f in files if re.search(r"bump", os.path.basename(f), re.I)), None)
+            if part == "hair":
+                style = c["hair"]
+                if style.startswith("short") and c["age"] > 0.7:
+                    hair.recede(o.data, eye_line, c["age"])
+                if style == "braid01":
+                    hair.lift(o.data, eye_line)
+                hair.trim(o.data, eye_line.z - (0.09 if style.startswith("short") else 0.27), eye_line.z + (0.06 if c.get("hat") else 1))
+                if c.get("crop"):  # close to the head
+                    squash(o, body, c["crop"])
+                hair.clear(o.data, body)
+                bpy.context.view_layer.update()
+                if style.startswith("afro"):
+                    st = hair.coils(o, body, c["seed"], f"{name}.strands")
+                else:
+                    kind = "swept" if style == "short04" else "short" if style.startswith("short") else "tied" if style == "ponytail01" else "long"
+                    st = hair.strands(o, bpy.data.images.load(base, check_existing=True), kind, body, [parts[p] for p in parts if p.startswith("cloth")], c["seed"], f"{name}.strands")
+                hair.settle(o, body, "mixamorig:Head")
+                mat = flesh.cap(base, c["melanin"], c.get("grey", 0), not style.startswith(("short", "afro", "pony")))
+                st.data.materials.append(hair.shade(c["melanin"], c.get("grey", 0)))
+                coll.objects.link(st)
+                world = st.matrix_world.copy()
+                st.parent, st.parent_type, st.parent_bone = rig, "BONE", "mixamorig:Head"
+                bpy.context.view_layer.update()
+                st.matrix_world = world
+            elif part == "glasses":
+                mat = flesh.plastic()
+            else:
+                i = int(part[5:]) if part.startswith("cloth") else None
+                fabric = "suit" if i is None else c["fabric"][i] if c.get("fabric") else cloth.kind(name, part)
+                dye = c["dye"][i] if i is not None and c.get("dye") else None
+                if i is not None:
+                    o["fabric"] = fabric
+                if dye and dye[1] == "top":
+                    keep = keep_trousers(o)
+                    if fabric == "shirt":
+                        press(o, keep)
+                mat = flesh.wool(base, nor, bump, c.get("tint") if i is not None else (0.5, 0.3, 0.35), fabric, dye)
+        o.data.materials.append(mat)
+    rig.name = rig.data.name = name + ".rig"
+    move(rig, coll)
+    tmp = tempfile.mkdtemp(prefix="people-")
+    shrink(tmp)
+    path = os.path.join(out, name + ".blend")
+    bpy.data.libraries.write(path, {coll}, compress=True)
+    st = coll.objects.get(f"{name}.strands")
+    return {"mb": round(os.path.getsize(path) / 1e6, 1), "hairs": len(st.data.curves) if st else 0, "parts": {p: len(o.data.vertices) for p, o in parts.items()}}
+
+
+def keep_trousers(o):
+    """The trousers that come with a shirt don't take its colour. Gives back which points are theirs."""
+    import numpy as np
+
+    from studio import cloth
+
+    me = o.data
+    keep = np.zeros(len(me.loops), np.float32)
+    # each piece the pattern was cut from is one patch of the picture; trousers reach the feet
+    vert, uv = np.empty(len(me.loops), np.int32), np.empty(len(me.loops) * 2, np.float32)
+    me.loops.foreach_get("vertex_index", vert)
+    me.uv_layers.active.data.foreach_get("uv", uv)
+    _, node = np.unique(np.column_stack([vert, np.round(uv.reshape(-1, 2) * 4096)]), axis=0, return_inverse=True)
+    node = node.reshape(-1)
+    links = np.array([(node[p.loop_start], node[k]) for p in me.polygons for k in p.loop_indices])
+    lab = cloth._islands(node.max() + 1, links)[node]
+    z = cloth._co(me)[vert, 2]
+    for i in np.unique(lab):
+        if z[lab == i].min() < z.min() + 0.4 * (z.max() - z.min()):
+            keep[lab == i] = 1.0
+    me.attributes.new("undyed", "FLOAT", "CORNER").data.foreach_set("value", keep)
+    theirs = np.zeros(len(me.vertices), bool)
+    theirs[vert[keep > 0]] = True
+    return theirs
+
+
+def press(o, keep):
+    """Irons a shirt that was modelled with folds: every fold goes, the shape stays. Not its collar, cuffs and belt."""
+    import numpy as np
+
+    from studio import cloth
+
+    me = o.data
+    x, edges = cloth._co(me).astype(np.float64), cloth._edges(me)
+    n, top = len(x), x[:, 2].max()
+    still = keep | ((np.abs(x[:, 0]) < 0.135) & (x[:, 2] > top - 0.20))
+    still[cloth._rim(me)] = True
+    i, j = edges.T
+    for _ in range(2):  # and what is next to them
+        near = still.copy()
+        near[i[still[j]]] = near[j[still[i]]] = True
+        still = near
+    count = np.maximum(1, np.bincount(np.concatenate([i, j]), minlength=n))[:, None]
+    for k in range(160):  # smoothing in and out by turns takes the folds and leaves the size
+        mean = np.zeros_like(x)
+        np.add.at(mean, i, x[j])
+        np.add.at(mean, j, x[i])
+        step = (0.6 if k % 2 == 0 else -0.615) * (mean / count - x)
+        step[still] = 0
+        x += step
+    me.vertices.foreach_set("co", x.astype(np.float32).ravel())
+    me.update()
+
+
+def work(file):
+    """People for one film, from a job file; answers in done.json as the other scripts do."""
+    from studio import load, looks
+
+    with open(file, encoding="utf-8") as fh:
+        job = json.load(fh)
+    out = job["out_dir"]
+    with open(os.path.join(out, "state.json"), "w", encoding="utf-8") as fh:
+        json.dump({"pid": os.getpid()}, fh)
+    try:
+        load.turn()
+        made = main(out, None, {p["id"]: looks.recipe(p["look"], p["seed"]) for p in job["people"]}, patient=True)
+        done = {"ok": True, "people": {k: {"ok": "error" not in v, "error": v.get("error")} for k, v in made.items()}}
+    except Exception as e:
+        traceback.print_exc()
+        done = {"ok": False, "error": f"{type(e).__name__}: {e}"[:600]}
+    with open(os.path.join(out, "done.json.tmp"), "w", encoding="utf-8") as fh:
+        json.dump(done, fh)
+    os.replace(os.path.join(out, "done.json.tmp"), os.path.join(out, "done.json"))
 
 
 def expressions(body, parts, faces, HumanService, TargetService):
@@ -288,6 +394,9 @@ def shrink(tmp):
 
 if __name__ == "__main__":
     a = sys.argv[sys.argv.index("--") + 1 :]
+    if len(a) == 1:
+        work(a[0])
+        os._exit(0)
     try:
         r = {"ok": True, "made": main(os.path.abspath(a[1]), a[2:])}
     except Exception:

@@ -602,9 +602,9 @@ def street(s, period="modern"):
     city.street(s, period, 0.0 if s.mood in ("day", "late sun") else 0.4)
 
 
-from . import places  # noqa: E402  (it uses the builders above)
+from . import places, rooms  # noqa: E402  (they use the builders above)
 
-SETS = {f.__name__: f for f in (street, office, interview, boardroom, warehouse, factory, shop, lab, archive, home, evidence, places.bank, places.hangar, places.apron, places.farm)}
+SETS = {f.__name__: f for f in (street, office, interview, boardroom, warehouse, factory, shop, lab, archive, home, evidence, places.bank, places.hangar, places.apron, places.farm, rooms.room)}
 
 OUTDOORS = {"street", "apron", "farm", "open"}
 
@@ -620,13 +620,13 @@ MODELS = {  # fetched together before the set is built
 }
 
 
-def build(name, seed=0, period=None, mood="lamp light"):
+def build(name, seed=0, period=None, mood="lamp light", plan=None):
     if name not in SETS:
         raise KeyError(f"no set called '{name}'; known: {', '.join(SETS)}")
     assets.prefetch(models=MODELS.get(name, ()))
     s = Set(name, seed, mood)
     _pal.clear()
-    SETS[name](s, **({"period": period} if period else {}))
+    SETS[name](s, **({"period": period} if period else {}), **({"plan": plan} if name == "room" else {}))
     bpy.context.view_layer.update()
     log(f"set: {name}, {len(s.coll.objects)} objects")
     return s
@@ -656,7 +656,7 @@ def mood(s, name="lamp light", subject=None, cam=None, rim=True, people=()):
     if name not in MOODS:
         raise KeyError(f"no mood called '{name}'; known: {', '.join(MOODS)}")
     m = dict(MOODS[name])
-    if name == "day" and s.name in LIT_BY_DAY:
+    if name == "day" and (s.name in LIT_BY_DAY or getattr(s, "lit", False)):
         m["practical"], m["exposure"] = 1.0, 0.25
         for o in s.coll.objects:
             if o.type == "LIGHT" and o.name.startswith("Practical"):
@@ -673,7 +673,7 @@ def mood(s, name="lamp light", subject=None, cam=None, rim=True, people=()):
     if s.name in OUTDOORS:
         return _outdoors(s, name, m, subject, cam, only)
     sky, seen = m["sky"]
-    light.sky(s.outside if s.outside and "night" in sky else sky, 0.02 if m["window"] < 60 else 0.25, seen=seen / (0.02 if m["window"] < 60 else 0.25))
+    light.sky(getattr(s, "view", {}).get(name) or (s.outside if s.outside and "night" in sky else sky), 0.02 if m["window"] < 60 else 0.25, seen=seen / (0.02 if m["window"] < 60 else 0.25))
     big = max((w[1][0] * w[1][1] for w in s.windows), default=1)
     for i, (c, size, inward) in enumerate(s.windows):
         share = size[0] * size[1]

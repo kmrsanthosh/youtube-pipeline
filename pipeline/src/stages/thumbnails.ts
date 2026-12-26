@@ -130,6 +130,7 @@ export async function buildThumbScenes(ctx: StageContext, ideas: { n: number; id
   try {
     const maker = sceneMaker(ctx, bin, studio ?? undefined);
     const known = await maker.cast(usable.map((x) => x.staged));
+    await maker.people(usable.map((x) => x.staged));
     for (const x of usable) {
       // One moment, framed wide enough for the layout to crop, and lit like the film's own scenes.
       const opts = { frames: 1, fps: 30, width: 1920, height: 1080, seed: parseInt(sha256(store.id + x.n).slice(0, 6), 16) };

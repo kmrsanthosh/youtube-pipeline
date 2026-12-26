@@ -5,9 +5,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
-import { makeStudio, studioHash, type ModelRow, type SceneReport, type Studio, type UsedAsset } from "../adapters/scene-studio";
+import { canMakePeople, makeStudio, peopleHash, studioHash, type ModelRow, type SceneReport, type Studio, type UsedAsset } from "../adapters/scene-studio";
 import type { findBlender } from "../adapters/blender";
-import { SceneJudgeLlm, sceneScore, stagedProblem, stageSpec, thingKey, type Cast, type Finding, type SceneJudge, type SceneOpts } from "../checks/staged";
+import { elsewhere, modelled, ownProp, PeopleJudgeLlm, personKey, roomKey, SceneJudgeLlm, sceneScore, stagedProblem, stageSpec, thingKey, type Cast, type Finding, type SceneJudge, type SceneOpts } from "../checks/staged";
 import { wrongCard } from "../core/gpu";
 import { stopsTheRun } from "../core/llm-call";
 import { log } from "../core/log";
@@ -16,7 +16,7 @@ import { loadPrompt } from "../core/prompts";
 import type { StageContext } from "../core/runner";
 import { sha256 } from "../core/store";
 import type { ContentPart } from "../ports/llm";
-import type { LedgerEntry, Staged } from "../schemas";
+import type { LedgerEntry, Look, Room, Staged } from "../schemas";
 
 const CASTING = "scenes3d/casting.json";
 /** Models pictured for each thing, and things shown in one question. */
@@ -25,6 +25,19 @@ const PER_CALL = 4;
 /** Searches for one thing: the planner's wordings, then better ones. */
 const SEARCHES = 2;
 const LOOK_MINUTES = 12;
+const PEOPLE = "scenes3d/people.json";
+const ROOMS = "scenes3d/rooms.json";
+/** Tries for one person, and people judged in one question. */
+const TRIES = 2;
+const FACES_PER_CALL = 3;
+const PERSON_MINUTES = 4;
+/** Somebody of the film: how they look, and the file they are in. Null: nobody could be made, the standing cast plays them. */
+interface Player {
+  look: Look;
+  file: string | null;
+  /** What they were made from and with; another value means they are made again. */
+  made: string;
+}
 const TEST_MINUTES = 15;
 
 export const CastingLlm = z.object({
@@ -56,10 +69,11 @@ export interface TestedScene {
   findings: Finding[];
 }
 
-type Thing = Staged["things"][number];
+type Thing = ReturnType<typeof modelled>[number];
 type Bin = NonNullable<ReturnType<typeof findBlender>>;
 
-export function sceneMaker(ctx: StageContext, bin: Bin, studio: Studio = makeStudio(bin)) {
+export function sceneMaker(ctx: StageContext, bin: Bin, given?: Studio) {
+  const studio = given ?? makeStudio(bin);
   const { store, config } = ctx;
   const root = path.resolve(ctx.dataRoot, "data", "blender-cache");
   const gpu = config.gpu.require;
@@ -75,12 +89,15 @@ export function sceneMaker(ctx: StageContext, bin: Bin, studio: Studio = makeStu
     return { type: "image", mediaType: "image/jpeg", base64: fs.readFileSync(out).toString("base64") };
   };
 
+  /** Searched for in every wording and not found: not searched for again in this run. */
+  const nowhere = new Set<string>();
+
   /** A model for every thing the scenes need, chosen from pictures. What is chosen is kept for the whole film. */
   const cast = async (scenes: Staged[], not: Map<string, string[]> = new Map()): Promise<Map<string, Cast>> => {
     const known = new Map(Object.entries(store.has(CASTING) ? store.readJson<Record<string, Cast>>(CASTING) : {}));
     for (const k of not.keys()) known.delete(k);
     let open = new Map<string, Thing>();
-    for (const t of scenes.flatMap((s) => s.things)) if (!known.has(thingKey(t))) open.set(thingKey(t), t);
+    for (const t of scenes.flatMap(modelled)) if (!known.has(thingKey(t)) && !nowhere.has(thingKey(t))) open.set(thingKey(t), t);
     for (let round = 1; round <= SEARCHES && open.size; round++) {
       const keys = [...open.keys()];
       const dir = store.path(`scenes3d/casting/${sha256(JSON.stringify([keys, [...open.values()].map((t) => t.find)])).slice(0, 10)}`);
@@ -109,20 +126,128 @@ export function sceneMaker(ctx: StageContext, bin: Bin, studio: Studio = makeStu
             const metres = a.metres > 0 && a.metres / open.get(k)!.metres < 5 && open.get(k)!.metres / a.metres < 5 ? a.metres : open.get(k)!.metres;
             known.set(k, { model: { uid, name, author, license, path: file, faces }, front: ((Math.max(1, Math.min(4, a.front)) - 1) * 90) % 360, metres, tall: h > Math.max(w, d) });
           } else if (a?.find?.length) next.set(k, { ...open.get(k)!, find: a.find });
-          else log.warn(`scenes3d: no model of "${open.get(k)!.id}" would do${a?.why ? `: ${a.why}` : ""}`);
+          else nowhere.add(k), log.warn(`scenes3d: no model of "${open.get(k)!.id}" would do${a?.why ? `: ${a.why}` : ""}`);
         }
         store.writeJson(CASTING, Object.fromEntries(known));
       }
       open = next;
     }
-    for (const t of open.values()) log.warn(`scenes3d: no usable model of "${t.id}" was found`);
+    for (const [k, t] of open) {
+      nowhere.add(k);
+      log.warn(`scenes3d: no usable model of "${t.id}" was found`);
+    }
     return known;
   };
 
-  const spec = (staged: Staged, known: Map<string, Cast>, o: SceneOpts) => stageSpec(staged, known, o);
+  const players = () => (store.has(PEOPLE) ? store.readJson<Record<string, Player>>(PEOPLE) : {});
+  const rooms = () => (store.has(ROOMS) ? store.readJson<Record<string, Room>>(ROOMS) : {});
+  const files = () => new Map(Object.entries(players()).flatMap(([k, p]) => (p.file && fs.existsSync(store.path(p.file)) ? [[k, path.resolve(store.path(p.file))] as const] : [])));
+
+  /** The people of these scenes, made for this film, each looked at before they play. Who has been made stays the same person to the end of the film. */
+  const people = async (scenes: Staged[]): Promise<void> => {
+    if (!config.blender.newPeople) return;
+    const all = players();
+    const code = peopleHash();
+    const madeFrom = (k: string, look: Look) => sha256(JSON.stringify([store.id, k, look, code])).slice(0, 16);
+    let open = new Map<string, { look: Look; face: number }>();
+    for (const p of scenes.flatMap((s) => s.people)) {
+      const k = personKey(p);
+      const had = all[k];
+      if (open.has(k) || (had && had.made === madeFrom(k, had.look) && (!had.file || fs.existsSync(store.path(had.file))))) continue;
+      open.set(k, { look: had?.look ?? p.look, face: 1 });
+    }
+    if (!open.size) return;
+    if (!given && !canMakePeople()) return void log.warn("scenes3d: the generator for people isn't installed (scenes3d/README.md); the standing cast plays them");
+    const keep = (k: string, look: Look, file: string | null) => {
+      all[k] = { look, file, made: madeFrom(k, look) };
+      store.writeJson(PEOPLE, all);
+    };
+    const folder = store.path("scenes3d/people");
+    const second = new Map<string, { look: Look; file: string }>(); // passable, in case the next try is no better
+    for (let round = 1; round <= TRIES && open.size; round++) {
+      log.info(`scenes3d: making ${[...open.keys()].join(", ")}`);
+      const job = [...open].map(([k, x]) => ({ who: k, look: x.look, id: `${sha256(k).slice(0, 6)}-${sha256(JSON.stringify([store.id, k, x, code])).slice(0, 12)}`, seed: `${store.id} ${k} ${x.face}` }));
+      const made = await checked("make_people.py", { people: job.map(({ id, look, seed }) => ({ id, look, seed })) }, folder, { timeoutMs: (2 + PERSON_MINUTES * job.length) * 60_000 });
+      if (!made.ok) return void log.warn(`scenes3d: nobody could be made, the standing cast plays them: ${made.error}`);
+      const here = job.filter((j) => {
+        const ok = made.people?.[j.id]?.ok;
+        const best = second.get(j.who);
+        if (!ok && best) keep(j.who, best.look, best.file);
+        else if (!ok) {
+          log.warn(`scenes3d: ${j.who} could not be made: ${made.people?.[j.id]?.error ?? "no answer"}`);
+          keep(j.who, j.look, null);
+        }
+        return ok;
+      });
+      const shown: { who: string; look: Look; file: string; pictures: ContentPart[] }[] = [];
+      for (const j of here) {
+        const file = `scenes3d/people/${j.id}.blend`;
+        const pictures: ContentPart[] = [];
+        for (const [shot, pose] of [["full", "stand relaxed"], ["close", "stand"]] as const) {
+          const dir = path.join(folder, `${j.id}-${shot}`);
+          const r = await checked("make_scene.py", { kind: "scene", place: "studio", mood: "day", things: [], people: [{ cast: j.who, look: j.look, file: path.resolve(store.path(file)), pose, face: "calm" }], camera: { on: "people", shot, angle: 20, eye: "eye", move: "static" }, frames: 1, fps: 24, width: shot === "full" ? 1280 : 960, height: 960, seed: 7, profile: "preview", stills: [1], gpu }, dir, { timeoutMs: TEST_MINUTES * 60_000 });
+          if (r.ok) pictures.push(await jpeg(path.join(dir, "still_1.png"), 720));
+          else log.warn(`scenes3d: no picture of ${j.who}: ${r.error}`);
+        }
+        if (pictures.length === 2) shown.push({ who: j.who, look: j.look, file, pictures });
+        else keep(j.who, second.get(j.who)?.look ?? j.look, second.get(j.who)?.file ?? null); // who can't be shown alone would spoil a scene
+      }
+      const next = new Map<string, { look: Look; face: number }>();
+      for (let i = 0; i < shown.length; i += FACES_PER_CALL) {
+        const group = shown.slice(i, i + FACES_PER_CALL);
+        const input: ContentPart[] = group.flatMap((g, n) => [{ type: "text" as const, text: `Person ${n + 1}: "${g.who}". Asked for: ${JSON.stringify(g.look)}` }, ...g.pictures]);
+        let said: z.infer<typeof PeopleJudgeLlm>["people"] = [];
+        try {
+          said = (await ctx.llm.json({ role: "visual_planner", label: `scenes3d.people ${round}.${i / FACES_PER_CALL + 1}`, system: loadPrompt(ctx.root, "people-judge").text, input: [...input, { type: "text", text: `Judge ${group.map((g, n) => `${n + 1}. ${g.who}`).join("; ")}, in this order, one entry for each.` }], output: { name: "people_judge", schema: PeopleJudgeLlm } })).people;
+        } catch (e) {
+          if (stopsTheRun(e)) throw e;
+          log.warn(`scenes3d: nobody could look at the new people (${(e as Error).message.slice(0, 160)})`);
+        }
+        for (const [n, g] of group.entries()) {
+          const a = said[n];
+          if (a?.verdict === "passable" && !second.has(g.who)) second.set(g.who, g);
+          const best = second.get(g.who);
+          if (!a || a.verdict === "good") keep(g.who, g.look, g.file);
+          else if (round < TRIES) next.set(g.who, { look: a.look ?? g.look, face: round + 1 });
+          else if (best) {
+            log.info(`scenes3d: ${g.who} is passable (${a.problem})`);
+            keep(g.who, best.look, best.file);
+          } else {
+            log.warn(`scenes3d: ${g.who} isn't good enough (${a.problem}); somebody of the standing cast plays them`);
+            keep(g.who, g.look, null);
+          }
+        }
+      }
+      open = next;
+    }
+  };
+
+  /** People and rooms that the film has shown already stay as they were. */
+  const settled = (s: Staged): Staged => {
+    const [who, where] = [players(), rooms()];
+    return { ...s, room: s.place === "room" && s.room ? (where[roomKey(s.room)] ?? s.room) : null, people: s.people.map((p) => ({ ...p, look: who[personKey(p)]?.look ?? p.look })) };
+  };
+
+  const spec = (staged: Staged, known: Map<string, Cast>, o: SceneOpts) => stageSpec(staged, known, o, files());
+
+  /** The scene, tested. When a room made for it doesn't come out well, the furnished place nearest to it is tried. */
+  const test = async (item: SceneItem, known: Map<string, Cast>): Promise<TestedScene | null> => {
+    const staged = settled(item.staged);
+    const first = await tryOut({ ...item, staged }, known);
+    if (first?.staged.place === "room" && first.staged.room) store.writeJson(ROOMS, { [roomKey(first.staged.room)]: first.staged.room, ...rooms() });
+    if (first || staged.place !== "room") return first;
+    log.info(`scenes3d: ${item.id}: the room "${staged.room!.name}" didn't come out well; it is set in the ready-made ${staged.room!.like}`);
+    return tryOut({ ...item, id: `${item.id}-ready`, staged: elsewhere(staged) }, known).then((t) => t && { ...t, item });
+  };
+
+  const standIns = (s: Staged) => {
+    const made = files();
+    const who = s.people.filter((p) => !made.has(personKey(p))).map((p) => p.who);
+    return who.length ? `\n\nPlayed by the nearest person there is, so their age, hair and clothes differ from the description; judge only whether they fit the story: ${who.join(", ")}` : "";
+  };
 
   /** Three quick pictures of the scene, judged; the description is improved while that helps. */
-  const test = async (item: SceneItem, known: Map<string, Cast>): Promise<TestedScene | null> => {
+  const tryOut = async (item: SceneItem, known: Map<string, Cast>): Promise<TestedScene | null> => {
     let staged = item.staged;
     let best: TestedScene | null = null;
     const last = item.opts.frames;
@@ -149,7 +274,7 @@ export function sceneMaker(ctx: StageContext, bin: Bin, studio: Studio = makeStu
           input: [
             { type: "text", text: `${last > 1 ? `One held moment that the camera moves through in ${(last / item.opts.fps).toFixed(1)} seconds: near the start, the middle, near the end.` : "One picture, for a thumbnail."}` },
             ...(await Promise.all(stills.map((f) => jpeg(path.join(dir, `still_${f}.png`), 960)))),
-            { type: "text", text: `Only now, what it is for:\n${item.about}\n\nThe description it was built from:\n${JSON.stringify(staged)}\n\nThe models in it: ${staged.things.map((t) => `${t.id} = ${known.get(thingKey(t))?.model.name ?? "left out, none was found"}`).join("; ") || "none"}\n\nWhat the engine measured:\n${findings.map((f) => `- ${f.what}: ${f.why}`).join("\n") || "- no faults"}` },
+            { type: "text", text: `Only now, what it is for:\n${item.about}\n\nThe description it was built from:\n${JSON.stringify(staged)}\n\nThe models in it: ${modelled(staged).map((t) => `${t.id} = ${known.get(thingKey(t))?.model.name ?? "left out, none was found"}`).join("; ") || "none"}${staged.things.some(ownProp) ? `\nMade by the engine itself: ${staged.things.filter(ownProp).map((t) => t.id).join(", ")}` : ""}${standIns(staged)}\n\nWhat the engine measured:\n${findings.map((f) => `- ${f.what}: ${f.why}`).join("\n") || "- no faults"}` },
           ],
           output: { name: "scene_judge", schema: SceneJudgeLlm },
         });
@@ -163,13 +288,17 @@ export function sceneMaker(ctx: StageContext, bin: Bin, studio: Studio = makeStu
       if (!best || (score ?? 0) > (best.score ?? 0)) best = now;
       store.writeJson(`scenes3d/tests/${item.id}-${round + 1}/review.json`, { score, parts: judge ? sceneScore(judge.scores, findings).parts : null, judge, findings, staged });
       if (!judge || (score! >= config.blender.goodScore && !blocked) || round === config.blender.reviewRounds) break;
-      const wrong = judge.recast.flatMap((id) => staged.things.filter((t) => t.id === id && known.has(thingKey(t))));
-      const why = judge.better ? stagedProblem(judge.better) : null;
+      // What stands in a room that the film has shown already stays there.
+      const open = staged.room && rooms()[roomKey(staged.room)] ? { ...staged, room: null } : staged;
+      const wrong = judge.recast.flatMap((id) => modelled(open).filter((t) => t.id === id && known.has(thingKey(t))));
+      const better = judge.better && settled(judge.better);
+      const why = better ? stagedProblem(better) : null;
       if (why) log.info(`scenes3d: ${item.id}: the improved description can't be built: ${why}`);
-      if ((!judge.better || why) && !wrong.length) break;
-      if (judge.better && !why) staged = judge.better;
+      if ((!better || why) && !wrong.length) break;
+      if (better && !why) staged = better;
+      await people([staged]); // it may have brought somebody new
       if (wrong.length) known = await cast([staged], new Map(wrong.map((t) => [thingKey(t), [known.get(thingKey(t))!.model.uid]])));
-      else if (staged.things.some((t) => !known.has(thingKey(t)))) known = await cast([staged]);
+      else if (modelled(staged).some((t) => !known.has(thingKey(t)) && !nowhere.has(thingKey(t)))) known = await cast([staged]);
     }
     if (best && best.score !== null && best.score < config.blender.leastScore) {
       log.warn(`scenes3d: ${item.id} scores ${best.score.toFixed(1)} of 10 at best, below ${config.blender.leastScore}: ${best.judge?.problems.map((p) => p.problem).join(" ").slice(0, 300)}`);
@@ -212,7 +341,7 @@ export function sceneMaker(ctx: StageContext, bin: Bin, studio: Studio = makeStu
     return JSON.parse(fs.readFileSync(path.join(dir, "report.json"), "utf8")) as SceneReport;
   };
 
-  return { cast, test, film, picture };
+  return { cast, people, test, film, picture };
 }
 
 /** Downloaded models are only borrowed: they are fetched again if a scene is ever made again. */

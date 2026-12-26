@@ -212,6 +212,32 @@ def paint(color="#64819A", rough=0.45, edge=0.35, under="#7C7A75", grime=0.4, du
 
 
 @cached
+def wall_paint(color="#CDBF9F", age=0.3):
+    """Emulsion on a plastered wall: the roller's fine grain, a hand's unevenness, a little yellowing with age."""
+    m, n, b = blank("wall paint")
+    v = n.objvec()
+    c = n.mix(n.ramp(n.noise(v, 0.55, 5, 0.6), 0.3, 0.75, 0, 0.25 + 0.4 * age), color, tuple(x * k for x, k in zip(lin(color)[:3], (0.84, 0.80, 0.72))))
+    c = n.mix(n.ramp(n.noise(v, 14, 4), 0.35, 0.7, 0, 0.10), c, tuple(x * 0.8 for x in lin(color)[:3]))
+    nor = n.bump(n.noise(v, 2.6, 3), 0.10, 0.01)
+    finish(n, b, c, n.ramp(n.noise(v, 6, 5), 0.3, 0.7, 0.62, 0.78), n.bump(n.noise(v, 420, 2), 0.12, 0.0006, nor), 0.0, "#888888", 0.12 * age, 0.0)
+    return m
+
+
+@cached
+def wall_tiles(color="#DAD8CE", wide=0.15, high=0.075):
+    """Glazed wall tiles laid like bricks, in grey grout."""
+    m, n, b = blank("wall tiles")
+    uv = n.t.nodes.new("ShaderNodeTexCoord").outputs["UV"]
+    k = lin(color)[:3]
+    br = n.n("ShaderNodeTexBrick", Vector=uv, Scale=1.0, Color1=(*k, 1), Color2=(*(0.86 * x for x in k), 1), Mortar=(0.16, 0.155, 0.145, 1), **{"Mortar Size": 0.0025, "Mortar Smooth": 0.3, "Brick Width": wide, "Row Height": high})
+    v = n.objvec()
+    joint = br.outputs["Fac"]
+    nor = n.bump(n.math("SUBTRACT", 1, joint), 0.5, 0.0015, n.bump(n.noise(v, 9, 2), 0.05, 0.004))
+    finish(n, b, br.outputs["Color"], n.math("ADD", n.math("MULTIPLY", joint, 0.6), n.ramp(n.noise(v, 7, 5), 0.3, 0.7, 0.08, 0.2)), nor, 0.0, "#888888", 0.15, 0.0)
+    return m
+
+
+@cached
 def metal(kind="steel", rough=0.32, brushed=0.0, grime=0.3, dust=0.0, edge=0.0):
     """Bare metal: steel, aluminium, brass, copper, gold, chrome, iron. brushed: 0..1."""
     base = {"steel": "#A7A9AC", "aluminium": "#D5D8DB", "brass": "#C9A227", "copper": "#C97B4A", "gold": "#E2B04A", "chrome": "#E8EAEC", "iron": "#5B5A59", "gunmetal": "#3E4246", "titanium": "#8F8A84"}[kind]

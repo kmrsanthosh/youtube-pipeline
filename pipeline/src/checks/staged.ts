@@ -1,13 +1,17 @@
 // Staged scenes: what the planner may ask Blender for, turned into the description that
 // scenes3d/studio/stage.py builds, and how a finished scene is scored.
 import { z } from "zod";
-import { StagedLlm, type Staged } from "../schemas";
+import { LookLlm, StagedLlm, type Look, type Room, type Staged } from "../schemas";
 
 export const MAX_THINGS = 6;
 export const MAX_PEOPLE = 4;
 const MOST_COPIES = 60;
 /** Furniture that places bring along: a thing may stand on it. */
 const FURNITURE: Partial<Record<Staged["place"], string[]>> = { studio: ["table"], office: ["desk"], interview: ["table"], boardroom: ["table"], shop: ["counter"], lab: ["bench"], archive: ["table"], home: ["table"], factory: ["bench"], bank: ["counter"], evidence: ["table"] };
+const CENTRES: Partial<Record<Room["centre"], string>> = { desk: "desk", table: "table", "long table": "table", counter: "counter", bench: "bench" };
+const MAX_PIECES = 6;
+/** What stands in the place already, by the names a thing may be put on. */
+const furniture = (s: Staged): string[] => (s.place === "room" ? [CENTRES[s.room?.centre ?? "nothing"]].flatMap((x) => (x ? [x] : [])) : (FURNITURE[s.place] ?? []));
 
 /** Why a staged scene can't be built as described, or null. */
 export function stagedProblem(s: Staged): string | null {
@@ -16,12 +20,21 @@ export function stagedProblem(s: Staged): string | null {
   if (ids.length > MAX_THINGS) return `at most ${MAX_THINGS} things`;
   if (s.people.length > MAX_PEOPLE) return `at most ${MAX_PEOPLE} people`;
   if (new Set(ids).size !== ids.length) return "every thing needs an id of its own";
+  if (s.place === "room" && !s.room) return "place room needs the description of the room";
+  if (s.place === "room") {
+    if (!s.room!.name.trim()) return "the room needs a name";
+    if (s.room!.along.length > MAX_PIECES) return `at most ${MAX_PIECES} pieces along the walls of a room`;
+    const odd = s.room!.along.find((t) => !t.id.trim() || !t.find.some((f) => f.trim()) || !(t.metres >= 0.05 && t.metres <= 8));
+    if (odd) return `the piece "${odd.id}" of the room needs an id, wordings to find it by and a real size`;
+  }
+  if (s.people.some((p) => !p.who.trim())) return "every person needs a word for who they are";
+  const there = furniture(s);
   for (const [i, t] of s.things.entries()) {
     const before = ids.slice(0, i);
     if (!t.id.trim() || !t.find.some((f) => f.trim())) return "every thing needs an id and wordings to find it by";
     if (!(t.metres >= 0.01 && t.metres <= 600)) return `${t.id}: ${t.metres} metres is not a real size`;
     if (t.count < 1 || t.count > MOST_COPIES) return `${t.id}: count must be 1 to ${MOST_COPIES}`;
-    if (t.on && !before.includes(t.on) && t.on !== "rails" && !FURNITURE[s.place]?.includes(t.on)) return `${t.id} stands on "${t.on}", which is neither an earlier thing nor furniture of the ${s.place}${FURNITURE[s.place] ? ` (${FURNITURE[s.place]!.join(", ")})` : ""}`;
+    if (t.on && !before.includes(t.on) && t.on !== "rails" && !there.includes(t.on)) return `${t.id} stands on "${t.on}", which is neither an earlier thing nor furniture of the ${s.place}${there.length ? ` (${there.join(", ")})` : ""}`;
     if (t.beside && !before.includes(t.beside)) return `${t.id} stands beside "${t.beside}", which is not an earlier thing`;
     if (t.does === "fly" && s.place !== "air") return `${t.id} can only fly in the air`;
     if (t.does === "apart" && s.place !== "studio") return `${t.id} can only be shown opened in the studio`;
@@ -34,7 +47,7 @@ export function stagedProblem(s: Staged): string | null {
   if (on === "people" && !s.people.length) return "the camera looks at people, and there are none";
   if (s.camera.shot === "over the shoulder" && s.people.length < 2) return "over the shoulder needs two people";
   if (to && !ids.includes(to)) return `the focus moves to "${to}", which is not in the scene`;
-  const lost = s.people.flatMap((p) => [p.beside, p.faces]).find((x) => x && !ids.includes(x) && !FURNITURE[s.place]?.includes(x));
+  const lost = s.people.flatMap((p) => [p.beside, p.faces]).find((x) => x && !ids.includes(x) && !there.includes(x));
   return lost ? `somebody stands by or faces "${lost}", which is not in the scene` : null;
 }
 
@@ -48,7 +61,33 @@ export interface Cast {
 }
 
 /** Things asked for in the same words are the same model, in every shot of the film. */
-export const thingKey = (t: Staged["things"][number]) => [t.id, ...t.find].join("|").toLowerCase().replace(/\s+/g, " ").trim();
+export const thingKey = (t: { id: string; find: string[] }) => [t.id, ...t.find].join("|").toLowerCase().replace(/\s+/g, " ").trim();
+
+const plain = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+/** Somebody called the same is the same person in every shot of the film; so is a room. */
+export const personKey = (p: { who: string }) => plain(p.who);
+export const roomKey = (r: { name: string }) => plain(r.name);
+
+/** What no library has, and the engine makes itself: paper, by the last word of what it is called. */
+export const ownProp = (t: { id: string }): "papers" | "folder" | "money" | null => {
+  const word = plain(t.id).split(" ").at(-1)!;
+  if (/^(contracts?|papers?|letters?|documents?|agreements?|pages?|memos?|invoices?|receipts?|telegrams?|reports?)$/.test(word)) return "papers";
+  if (/^(folders?|files?|dossiers?)$/.test(word)) return "folder";
+  return /^(money|cash|banknotes?|dollars)$/.test(word) ? "money" : null;
+};
+
+/** Everything a scene needs a model for. */
+export const modelled = (s: Staged) => [...s.things.filter((t) => !ownProp(t)), ...(s.place === "room" ? (s.room?.along ?? []) : [])];
+
+/** The same scene in the furnished place nearest to the room that was asked for. */
+export function elsewhere(s: Staged): Staged {
+  if (s.place !== "room" || !s.room) return s;
+  const [was, place] = [furniture(s)[0], s.room.like];
+  const now = FURNITURE[place]?.[0] ?? null;
+  const ids = s.things.map((t) => t.id);
+  const move = (x: string | null) => (x && x === was && !ids.includes(x) ? now : x);
+  return { ...s, place, room: null, things: s.things.map((t) => ({ ...t, on: move(t.on) })), people: s.people.map((p) => ({ ...p, beside: move(p.beside), faces: move(p.faces) })) };
+}
 
 export interface SceneOpts {
   frames: number;
@@ -60,25 +99,24 @@ export interface SceneOpts {
   space?: "left" | "right" | null;
 }
 
-/** The description for scenes3d/studio/stage.py. Things without a model are left out; null when the one the shot is about has none. */
-export function stageSpec(s: Staged, cast: Map<string, Cast>, o: SceneOpts): Record<string, unknown> | null {
-  const there = s.things.filter((t) => cast.has(thingKey(t)));
+/** The description for scenes3d/studio/stage.py. Things without a model are left out; null when the one the shot is about has none. `people`: the files of those made for this film; the engine takes the nearest of its own cast for the others. */
+export function stageSpec(s: Staged, cast: Map<string, Cast>, o: SceneOpts, people: Map<string, string> = new Map()): Record<string, unknown> | null {
+  const there = s.things.filter((t) => ownProp(t) || cast.has(thingKey(t)));
   const ids = new Set(there.map((t) => t.id));
-  const lead = /^(people|person \d)$/.test(s.camera.on) ? null : s.camera.on === "all" ? s.things[0]?.id : s.camera.on;
+  const lead = /^(people|person \d)$/.test(s.camera.on) ? null : s.camera.on === "all" ? (s.people.length ? null : s.things[0]?.id) : s.camera.on;
   if (lead && !ids.has(lead)) return null;
   const things: Record<string, unknown>[] = [];
   for (const t of there) {
+    const own = ownProp(t);
     const c = cast.get(thingKey(t))!;
     if (t.on === "rails" && !things.some((x) => x.own === "railway")) things.push({ id: "rails", own: "railway", exact: true });
     things.push({
       id: t.id,
-      model: c.model,
-      front: c.front,
-      [c.tall ? "tall" : "long"]: c.metres,
+      ...(own ? { own } : { model: c.model, front: c.front, [c.tall ? "tall" : "long"]: c.metres }),
       turn: t.turn,
       ...(t.on ? { on: ids.has(t.on) || !s.things.some((x) => x.id === t.on) ? t.on : undefined } : {}),
       ...(t.beside && ids.has(t.beside) ? { beside: t.beside, side: t.side } : {}),
-      ...(t.count > 1 ? { count: t.count, arrange: t.arrange } : {}),
+      ...(t.count > 1 && !own ? { count: t.count, arrange: t.arrange } : {}),
       ...(t.does !== "nothing" ? { does: t.does } : {}),
     });
   }
@@ -87,11 +125,26 @@ export function stageSpec(s: Staged, cast: Map<string, Cast>, o: SceneOpts): Rec
     kind: "scene",
     place: s.place,
     mood: s.mood,
+    ...(s.place === "room" && s.room
+      ? {
+          room: {
+            ...s.room,
+            along: s.room.along.flatMap((t) => {
+              const c = cast.get(thingKey(t));
+              return c ? [{ id: t.id, model: c.model, front: c.front, [c.tall ? "tall" : "long"]: c.metres, wall: t.wall, hangs: t.hangs, count: t.count }] : [];
+            }),
+            // Its shelves are filled alike in every shot, whoever is in it.
+            seed: [...roomKey(s.room)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 1_000_003, 7),
+          },
+        }
+      : {}),
     ...(s.place === "open" ? { ground: s.ground ?? "concrete" } : {}),
     ...(s.place === "air" ? { weather: cold ? "overcast" : "golden" } : {}),
     things,
     people: s.people.map((p) => ({
-      cast: p.cast,
+      cast: p.who,
+      look: p.look,
+      ...(people.has(personKey(p)) ? { file: people.get(personKey(p)) } : {}),
       pose: p.pose,
       face: p.face,
       // Furniture of the place is known to the engine by its name; a thing must have a model.
@@ -132,6 +185,17 @@ export const SceneJudgeLlm = z.object({
   recast: z.array(z.string()).describe("Ids of things whose model is wrong for the job, so another is looked for; otherwise empty"),
 });
 export type SceneJudge = z.infer<typeof SceneJudgeLlm>;
+
+/** Somebody made for the film, looked at before they are in any scene. */
+export const PeopleJudgeLlm = z.object({
+  people: z.array(z.object({
+    who: z.string(),
+    verdict: z.enum(["good", "passable", "bad"]).describe("good: a viewer would take them for a real person of this age, job and time. passable: something is off, but in a scene most viewers wouldn't notice. bad: broken, or plainly somebody else than was asked for"),
+    problem: z.string().describe("What is wrong, in a few words; empty when good"),
+    look: LookLlm.nullable().describe("When not good: the look to try instead, changed where the problem is. Null to try another face with the same look"),
+  })),
+});
+export type { Look };
 
 export interface Finding {
   level: "stop" | "fix" | "note";

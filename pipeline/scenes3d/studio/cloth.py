@@ -11,9 +11,10 @@ from mathutils.bvhtree import BVHTree
 from . import core
 
 HOLE = 0.08          # metres around: an opening smaller than this is closed
+SLIT = 0.34          # so is one smaller than this when it is long and thin, such as the edge of a pocket
 FINE = 60000         # a garment with fewer points than this is made finer first
 GAP = 0.0025         # metres between a garment and what it lies on
-ROOM = {"knit": 0.008}  # metres: a jumper is modelled skin-tight, so it is let out by this much
+ROOM = {"knit": 0.008, "trousers": 0.009}  # metres: a jumper and the plain trousers are modelled skin-tight, so they are let out by this much
 SLOPE = 0.05         # metres from its edge until it has all of that room
 RELIEF = 0.1         # what is left of the wrinkles in the pictures of the fabrics
 
@@ -56,8 +57,15 @@ def _rim(me):
     return np.unique(_edges(me)[uses == 1])
 
 
+def _slit(ring):
+    """Whether an opening is a slit: a round one is a third as wide as it is long around, a slit nearly half."""
+    around = sum(e.calc_length() for e in ring)
+    pts = np.array([v.co for e in ring for v in e.verts])
+    return around < SLIT and max(np.linalg.norm(pts - p, axis=1).max() for p in pts) > 0.42 * around
+
+
 def _mend(o):
-    """Closes the small holes of a garment, such as an open buttonhole: there is no skin behind them."""
+    """Closes the small holes of a garment, such as an open buttonhole or the edge of a pocket: there is no skin behind them."""
     import bmesh
 
     me = o.data
@@ -80,7 +88,7 @@ def _mend(o):
                     todo.remove(f)
                     ring.append(f)
                     ends += f.verts
-        if len(ring) > 2 and sum(e.calc_length() for e in ring) < HOLE and size[lab[ring[0].verts[0].index]] > 300:
+        if len(ring) > 2 and (sum(e.calc_length() for e in ring) < HOLE or _slit(ring)) and size[lab[ring[0].verts[0].index]] > 300:
             new += bmesh.ops.edgeloop_fill(bm, edges=ring)["faces"]
     if new:
         for layer in bm.loops.layers.uv.values():
@@ -183,12 +191,16 @@ def _under(w, v, over):
 
 
 def _outside(co, tree, gap):
-    """Moves what is inside a body to just outside of it."""
+    """Moves what is inside a body to just outside of it. What lies beside the edge of an opening in it isn't inside:
+    the nearest skin is then to its side, not over it."""
     out = co.copy()
     for i, p in enumerate(co):
         p = Vector(p)
         hit, no, _, _ = tree.find_nearest(p, 0.03)
-        if hit is not None and (p - hit).dot(no) < gap:
+        if hit is None:
+            continue
+        up, far = (p - hit).dot(no), (p - hit).length
+        if up < gap and (far < 2 * gap or -up > 0.5 * far):
             out[i] = hit + no * gap
     return out
 
@@ -253,7 +265,7 @@ def drape(person, log=core.log):
             fine = o.modifiers.new("Fine", "SUBSURF")
             fine.levels = fine.render_levels = 1
         me, cut = _still(o, o.name), _still(o, "cut", ("ARMATURE", "CORRECTIVE_SMOOTH"))
-        w = dict(part=k, old=o, me=me, cut=_co(cut), start=_co(me), kind=kind(person.cast, k), edges=_edges(me), rim=_rim(me))
+        w = dict(part=k, old=o, me=me, cut=_co(cut), start=_co(me), kind=o.get("fabric") or kind(person.cast, k), edges=_edges(me), rim=_rim(me))
         bpy.data.meshes.remove(cut)
         n = len(w["start"])
         w["now"], w["lab"] = _let_out(w).copy(), _islands(n, w["edges"])

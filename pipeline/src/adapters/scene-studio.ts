@@ -9,7 +9,10 @@ import type { Finding } from "../checks/staged";
 import { TEMPLATE_SCRIPT } from "./blender";
 
 const HOME = path.dirname(TEMPLATE_SCRIPT);
-export type StudioScript = "make_scene.py" | "look_models.py";
+export type StudioScript = "make_scene.py" | "look_models.py" | "make_people.py";
+/** The free generator that make_people.py uses, with its data: a Blender profile of its own (scenes3d/README.md). */
+const GENERATOR = path.join(HOME, "..", "data", "human-generator", "profile");
+export const canMakePeople = () => fs.existsSync(path.join(GENERATOR, "extensions"));
 
 export interface ModelRow {
   uid: string;
@@ -40,6 +43,8 @@ export interface StudioDone {
   /** look_models.py: what was found, by number. */
   models?: Record<string, { ok: boolean; thing?: string | null; row?: ModelRow; size?: [number, number, number]; error?: string }>;
   searchFailed?: string;
+  /** make_people.py: who could be made. */
+  people?: Record<string, { ok: boolean; error?: string | null }>;
 }
 export interface SceneReport {
   used: UsedAsset[];
@@ -76,6 +81,9 @@ export function studioHash(): string {
   return h.digest("hex");
 }
 
+/** Changes when people would come out differently. */
+export const peopleHash = () => createHash("sha256").update(studioHash() + fileHash(path.join(HOME, "make_people.py"))).digest("hex");
+
 export const makeStudio = (bin: { command: string; detached: boolean }): Studio => async (script, job, dir, o) => {
   // Absolute: Blender works from its own folder.
   const out = path.resolve(dir);
@@ -83,7 +91,8 @@ export const makeStudio = (bin: { command: string; detached: boolean }): Studio 
   const [done, state, file] = ["done.json", "state.json", "job.json"].map((f) => path.join(out, f)) as [string, string, string];
   for (const f of [done, state]) fs.rmSync(f, { force: true });
   fs.writeFileSync(file, JSON.stringify({ ...job, out_dir: out }, null, 1));
-  const child = spawn(bin.command, ["-b", "--factory-startup", "--python-exit-code", "1", "--python", path.join(HOME, script), "--", file], { windowsHide: true, stdio: "ignore" });
+  const people = script === "make_people.py"; // the only script that needs an add-on, from a profile that has nothing else in it
+  const child = spawn(bin.command, ["-b", ...(people ? [] : ["--factory-startup"]), "--python-exit-code", "1", "--python", path.join(HOME, script), "--", file], { windowsHide: true, stdio: "ignore", env: people ? { ...process.env, BLENDER_USER_RESOURCES: GENERATOR } : process.env });
   let failed: string | null = null;
   child.on("error", (e) => (failed = e.message));
   const started = Date.now();

@@ -286,10 +286,31 @@ export const POSES = ["stand", "shrug", "point", "cheer", "slump", "run"] as con
 
 // ---------- Scenes built in Blender (scenes3d/studio/stage.py) ----------
 /** Where a staged scene can happen: a built place, a landscape, or a bare stage. */
-export const PLACES = ["studio", "open", "air", "city", "street", "land desert", "land hills", "land lake", "land mountains", "land sea", "farm", "apron", "hangar", "office", "boardroom", "interview", "evidence", "archive", "home", "lab", "shop", "warehouse", "factory", "bank"] as const;
+export const PLACES = ["studio", "open", "air", "city", "street", "land desert", "land hills", "land lake", "land mountains", "land sea", "farm", "apron", "hangar", "office", "boardroom", "interview", "evidence", "archive", "home", "lab", "shop", "warehouse", "factory", "bank", "room"] as const;
 export const STAGE_MOODS = ["day", "late sun", "cold", "lamp light", "teal and amber", "red", "red and blue"] as const;
 export const GROUNDS = ["asphalt", "concrete", "grass", "soil", "sand", "snow", "cobbles"] as const;
-export const CAST = ["exec_navy", "exec_pinstripe", "exec_charcoal", "exec_brown", "man_shirt", "man_jacket", "clerk", "worker", "worker_young", "old_man", "detective", "woman_suit", "woman_trousers", "woman_cream", "woman_blouse", "old_woman"] as const;
+// What somebody made for the film looks like. The same words as in scenes3d/studio/looks.py; a test compares them.
+export const LOOK_SEXES = ["man", "woman"] as const;
+export const LOOK_ORIGINS = ["european", "african", "east asian", "south asian", "middle eastern", "latin american"] as const;
+export const LOOK_BUILDS = ["slim", "average", "strong", "heavy"] as const;
+export const LOOK_HAIR = ["short", "cropped", "slicked back", "long", "bob", "tied back", "bald"] as const;
+export const LOOK_HAIR_COLOURS = ["black", "dark brown", "brown", "blond", "greying", "grey", "white"] as const;
+export const LOOK_WEARS = ["suit and tie", "double-breasted suit", "dinner jacket", "shirt and trousers", "blouse and skirt", "striped shirt and jeans", "jacket and jeans", "t-shirt and trousers", "jumper and trousers", "top and long skirt", "dungarees"] as const;
+export const LOOK_COLOURS = ["charcoal", "black", "navy", "blue", "grey", "brown", "beige", "white", "dark green", "burgundy", "rust", "mustard", "teal"] as const;
+export const LOOK_EXTRAS = ["glasses", "stubble", "hat"] as const;
+// A room made for the film. The same words as in scenes3d/studio/plans.py.
+export const ROOM_FLOORS = ["parquet", "floorboards", "dark planks", "light wood", "carpet", "tiles", "terrazzo", "concrete", "worn concrete", "cobbles"] as const;
+export const ROOM_WALLS = ["painted", "plaster", "brick", "old brick", "concrete", "corrugated iron", "planks"] as const;
+export const ROOM_PAINTS = ["cream", "white", "grey", "pale green", "pale blue", "ochre", "dark green", "dark red", "navy", "brown"] as const;
+export const ROOM_LOWER = ["plain", "wood panels", "tiled", "painted band"] as const;
+export const ROOM_CEILINGS = ["plain", "beams", "iron roof"] as const;
+export const ROOM_WINDOWS = ["none", "small", "tall", "wide", "high strip", "factory", "glass wall"] as const;
+export const ROOM_LAMPS = ["hanging lamps", "strip lights", "desk lamp", "wall lights", "none"] as const;
+export const ROOM_CENTRES = ["desk", "table", "long table", "counter", "bench", "nothing"] as const;
+export const ROOM_WOODS = ["walnut", "oak", "dark wood", "worn wood", "plywood", "steel", "white"] as const;
+export const ROOM_SHELVES = ["none", "books", "files", "boxes", "goods"] as const;
+/** The furnished places inside a building: one of them stands in when a room can't be made. */
+export const READY_ROOMS = ["office", "boardroom", "interview", "evidence", "archive", "home", "lab", "shop", "warehouse", "factory", "bank"] as const;
 export const STAGE_FACES = ["calm", "stern", "worried", "tired", "eyes down", "slight smile", "shocked"] as const;
 export const STAGE_POSES = ["stand", "stand relaxed", "hands in pockets", "hands behind", "hands on hips", "arms crossed", "look down", "look back", "talk", "talk open", "point", "phone", "look at paper", "lean on desk", "bend over table", "handshake", "carry box", "stride", "run", "sit", "sit at desk", "think", "hands folded", "write", "type", "slump", "lean back", "sit talk"] as const;
 /** A scene is a moment held still: a thing just is there, hangs in the air, or is shown opened into its pieces. */
@@ -308,15 +329,57 @@ const StagedThing = z.object({
   arrange: z.enum(["row", "grid", "ring", "scatter"]).describe("How several stand; row for one"),
   does: z.enum(STAGE_ACTS).describe("How it is held in this moment. nothing: as it stands. fly: in the air, only in air. apart: a machine opened into its pieces, only in the studio"),
 });
+export const LookLlm = z.object({
+  sex: z.enum(LOOK_SEXES),
+  age: z.number().int().describe("Years, 20 to 90"),
+  from: z.enum(LOOK_ORIGINS).describe("Where their family is from, as fits the place and time of the story"),
+  build: z.enum(LOOK_BUILDS),
+  hair: z.enum(LOOK_HAIR).describe("bob and tied back: women. cropped, slicked back and bald: men"),
+  hairColour: z.enum(LOOK_HAIR_COLOURS),
+  wears: z.enum(LOOK_WEARS).describe("What somebody in this job wore then"),
+  colour: z.enum(LOOK_COLOURS).describe("Of the suit, shirt, jumper or dungarees; a dinner jacket and patterned clothes keep their own"),
+  extras: z.array(z.enum(LOOK_EXTRAS)).describe("Only what helps to tell them apart; mostly empty. hat: a man before about 1965"),
+});
+export type Look = z.infer<typeof LookLlm>;
 const StagedPerson = z.object({
-  cast: z.enum(CAST),
+  who: z.string().describe("Who this is in the story, in one to three plain words (founder, young cashier, investigator); never a name. The same person in another shot gets the same who and look"),
+  look: LookLlm,
   pose: z.enum(STAGE_POSES),
   beside: z.string().nullable().describe("A thing's id they stand by (in the studio also table), or null for a natural spot in the place"),
   faces: z.string().nullable().describe("A thing's id they look at, or null"),
   face: z.enum(STAGE_FACES).describe("What their face says"),
 });
+const RoomPiece = StagedThing.pick({ id: true, find: true, looks: true, metres: true }).extend({
+  wall: z.enum(["back", "left", "right"]).describe("The wall it stands against or hangs on; back is the one the camera sees most"),
+  hangs: z.boolean().describe("true: on the wall at eye level (picture, clock, sign); false: on the floor"),
+  count: z.number().int().describe("How many side by side, 1 to 8"),
+});
+export const RoomLlm = z.object({
+  name: z.string().describe("Two to four plain words (diner 1958, ministry office). The same room in another shot gets the same name and description"),
+  year: z.number().int().describe("The year it shows: the things on the desk and the wear follow it"),
+  width: z.number().describe("Metres from left to right, 3.2 to 24"),
+  depth: z.number().describe("Metres from the camera's side to the back wall, 3.6 to 30"),
+  height: z.number().describe("Metres, 2.4 to 9"),
+  floor: z.enum(ROOM_FLOORS),
+  walls: z.enum(ROOM_WALLS),
+  paint: z.enum(ROOM_PAINTS).describe("The colour of painted walls"),
+  lower: z.enum(ROOM_LOWER).describe("The lower part of the walls"),
+  ceiling: z.enum(ROOM_CEILINGS),
+  windows: z.enum(ROOM_WINDOWS),
+  windowsAt: z.enum(["left", "right"]),
+  blinds: z.boolean(),
+  door: z.boolean().describe("A door in the back wall"),
+  lamps: z.enum(ROOM_LAMPS),
+  centre: z.enum(ROOM_CENTRES).describe("The furniture in the middle, with its chairs. The first person listed takes the place behind it, the second the one before it"),
+  wood: z.enum(ROOM_WOODS).describe("What the furniture and shelves are made of"),
+  shelves: z.enum(ROOM_SHELVES).describe("Shelves along a wall, and what fills them"),
+  along: z.array(RoomPiece).describe("0 to 6 more pieces along the walls that make it this room and no other: models from the same library as things"),
+  like: z.enum(READY_ROOMS).describe("The furnished place nearest to it, used if it can't be built well"),
+});
+export type Room = z.infer<typeof RoomLlm>;
 export const StagedLlm = z.object({
   place: z.enum(PLACES),
+  room: RoomLlm.nullable().default(null).describe("place room only: the room to build; otherwise null"),
   mood: z.enum(STAGE_MOODS),
   ground: z.enum(GROUNDS).nullable().describe("open only: what the ground is; otherwise null"),
   things: z.array(StagedThing).describe("0 to 6 things, the one the shot is about first"),

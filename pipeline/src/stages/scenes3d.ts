@@ -26,14 +26,14 @@ const ownClip = (id: string, file: string, source: string, clip: string, today: 
 });
 
 /** The same people and things in the same place are the same moment: every shot of it is dressed alike, only the camera stands elsewhere. */
-const tableau = (video: string, s: Staged) => parseInt(sha256(JSON.stringify([video, s.place, s.things.map((t) => t.id), s.people.map((p) => p.cast)])).slice(0, 6), 16);
+const tableau = (video: string, s: Staged) => parseInt(sha256(JSON.stringify([video, s.place, s.room?.name, s.things.map((t) => t.id), s.people.map((p) => p.who)])).slice(0, 6), 16);
 
 /** `studio`: how scenes are built; tests give one that draws nothing. */
 export const makeScenes3dStage = (studio: Studio | null = null): Stage => ({
   name: "scenes3d",
   inputs: () => ["shots.json", "voice/timings.json", "dossier.json", "outline.json"],
   outputs: ["scenes3d/index.json"],
-  prompts: ["scene-casting", "scene-judge"],
+  prompts: ["scene-casting", "scene-judge", "people-judge"],
   configKeys: ["blender", "render"],
   extraHash: () => sha256(fs.readFileSync(TEMPLATE_SCRIPT)) + studioHash() + directionHash(),
   run: async (ctx) => {
@@ -140,6 +140,7 @@ export const makeScenes3dStage = (studio: Studio | null = null): Stage => ({
     try {
       const maker = sceneMaker(ctx, bin, studio ?? undefined);
       let known = await maker.cast(items.map((i) => i.staged));
+      await maker.people(items.map((i) => i.staged));
       for (const [n, item] of items.entries()) {
         const share = (wanted.length + n) / parts;
         progress(share);

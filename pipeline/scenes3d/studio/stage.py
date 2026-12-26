@@ -21,7 +21,7 @@ import math
 import bpy
 from mathutils import Quaternion, Vector
 
-from . import assets, camera, check, core, geo, light, machines, models, nodes, people, plants, props, sets
+from . import assets, camera, check, core, geo, light, looks, machines, models, nodes, people, plants, props, rooms, sets
 from . import materials as mt
 from .core import collection, key, rng
 
@@ -50,7 +50,7 @@ def _place(s, spec):
 
     name, mood = spec.get("place", "studio"), spec.get("mood", "day")
     if name in sets.SETS:
-        st = sets.build(name, seed=spec.get("seed", 0), period=spec.get("period"), mood=mood)
+        st = sets.build(name, seed=spec.get("seed", 0), period=spec.get("period"), mood=mood, plan=spec.get("room"))
         return st, Vector((0, 0, 0)), min(st.size[0], st.size[1]) / 2 - 0.4
     st = sets.Set(name, spec.get("seed", 0), mood)
     if name == "open":
@@ -113,6 +113,10 @@ def _make(t, coll, s):
             return [o]
     if t.get("own") == "railway":
         return railway(coll)
+    if t.get("own") == "papers":
+        return props.papers((0, 0, 0), 5, 0.035, coll, s.spec.get("seed", 0), turn=180)
+    if t.get("own") == "money":
+        return [props.money((0, 0, 0), (2, 2), 5, coll, s.spec.get("seed", 0))]
     make = getattr(props, str(t.get("own", "")).replace(" ", "_"), None) if t.get("own") in OWN else None
     if make:
         o = make(coll=coll)
@@ -136,7 +140,7 @@ def railway(coll=None, long=260.0):
     return [*parts, one]
 
 
-OWN = {"table", "desk", "carton", "crate_pallet", "filing_cabinet", "mug", "telephone", "folder", "office_chair", "plain_chair"}
+OWN = {"table", "desk", "carton", "crate_pallet", "filing_cabinet", "mug", "telephone", "folder", "office_chair", "plain_chair", "papers", "money"}
 
 
 class _Top:
@@ -840,6 +844,13 @@ def scene(s, spec):
     place = spec.get("place", "studio")
     st, home, room = _place(s, spec)
     indoors = place in sets.SETS and place not in sets.OUTDOORS
+    pieces = (spec.get("room") or {}).get("along") if place == "room" else None
+    if pieces:
+        def bring(t):
+            objs = _make(t, st.coll, s)
+            return (_root(objs, t["id"], st.coll), objs) if objs else None
+
+        rooms.along(st, pieces, bring)
     bpy.context.view_layer.update()
     # What already stands in the place, as boxes to keep clear of
     taken = []
@@ -985,15 +996,19 @@ def _shape(centre, eye, size, mood, objs, indoors, st):
 
 
 def _people(s, spec, st, things, taken, home, room, floor):
+    used_cast = []
     for i, p in enumerate(spec.get("people") or []):
-        cast = p.get("cast") if p.get("cast") in people.CAST else people.CAST[(spec.get("seed", 0) + i * 5) % len(people.CAST)]
+        file = p.get("file")
+        cast = p.get("cast") if file or p.get("cast") in people.CAST else looks.nearest(p["look"], used_cast) if p.get("look") else people.CAST[(spec.get("seed", 0) + i * 5) % len(people.CAST)]
+        used_cast.append(cast)
         q = p.get("pose") if p.get("pose") in people.POSES or p.get("pose") in people.MOVING else "stand relaxed"
         if p.get("beside") is None and q in people.AT_TABLE and "table" in things:
             p = {**p, "beside": "table", "faces": p.get("faces") or "table"}
         mark = st.marks.get(p.get("at") or p.get("mark")) if isinstance(p.get("at") or p.get("mark"), str) else None
         if mark is None and st.marks and not isinstance(p.get("at"), (list, tuple)) and p.get("beside") not in things:
             used = {getattr(x, "mark", None) for x in s.people}
-            name = next((m for m in st.marks if m not in used), None)
+            free = [m for m in st.marks if m not in used]  # somebody who sits gets a seat, somebody who stands doesn't
+            name = next((m for m in free if (st.marks[m]["pose"] in people.SEATED) == (q in people.SEATED)), free[0] if free else None)
             mark = st.marks.get(name)
             p = {**p, "mark": name}
         turn, exact, chair = float(p.get("turn", 0)), None, False
@@ -1031,7 +1046,7 @@ def _people(s, spec, st, things, taken, home, room, floor):
         if p.get("faces") in things:
             v = things[p["faces"]].centre() - loc
             turn = math.degrees(math.atan2(v.x, -v.y))
-        a = people.Person(cast, name=f"{cast} {i + 1}", loc=tuple(loc), turn=turn)
+        a = people.Person(cast, name=f"{str(cast).replace('.', '')} {i + 1}", loc=tuple(loc), turn=turn, file=file)
         a.mark = p.get("mark") or p.get("at") if mark else None
         if chair:
             props.plain_chair(loc=tuple(loc), turn=turn, coll=st.coll)

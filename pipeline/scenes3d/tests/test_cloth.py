@@ -15,10 +15,21 @@ except ImportError:
 HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+class Vec(np.ndarray if np else object):
+    """As much of Blender's Vector as cloth.py uses."""
+
+    def __new__(cls, p):
+        return np.asarray(p, float).view(cls)
+
+    @property
+    def length(self):
+        return float(np.linalg.norm(self))
+
+
 def load_cloth():
     """cloth.py with stand-ins for Blender's modules, which only drape() needs."""
     fake = {n: types.ModuleType(n) for n in ("bpy", "mathutils", "mathutils.bvhtree", "studio", "studio.core")}
-    fake["mathutils"].Vector = lambda p: np.array(p, float)
+    fake["mathutils"].Vector = Vec
     fake["mathutils.bvhtree"].BVHTree = object
     fake["studio"].__path__ = [os.path.join(HOME, "studio")]
     fake["studio"].core = fake["studio.core"]
@@ -68,6 +79,20 @@ class Cloth(unittest.TestCase):
 
         me = types.SimpleNamespace(vertex_normals=Normals())
         return x, i, rim, self.cloth._let_out(dict(kind=kind, start=x, me=me, edges=edges, rim=rim))
+
+    def test_cloth_beside_an_opening_in_the_skin_is_left_alone(self):
+        class Edge:
+            """Skin that ends at x = 0, facing up."""
+
+            def find_nearest(self, p, reach=9.0):
+                hit = np.array([min(p[0], 0.0), p[1], 1.0])
+                d = float(np.linalg.norm(np.array(p) - hit))
+                return (hit, np.array([0, 0, 1.0]), 0, d) if d <= reach else (None, None, None, None)
+
+        x = np.array([[0.02, 0, 0.998], [-0.02, 0, 0.99]])  # beside it, and under it
+        now = self.cloth._outside(x, Edge(), self.cloth.GAP)
+        self.assertTrue(np.allclose(now[0], x[0]))
+        self.assertTrue(np.allclose(now[1, 2], 1 + self.cloth.GAP))
 
     def test_a_jumper_gets_room_but_keeps_its_edges(self):
         x, i, rim, now = self.let_out("knit")

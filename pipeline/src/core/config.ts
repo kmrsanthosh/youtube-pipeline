@@ -164,10 +164,12 @@ export const ConfigSchema = z.object({
       goodScore: z.number().default(7.5),
       leastScore: z.number().default(5.5),
       reviewRounds: z.number().int().default(2),
+      /** People made for each film. Off: the standing cast plays everybody. */
+      newPeople: z.boolean().default(true),
       /** Thumbnail ideas drawn in Blender for one film. */
       maxThumbnails: z.number().int().default(2),
     })
-    .default({ enabled: false, command: "auto", maxShots: 4, samples: 48, timeoutMinutes: 20, maxScenes: 6, sceneProfile: "standard", sceneHeight: 1080, sceneTimeoutMinutes: 180, goodScore: 7.5, leastScore: 5.5, reviewRounds: 2, maxThumbnails: 2 }),
+    .default({ enabled: false, command: "auto", maxShots: 4, samples: 48, timeoutMinutes: 20, maxScenes: 6, sceneProfile: "standard", sceneHeight: 1080, sceneTimeoutMinutes: 180, goodScore: 7.5, leastScore: 5.5, reviewRounds: 2, newPeople: true, maxThumbnails: 2 }),
   gpu: z
     .object({
       /** Part of the graphics card's name that must do the drawing. Empty accepts any card. */

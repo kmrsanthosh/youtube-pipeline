@@ -40,7 +40,7 @@ export const packageStage: Stage = {
   name: "package",
   inputs: () => ["dossier.json", "outline.json", "script.json", "voice/timings.json", "assets/ledger.json", ...FINAL_FILES],
   outputs: ["package/package.json", "package/description.txt", "package/studio-checklist.md"],
-  prompts: ["package", "thumbnail-judge", "scene-casting", "scene-judge"],
+  prompts: ["package", "thumbnail-judge", "scene-casting", "scene-judge", "people-judge"],
   configKeys: ["links"],
   // When and whether it uploads says nothing about the package: changing a slot must not rewrite titles.
   extraHash: (ctx) => JSON.stringify([{ ...ctx.config.publish, auto: undefined, schedule: undefined }, ctx.store.state().approvals.C ?? null, ...(ctx.store.has("sponsor.json") ? [ctx.store.readText("sponsor.json")] : [])]),
