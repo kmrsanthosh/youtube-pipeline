@@ -7,8 +7,7 @@ data/history.jsonl
 !.env.example
 demo/
 render-public/
-scenes3d/__pycache__/
-scenes3d/studio/__pycache__/
+__pycache__/
 data/secrets/
 appeal/
 site/
