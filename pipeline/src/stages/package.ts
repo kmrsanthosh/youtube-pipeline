@@ -25,7 +25,9 @@ import {
   ScriptSchema,
   TimingsSchema,
   SponsorSchema,
+  type Dossier,
   type Package,
+  type Script,
 } from "../schemas";
 import { FINAL_FILES } from "./qa";
 import { buildThumbScenes, MAX_IDEAS, renderThumbnails, showPhotos, small, thumbnailPhotos, unit, type DrawnThumb, type ThumbSpec } from "./thumbnails";
@@ -210,9 +212,7 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, fiel
       }),
     );
 
-    // Sources actually used, and credits from the ledger.
-    const used = new Set(script.paragraphs.flatMap((p) => p.claims));
-    const sources = dossier.sources.filter((s) => dossier.claims.some((c) => used.has(c.id) && c.source === s.id));
+    // Credits from the ledger.
     const ledger = [
       ...pictureLedger(store),
       ...(store.has("scenes3d/ledger.json") ? store.read("scenes3d/ledger.json", LedgerSchema).entries : []),
@@ -242,8 +242,7 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, fiel
       ...(config.links.newsletter ? [`The newsletter (the parts that didn't fit): ${config.links.newsletter}`] : []),
       ...(site || config.links.newsletter ? [""] : []),
       "Sources",
-      ...sources.map((s) => `- ${sourceName(s.title, s.publisher)} (${s.publisher}): ${s.url}`),
-      ...dossier.dataSeries.map((s) => `- ${s.title}: ${s.source.split(",")[0]}`),
+      ...sourceLines(script, dossier),
       "",
       ...(credits.length ? ["Credits", ...credits.map((c) => `- ${c}`), ...(ledger.some((e) => e.source.startsWith("coverr:")) ? [`- ${COVERR_CREDIT}`] : []), ...(ledger.some((e) => e.source.startsWith("dvids:")) ? [`- ${DVIDS_NOTE}`] : []), ""] : []),
       ...(out.financeTopic ? ["This video is for information only and isn't financial advice.", ""] : []),
@@ -253,7 +252,7 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, fiel
       .join("\n")
       .trim();
     const description = fitDescription(written);
-    if (description !== written) log.warn(`description: ${bytes(written)} bytes, and YouTube allows ${DESCRIPTION_BYTES.toLocaleString("en-US")}, so the last sources were left out (all of them are in outputs/sources.md)`);
+    if (description !== written) log.warn(`description: ${bytes(written)} bytes, and YouTube allows ${DESCRIPTION_BYTES.toLocaleString("en-US")}, so the credits were shortened and any sources that didn't fit left out (all of them are in outputs/sources.md)`);
 
     // Upload flags. Stylized charts and 3D need no label. Realistic AI visuals do, and so does a realistic
     // scene of something nobody filmed, however it was made (a lone object on a dark stage is neither; lifelike people always count).
@@ -277,7 +276,7 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, fiel
       pairs: tutorial ? [] : pairs.map((_, i) => i + 1),
       hashtags,
       pinnedComment: out.pinnedComment,
-      localizations: await localize(ctx, chosen[0]!, out.summaryLine, out.hook, chapters, description),
+      localizations: await localize(ctx, chosen[0]!, out.summaryLine, out.hook, chapters, written),
     };
     store.writeJson("package/package.json", pkg);
     store.writeText("package/description.txt", description + "\n");
@@ -300,19 +299,76 @@ async function showHits(rivals: Rivals | null): Promise<ContentPart[]> {
 export const DESCRIPTION_BYTES = 5000;
 export const bytes = (s: string) => Buffer.byteLength(s, "utf8");
 
-/** Leaves out sources from the end of the list until it fits. Credits stay: their licences require them. */
-export function fitDescription(text: string): string {
-  if (bytes(text) <= DESCRIPTION_BYTES) return text;
-  const lines = text.split("\n");
-  const from = lines.indexOf("Sources") + 1;
-  if (!from) return text;
+const PICTURE_CREDIT = /^- "(.*)"(?: by (.+))?, ([^,]+), via ([^,]+)$/;
+/** Licences that ask for no credit. */
+const FREE = /^(public domain|CC0|(Pixabay|Pexels|Unsplash|Coverr)\b)/i;
+
+/**
+ * The same credits in fewer letters. Creative Commons ones keep title, author and licence, one line per
+ * author; the makers of pictures that need no credit are thanked by name (a Pixabay title is a list of keywords).
+ */
+export function shortCredits(lines: string[]): string[] {
+  const out: string[] = [];
+  const same = new Map<string, { at: number; titles: string[]; rest: string }>();
+  const thanked = new Map<string, Set<string>>();
+  for (const line of lines) {
+    const [, title, author, license, via] = PICTURE_CREDIT.exec(line) ?? [];
+    if (title === undefined || !license || !via) {
+      out.push(line);
+      continue;
+    }
+    if (FREE.test(license)) {
+      if (via === "Coverr" && lines.includes(`- ${COVERR_CREDIT}`)) continue;
+      const names = thanked.get(via) ?? new Set<string>();
+      if (author) names.add(author);
+      thanked.set(via, names);
+      continue;
+    }
+    const rest = `${author ? ` by ${author}` : ""}, ${license}, via ${via}`;
+    const before = author ? same.get(rest) : undefined;
+    if (before) {
+      before.titles.push(title);
+      out[before.at] = `- ${before.titles.map((t) => `"${t}"`).join(", ")}${rest}`;
+    } else {
+      same.set(rest, { at: out.length, titles: [title], rest });
+      out.push(line);
+    }
+  }
+  return [...out, ...[...thanked].map(([via, names]) => `- Free to use, via ${via}${names.size ? `: ${[...names].join(", ")}` : ""}`)];
+}
+
+/** Where a list under a heading starts and ends. */
+function listUnder(lines: string[], heading: string): [number, number] | null {
+  const from = lines.indexOf(heading) + 1;
+  if (!from) return null;
   let to = from;
   while (lines[to]?.startsWith("- ")) to++;
-  for (let kept = to - from - 1; kept >= 0; kept--) {
-    const short = [...lines.slice(0, from + kept), `- and ${to - from - kept} more`, ...lines.slice(to)].join("\n");
-    if (bytes(short) <= DESCRIPTION_BYTES || kept === 0) return short;
-  }
-  return text;
+  return [from, to];
+}
+
+/**
+ * Shortens the credits, then leaves out sources from the end of the list, until it fits. Every credit a
+ * licence requires stays, so it can still be too long: whoever sends it must check. `sources`: the whole
+ * list, for a description that lost some of it earlier.
+ */
+export function fitDescription(text: string, sources?: () => string[]): string {
+  if (bytes(text) <= DESCRIPTION_BYTES) return text;
+  let lines = text.split("\n");
+  const credits = listUnder(lines, "Credits");
+  if (credits) lines = [...lines.slice(0, credits[0]), ...shortCredits(lines.slice(...credits)), ...lines.slice(credits[1])];
+  const list = listUnder(lines, "Sources");
+  if (!list) return lines.join("\n");
+  const all = sources?.() ?? lines.slice(...list);
+  const keeping = (kept: number) => [...lines.slice(0, list[0]), ...all.slice(0, kept), ...(kept < all.length ? [`- ${kept ? "and " : ""}${all.length - kept} ${kept ? "more" : "sources"}`] : []), ...lines.slice(list[1])].join("\n");
+  for (let kept = all.length; kept > 0; kept--) if (bytes(keeping(kept)) <= DESCRIPTION_BYTES) return keeping(kept);
+  return keeping(0);
+}
+
+/** The sources the script's claims rest on, as the description lists them. */
+export function sourceLines(script: Script, dossier: Dossier): string[] {
+  const used = new Set(script.paragraphs.flatMap((p) => p.claims));
+  const sources = dossier.sources.filter((s) => dossier.claims.some((c) => used.has(c.id) && c.source === s.id));
+  return [...sources.map((s) => `- ${sourceName(s.title, s.publisher)} (${s.publisher}): ${s.url}`), ...dossier.dataSeries.map((s) => `- ${s.title}: ${s.source.split(",")[0]}`)];
 }
 
 const SAME_SHAPE = "same title shape as the last video";

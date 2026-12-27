@@ -13,7 +13,7 @@ import { VideoStore } from "../src/core/store";
 import { getYamlValue } from "../src/core/yaml-edit";
 import { checkPublished, reschedule } from "../src/ops";
 import type { PublishRecord } from "../src/schemas";
-import { bytes, DESCRIPTION_BYTES, fitDescription, packageStage } from "../src/stages/package";
+import { bytes, DESCRIPTION_BYTES, fitDescription, packageStage, shortCredits } from "../src/stages/package";
 import { disclosure, disclosureKeys } from "../src/core/disclosure";
 import { FINAL_FILES, finalStage } from "../src/stages/qa";
 import { makeUploadStage, setHeld, uploadsItself } from "../src/stages/upload";
@@ -187,6 +187,25 @@ describe("uploading by itself", () => {
     await expect(run(s, yt)).rejects.toThrow(/daily limit/);
     expect(s.has("publish.pending.json")).toBe(false);
   });
+
+  it("sends nothing when the description is too long for YouTube, and leaves out only a translation that is", async () => {
+    const yt = new FakeYouTube();
+    const s = film("wordy", true);
+    const pkg = s.readJson<{ description: string; localizations: Record<string, { title: string; description: string }> }>("package/package.json");
+    s.writeJson("package/package.json", { ...pkg, description: "x".repeat(DESCRIPTION_BYTES + 1) });
+    await expect(run(s, yt)).rejects.toThrow(/5,001 bytes/);
+    expect(yt.uploads).toEqual([]);
+    expect(s.has("publish.pending.json")).toBe(false);
+    s.writeJson("package/package.json", { ...pkg, localizations: { ...pkg.localizations, es: { title: "Largo", description: "x".repeat(DESCRIPTION_BYTES + 1) } } });
+    await run(s, yt);
+    expect(Object.keys(yt.uploads[0]!.localizations!)).toEqual(["hi"]);
+  });
+
+  it("says a refusal in plain words when the reason sits inside YouTube's answer", async () => {
+    const yt = new FakeYouTube();
+    yt.fail = Object.assign(new Error("The request metadata specifies an invalid video description."), { response: { status: 400, data: { error: { errors: [{ reason: "invalidDescription" }] } } } });
+    await expect(run(film("refused", true), yt)).rejects.toThrow(/refused the description/);
+  });
 });
 
 describe("without waiting for you", () => {
@@ -290,6 +309,21 @@ describe("what goes with it", () => {
     expect(out).toContain("- Source 0 ");
     expect(out).toMatch(/- and \d+ more\n\nCredits\n- Photo by A, CC BY 4\.0/);
     expect(fitDescription("short")).toBe("short");
+  });
+
+  it("shortens credits before it leaves out a source, and keeps all that a licence requires", () => {
+    const pixabay = Array.from({ length: 12 }, (_, i) => `- "${"warehouse, storage, shelf, ".repeat(14)}box" by maker${i}, Pixabay Content License, via Pixabay`);
+    const cc = ['- "Day 2 (1)" by TechCrunch, CC BY 2.0, via Flickr', '- "Money" by Andrew Magill from Boulder, USA, CC BY 2.0, via Flickr', '- "Day 2 (2)" by TechCrunch, CC BY 2.0, via Flickr'];
+    const other = ['- 3D model "Doomba" by A Certain Duck (https://example.com), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), changed: placed, lit and scaled', "- Videos by Coverr (coverr.co)"];
+    expect(shortCredits([...cc, ...pixabay.slice(0, 2), '- "Robot", Coverr License, via Coverr', '- "Moon" by NASA, Public domain, via Wikimedia Commons', ...other])).toEqual([
+      '- "Day 2 (1)", "Day 2 (2)" by TechCrunch, CC BY 2.0, via Flickr', cc[1], ...other, "- Free to use, via Pixabay: maker0, maker1", "- Free to use, via Wikimedia Commons: NASA",
+    ]);
+    const sources = ["- One (A): https://a.example", "- Two (B): https://b.example"];
+    const text = (list: string[]) => ["Hook", "", "Sources", ...list, "", "Credits", ...cc, ...pixabay, "", "Made with AI tools."].join("\n");
+    expect(bytes(text(sources))).toBeGreaterThan(DESCRIPTION_BYTES);
+    expect(fitDescription(text(sources))).toContain(sources.join("\n"));
+    // One packaged earlier, which had lost its sources, gets them back.
+    expect(fitDescription(text(["- and 2 more"]), () => sources)).toBe(fitDescription(text(sources)));
   });
 
   it("keeps the package of a film already on YouTube, and doesn't repackage when a slot changes", async () => {

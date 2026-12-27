@@ -18,7 +18,7 @@ import { SHORT_NUMBERS, shortFile, shortRecord } from "./core/shorts";
 import { VideoStore } from "./core/store";
 import { PackageSchema, PublishRecordSchema, QaSchema, TimingsSchema, type PublishRecord } from "./schemas";
 import { writeGuide } from "./stages/owned";
-import { fitDescription } from "./stages/package";
+import { bytes, DESCRIPTION_BYTES, fitDescription, sourceLines } from "./stages/package";
 import { FINAL_FILES } from "./stages/qa";
 import { DossierSchema, OutlineSchema, ScriptSchema } from "./schemas";
 
@@ -84,10 +84,18 @@ export function buildUpload(store: VideoStore, config: Config, publishAt: string
   if (when.getTime() < Date.now() + 15 * 60_000) throw new Error("--at must be at least 15 minutes in the future");
   const thumb = pkg.thumbnails[thumbnail - 1];
   if (!thumb) throw new Error(`--thumbnail must be 1–${pkg.thumbnails.length}`);
+  const sources = () => sourceLines(store.read("script.json", ScriptSchema), store.read("dossier.json", DossierSchema)).map(allowed);
+  const fit = (s: string) => fitDescription(allowed(s), sources);
+  const description = fit(pkg.description);
+  // YouTube only says so after the whole film has gone up.
+  if (bytes(description) > DESCRIPTION_BYTES) throw new Error(`the description is ${bytes(description).toLocaleString("en-US")} bytes even without its sources, and YouTube allows ${DESCRIPTION_BYTES.toLocaleString("en-US")}: shorten it in package/package.json`);
+  const translated = Object.entries(pkg.localizations ?? {}).map(([k, v]) => [k, { title: allowed(v.title), description: fit(v.description) }] as const);
+  const fits = translated.filter(([, v]) => bytes(v.description) <= DESCRIPTION_BYTES);
+  if (fits.length < translated.length) log.warn(`left out the translation into ${translated.filter((t) => !fits.includes(t)).map(([k]) => k).join(", ")}: its description is too long for YouTube`);
   const req: UploadRequest = {
     file: store.path("final.mp4"),
     title: allowed(pkg.chosen[0]!),
-    description: fitDescription(allowed(pkg.description)),
+    description,
     tags: pkg.tags,
     categoryId: pkg.categoryId,
     language: pkg.defaultLanguage,
@@ -95,7 +103,7 @@ export function buildUpload(store: VideoStore, config: Config, publishAt: string
     notifySubscribers: config.publish.notifySubscribers,
     containsSyntheticMedia: pkg.flags.containsSyntheticMedia,
     hasPaidProductPlacement: pkg.flags.hasPaidProductPlacement,
-    localizations: Object.fromEntries(Object.entries(pkg.localizations ?? {}).map(([k, v]) => [k, { title: allowed(v.title), description: fitDescription(allowed(v.description)) }])),
+    localizations: Object.fromEntries(fits),
   };
   return { req, pkg, thumbFile: store.path(thumb.file) };
 }

@@ -177,7 +177,8 @@ export const signInExpired = (e: unknown) => /invalid_grant|invalid_token|unauth
 /** The usual refusals in plain words. */
 export function plainError(e: unknown): Error {
   const err = e as ApiError;
-  const reason = err.errors?.[0]?.reason ?? "";
+  const inside = err.response?.data?.error as { errors?: { reason?: string }[] } | undefined;
+  const reason = err.errors?.[0]?.reason ?? inside?.errors?.[0]?.reason ?? "";
   const say: Record<string, string> = {
     quotaExceeded: "Google's daily limit for this app is used up. It resets at midnight Pacific time; run it again after that",
     uploadLimitExceeded: "YouTube's daily upload limit for this channel is reached. Run it again tomorrow",
