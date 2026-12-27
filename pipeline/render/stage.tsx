@@ -1,5 +1,6 @@
-// The set: one continuous desk, a camera over it, and the light in the room. Shots put sheets of
-// paper on the desk; the camera moves between them and closes in on what is being said.
+// The set: one dark room (room.tsx), a camera in it, and what stands before the camera. Things drawn in
+// light hang in the room; real paper lies on a table under the lamp. The camera moves between them and
+// closes in on what is being said. Without a tone (thumbnails) sheets are paper on a desk.
 import React, { createContext, useContext } from "react";
 import { AbsoluteFill, interpolate, useCurrentFrame } from "remotion";
 import { noise2D } from "@remotion/noise";
@@ -8,6 +9,7 @@ import grainPng from "./textures/grain.png";
 import paperPng from "./textures/paper.png";
 import { rand, seedOf } from "./seed";
 import { C, serif } from "./theme";
+import { IN_LIGHT, ON_PAPER, Room, type Tone } from "./room";
 import type { Enter, Framing, RenderShot } from "./types";
 
 export const TEX = { desk: `url(${deskPng})`, grain: `url(${grainPng})`, paper: `url(${paperPng})` };
@@ -22,8 +24,8 @@ export interface ShotInfo {
   enter: Enter;
   /** The film's opening shot is already in place on its first frame. */
   first?: boolean;
-  /** Lit by a lamp on a dark desk. */
-  evening?: boolean;
+  /** The chapter's light. With one, sheets are drawn in light unless they are `real` paper. */
+  tone?: Tone;
   /** How the camera moves in this shot (src/cuts.ts). */
   drift?: 1 | -1;
   framing?: Framing;
@@ -84,30 +86,62 @@ export function useCamera(keys: CamKey[], push = 1) {
 const view = (c: { x: number; y: number; z: number; r: number }, k = 1) =>
   `translate(960px, 540px) scale(${1 + (c.z - 1) * k}) rotate(${c.r * k}deg) translate(${-(960 + (c.x - 960) * k)}px, ${-(540 + (c.y - 540) * k)}px)`;
 
-/** Everything on the desk, seen through the camera. The desk itself moves less, which gives depth. */
-export const Cam: React.FC<{ keys?: CamKey[]; push?: number; desk?: boolean; children: React.ReactNode }> = ({ keys = [{ at: 0, x: 960, y: 540, z: 1 }], push = 1, desk = true, children }) => {
+/** Turns the whole picture about the middle of the frame. */
+const turned = (rx: number, ry: number) => `translate(960px, 540px) rotateX(${rx.toFixed(3)}deg) rotateY(${ry.toFixed(3)}deg) translate(-960px, -540px)`;
+
+/**
+ * What is before the camera. In the dark room the picture is a plane in space: the camera comes round to
+ * face it, then keeps turning slightly for as long as the shot lasts, and the room behind moves less.
+ * `table`: real paper lying on a table, seen from a chair and then leaned over, with the lamp on it.
+ */
+export const Cam: React.FC<{ keys?: CamKey[]; push?: number; table?: { lean: number } | null; tilt?: number; children: React.ReactNode }> = ({ keys = [{ at: 0, x: 960, y: 540, z: 1 }], push = 1, table = null, tilt = 0, children }) => {
   const c = useCamera(keys, push);
+  const { id, f, pre, dur, drift, tone } = useShot();
+  if (!tone) {
+    return (
+      <AbsoluteFill style={{ overflow: "hidden" }}>
+        <Desk transform={view(c, 0.55)} />
+        <AbsoluteFill style={{ transform: view(c), transformOrigin: "0 0" }}>{children}</AbsoluteFill>
+      </AbsoluteFill>
+    );
+  }
+  const way = drift ?? 1;
+  const come = 1 - ease(f, -pre, 58);
+  const rest = 0.5 - f / Math.max(1, dur);
+  if (table) {
+    const down = easeInOut(f, table.lean - 6, table.lean + 40);
+    const rx = 27 - 18 * down;
+    const all = `${turned(rx, 0)} translate(960px, 540px) rotateZ(${(way * (3.4 - 2.6 * down + rest * 0.7)).toFixed(3)}deg) translate(-960px, -540px) ${view(c)}`;
+    return (
+      <AbsoluteFill style={{ overflow: "hidden", background: "#0A0806", perspective: 1900 }}>
+        <div style={{ position: "absolute", inset: 0, transform: all, transformOrigin: "0 0" }}>
+          <div style={{ position: "absolute", left: -1920, top: -1620, width: 5760, height: 5400, backgroundColor: "#33261A", backgroundImage: TEX.desk, backgroundSize: "1920px 1080px", backgroundBlendMode: "multiply" }} />
+          {children}
+        </div>
+        {/* Out of focus at the far and the near edge of the table. */}
+        {[["to bottom", 1 - down * 0.35], ["to top", 0.7]].map(([to, o]) => (
+          <AbsoluteFill key={to} style={{ opacity: Number(o), backdropFilter: "blur(7px)", maskImage: `linear-gradient(${to}, #000 0%, #000 6%, transparent 27%)`, WebkitMaskImage: `linear-gradient(${to}, #000 0%, #000 6%, transparent 27%)` }} />
+        ))}
+        {/* The lamp: a pool on the page, night around it. */}
+        <AbsoluteFill style={{ mixBlendMode: "multiply", background: `radial-gradient(ellipse ${58 + 8 * down}% ${62 + 12 * down}% at ${50 - way * 3}% 47%, #FFFAF1 0%, #FBF0DF 36%, #C4AC8E 64%, #55453A 86%, #1B1511 100%)` }} />
+      </AbsoluteFill>
+    );
+  }
   return (
-    <AbsoluteFill style={{ overflow: "hidden" }}>
-      {desk ? <Desk transform={view(c, 0.55)} /> : null}
-      <AbsoluteFill style={{ transform: view(c), transformOrigin: "0 0" }}>{children}</AbsoluteFill>
+    <AbsoluteFill style={{ overflow: "hidden", perspective: 2300 }}>
+      <Room tone={tone} seed={id} dx={960 - c.x + rest * way * 60} dy={540 - c.y} />
+      <div style={{ position: "absolute", inset: 0, transform: `${turned(tilt + 2.4 * come + 0.5, way * (6.5 * come + 2.4 * rest))} ${view(c)}`, transformOrigin: "0 0" }}>{children}</div>
     </AbsoluteFill>
   );
 };
 
 export const Desk: React.FC<{ transform?: string; dark?: boolean }> = ({ transform, dark }) => {
-  const { evening } = useContext(ShotContext);
   return (
   <div style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080, transform, transformOrigin: "0 0" }}>
-    <div style={{ position: "absolute", left: -960, top: -1080, width: 3840, height: 4320, backgroundColor: (dark ?? evening) ? C.night : C.desktop, backgroundImage: TEX.desk, backgroundSize: "1920px 1080px", backgroundPosition: "960px 0px", backgroundBlendMode: "multiply" }} />
+    <div style={{ position: "absolute", left: -960, top: -1080, width: 3840, height: 4320, backgroundColor: dark ? C.night : C.desktop, backgroundImage: TEX.desk, backgroundSize: "1920px 1080px", backgroundPosition: "960px 0px", backgroundBlendMode: "multiply" }} />
   </div>
   );
 };
-
-/** A desk lamp: warm on the paper, dark at the edges of the room. */
-export const Lamp: React.FC = () => (
-  <AbsoluteFill style={{ pointerEvents: "none", mixBlendMode: "multiply", background: "radial-gradient(ellipse 72% 78% at 50% 44%, #FFF6E2 0%, #FBE9C9 46%, #A98F72 82%, #6B5847 100%)" }} />
-);
 
 export type Stock = "plain" | "ledger" | "ruled" | "kraft" | "card";
 const STOCK: Record<Stock, { color: string; lines: string | null }> = {
@@ -134,9 +168,47 @@ export const Sheet: React.FC<{
   under?: number;
   fix?: "tape" | "clip" | "pin" | null;
   land?: boolean;
+  /** Paper even in the dark room: something that exists, not something the narrator draws. */
+  real?: boolean;
+  /** The card that matters: lit from within. */
+  lit?: boolean;
   style?: React.CSSProperties;
   children?: React.ReactNode;
-}> = ({ x, y, w, h, stock = "plain", tilt, seed, at, under = 0, fix = null, land, style, children }) => {
+}> = (props) => {
+  const { tone } = useShot();
+  return tone && !props.real ? <Lit {...props} /> : <Paper {...props} />;
+};
+
+type SheetProps = React.ComponentProps<typeof Sheet>;
+
+/** The same area drawn in light: a dark raised plate for a card, faint ruling for a chart, and otherwise nothing but the room. */
+const Lit: React.FC<SheetProps> = ({ x, y, w, h, stock = "plain", at, seed, land, lit, style, children }) => {
+  const { f, pre } = useShot();
+  const lands = land ?? at !== undefined;
+  const t0 = at ?? -pre;
+  const p = lands ? ease(f, t0, t0 + 15) : 1;
+  const soft = "radial-gradient(ellipse 66% 70% at 50% 54%, #000 30%, transparent 100%)";
+  return (
+    <div style={{ position: "absolute", left: x, top: y, width: w, height: h, opacity: p, transform: lands ? `translateY(${(1 - p) * 26}px) scale(${0.97 + 0.03 * p})` : undefined }}>
+      {stock === "card" ? (
+        <>
+          {lit ? <div style={{ position: "absolute", inset: -150, background: "radial-gradient(ellipse 50% 50% at 50% 50%, rgba(255,139,71,0.34) 0%, rgba(255,139,71,0.10) 52%, transparent 100%)" }} /> : null}
+          <div
+            style={{
+              position: "absolute", inset: 0, borderRadius: 14,
+              background: lit ? "linear-gradient(165deg, #4A2A17 0%, #2A180E 46%, #1A110B 100%)" : `linear-gradient(${158 + rand(`${seed}g`) * 14}deg, #37302A 0%, #211D19 44%, #151210 100%)`,
+              boxShadow: `inset 0 1.5px 0 ${lit ? "rgba(255,190,140,0.65)" : "rgba(255,240,218,0.34)"}, inset 0 0 0 1.5px ${lit ? "rgba(255,150,86,0.42)" : "rgba(255,240,218,0.10)"}, 0 26px 60px rgba(0,0,0,0.62), 0 6px 16px rgba(0,0,0,0.5)`,
+            }}
+          />
+        </>
+      ) : null}
+      {stock === "ledger" ? <div style={{ position: "absolute", inset: -40, backgroundImage: "linear-gradient(rgba(246,238,223,0.055) 1.5px, transparent 1.5px), linear-gradient(90deg, rgba(246,238,223,0.055) 1.5px, transparent 1.5px)", backgroundSize: "88px 88px", maskImage: soft, WebkitMaskImage: soft }} /> : null}
+      <div style={{ position: "absolute", inset: 0, ...style }}>{children}</div>
+    </div>
+  );
+};
+
+const Paper: React.FC<SheetProps> = ({ x, y, w, h, stock = "plain", tilt, seed, at, under = 0, fix = null, land, style, children }) => {
   const { f, pre } = useShot();
   const rot = tilt ?? (rand(`${seed}rot`) - 0.5) * 1.6;
   const lands = land ?? at !== undefined;
@@ -152,7 +224,7 @@ export const Sheet: React.FC<{
     backgroundBlendMode: "multiply",
   });
   return (
-    <div style={{ position: "absolute", left: x, top: y, width: w, height: h, opacity: o, transform: `translateY(${lift * -26}px) rotate(${rot + lift * (rand(`${seed}l`) > 0.5 ? 2.4 : -2.4)}deg) scale(${1 + lift * 0.05})` }}>
+    <div style={{ ...ON_PAPER, position: "absolute", left: x, top: y, width: w, height: h, opacity: o, transform: `translateY(${lift * -26}px) rotate(${rot + lift * (rand(`${seed}l`) > 0.5 ? 2.4 : -2.4)}deg) scale(${1 + lift * 0.05})` }}>
       {Array.from({ length: under }, (_, i) => {
         const k = `${seed}u${i}`;
         return (
@@ -213,38 +285,20 @@ const Pin: React.FC<{ x: number }> = ({ x }) => (
 export const Heading: React.FC<{ text: string | null; x?: number; y?: number; w?: number; size?: number }> = ({ text, x = 84, y = 58, w = 1300, size = 60 }) =>
   text ? <div style={{ position: "absolute", left: x, top: y, width: w, fontFamily: serif, fontWeight: 600, fontSize: text.length > 44 ? size * 0.84 : size, lineHeight: 1.08, color: C.ink }}>{text}</div> : null;
 
-/** Late sun through a window, drifting as slowly as it does. It ties every shot to one room. */
-const WindowLight: React.FC<{ strength: number }> = ({ strength }) => {
-  const f = useCurrentFrame();
-  const x = Math.sin(f / 900) * 130 + noise2D("light", f / 500, 0) * 60;
-  const breathe = 0.9 + 0.1 * noise2D("cloud", f / 260, 1);
-  return (
-    <AbsoluteFill style={{ mixBlendMode: "soft-light", opacity: breathe * strength }}>
-      <div
-        style={{
-          position: "absolute",
-          inset: "-30%",
-          transform: `translateX(${x}px)`,
-          background:
-            "linear-gradient(112deg, rgba(52,38,20,0.42) 0%, rgba(52,38,20,0.34) 24%, rgba(255,244,214,0.62) 31%, rgba(255,244,214,0.66) 41%, rgba(70,52,28,0.12) 45%, rgba(255,244,214,0.60) 49%, rgba(255,244,214,0.52) 60%, rgba(52,38,20,0.18) 70%, rgba(52,38,20,0.46) 100%)",
-        }}
-      />
-    </AbsoluteFill>
-  );
-};
-
 /**
- * Lens and film, over the whole picture: light, vignette and grain that moves. The grain is just enough
- * to stop the soft gradients from banding: at twice this strength it took most of the file's bits.
+ * Lens and film, over the whole picture: a vignette and grain that moves. The grain is just enough to
+ * stop the soft gradients from banding: at twice this strength it took most of the file's bits.
  */
-export const Finish: React.FC<{ light?: number }> = ({ light = 1 }) => {
+export const Finish: React.FC = () => {
   const f = useCurrentFrame();
   const g = Math.floor(f / 2);
   return (
     <AbsoluteFill style={{ pointerEvents: "none" }}>
-      {light > 0 ? <WindowLight strength={light} /> : null}
-      <AbsoluteFill style={{ background: "radial-gradient(ellipse 78% 82% at 50% 47%, rgba(40,27,10,0) 52%, rgba(40,27,10,0.30) 100%)" }} />
+      <AbsoluteFill style={{ background: "radial-gradient(ellipse 80% 84% at 50% 48%, rgba(8,6,4,0) 54%, rgba(8,6,4,0.36) 100%)" }} />
       <AbsoluteFill style={{ backgroundImage: TEX.grain, backgroundSize: "512px 512px", backgroundPosition: `${(seedOf(`gx${g}`) % 512)}px ${(seedOf(`gy${g}`) % 512)}px`, opacity: 0.09 }} />
     </AbsoluteFill>
   );
 };
+
+/** Everything inside is drawn in light. */
+export const inLight = IN_LIGHT;

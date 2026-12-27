@@ -5,7 +5,8 @@ import React from "react";
 import { AbsoluteFill, Audio, Sequence, interpolate, staticFile, useCurrentFrame } from "remotion";
 import { ShotFrame } from "./shots/Frame";
 import { portrait } from "./shots/PortraitShots";
-import { Desk, Finish, Sheet, ShotContext } from "./stage";
+import { BLACK, IN_LIGHT, Room } from "./room";
+import { Finish, Sheet, ShotContext } from "./stage";
 import { CUT, cuesOf } from "./timing";
 import { C, sans, serif, WRAP_CSS } from "./theme";
 import type { RenderShot, ShotData } from "./types";
@@ -47,7 +48,7 @@ const Wide: React.FC<{ shot: RenderShot }> = ({ shot }) => {
   const k = 1080 / (WIDTH[shot.data.type] ?? 1600);
   return (
     <div style={{ position: "absolute", left: (1080 - 1920 * k) / 2, top: TOP + TALL / 2 - (1080 * k) / 2, width: 1920, height: 1080, transform: `scale(${k})`, transformOrigin: "top left", ...(shot.data.type === "scene3d" ? { maskImage: SOFT, WebkitMaskImage: SOFT } : {}) }}>
-      <ShotFrame shot={{ ...shot, enter: CUT, evening: false, sourceTag: null }} />
+      <ShotFrame shot={{ ...shot, enter: CUT, sourceTag: null }} />
     </div>
   );
 };
@@ -61,8 +62,8 @@ const Upright: React.FC<{ shot: RenderShot; children: React.ReactNode }> = ({ sh
   // Muted and mid-scroll, nobody waits for the figure to be spoken.
   const lone = open && ((shot.data.type === "cutout" && shot.data.items.length === 1) || shot.data.type === "number");
   return (
-    <ShotContext.Provider value={{ id: shot.id, pre: 0, dur: shot.durationInFrames, cues: lone ? [-30] : cuesOf(shot), noteAt: 9999, enter: CUT, first: shot.startFrame === 0 }}>
-      <div style={{ position: "absolute", left: 0, top: TOP, width: 1080, height: TALL, transform: `scale(${drift * k})`, transformOrigin: open ? "50% 100%" : "50% 50%" }}>{children}</div>
+    <ShotContext.Provider value={{ id: shot.id, pre: 0, dur: shot.durationInFrames, cues: lone ? [-30] : cuesOf(shot), noteAt: 9999, enter: CUT, first: shot.startFrame === 0, tone: shot.tone ?? "ember" }}>
+      <div style={{ ...IN_LIGHT, position: "absolute", left: 0, top: TOP, width: 1080, height: TALL, transform: `scale(${drift * k})`, transformOrigin: open ? "50% 100%" : "50% 50%" }}>{children}</div>
     </ShotContext.Provider>
   );
 };
@@ -119,11 +120,9 @@ const Pointer: React.FC<{ title: string }> = ({ title }) => {
 };
 
 export const Short: React.FC<ShortProps> = (p) => (
-  <AbsoluteFill style={{ background: C.desktop }}>
+  <AbsoluteFill style={{ background: BLACK }}>
     <style>{WRAP_CSS}</style>
-    <div style={{ position: "absolute", left: 0, top: 420, width: 1920, height: 1080 }}>
-      <Desk />
-    </div>
+    <Room tone={p.shots[0]?.tone ?? "ember"} seed={p.longTitle} width={1080} height={1920} />
     {/* Hard cuts: a Short has no time for camera moves between shots. */}
     {p.shots.map((s) => {
       const upright = portrait(s.data);

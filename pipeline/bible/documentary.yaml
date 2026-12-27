@@ -143,7 +143,7 @@ policy_rules:
   - No invented quotes; quoted words must come from a saved source.
   - Avoid content advertisers avoid (profanity, graphic violence, sensitive events) unless essential and handled factually.
 
-visual_style: "paper_desk"   # paper_desk (recommended) or drafting_table; decide in Phase 0
+visual_style: "dark_room"   # how the planner is told the film looks (src/stages/visualplan.ts); the look itself is in render/
 
 # AI disclosure lines, per platform (plan: Compliance). Edit them to be true for your setup.
 # {review} becomes the review line that is true of each film: review_film if a person approved the finished

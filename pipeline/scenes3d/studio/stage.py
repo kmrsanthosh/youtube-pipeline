@@ -4,15 +4,16 @@ camera, given as data; nothing here is a template for one subject.
 A scene is a moment held still. People and things don't move: the camera, the focus and sometimes the
 light do ("alive": true brings the older, moving version back).
 
-    {"kind": "scene", "place": "open" | "studio" | "air" | "land desert" | "city" | any set of sets.py,
+    {"kind": "scene", "place": "open" | "studio" | "model" | "air" | "land desert" | "city" | any set of sets.py,
      "mood": …, "ground": …,
      "things": [{"id": "plane", "model": {…found by shelf…}, "long": 29, "front": 90,
                  "at": [x, y] | "centre", "on": id, "beside": id, "side": "left|right|front|behind",
                  "turn": deg, "count": n, "arrange": "row|grid|ring|scatter", "gap": m,
                  "does": "nothing|apart", "amount": …}],
-     "people": [{"cast", "pose", "face", "at", "beside", "faces": id}],
+     "people": [{"cast", "pose", "face", "at", "beside": id | "person 1", "faces": id | "person 2"}],
+     "glow": id (place "model": the part in orange),
      "camera": {"on": id | "people" | "all", "shot": …, "move": …, "angle": deg, "eye": "low|eye|high|top", "to": id,
-                "light": "steady|comes up"}}
+                "light": "steady|comes up|silhouette"}}
 
 Metres, +Z up, and things face -Y. Ready-made models come first: a thing is a model from shelf.py, a Poly
 Haven model ("poly": id), and only when neither could be had one of the engine's own props ("own": name)."""
@@ -31,6 +32,7 @@ SIDES = {"right": (1, 0), "left": (-1, 0), "front": (0, -1), "behind": (0, 1)}
 class Thing:
     def __init__(self, name, objs):
         self.id, self.objs, self.flat = name, objs, None  # flat: the height other things stand on, when it isn't its top
+        self.on, self.roots, self.moved = None, [], False
 
     def box(self):
         return core.bbox(self.objs)
@@ -63,9 +65,9 @@ def _place(s, spec):
             _treeline(st.coll, spec.get("seed", 0), snow=g == "snow")
         s.haze = dict(haze=0.95, haze_color="#0B1118" if night else "#B9C4CC" if mood == "day" else "#B79A84", haze_near=60, haze_far=700)
         return st, Vector((0, 0, 0)), 150
-    if name == "studio":
-        st.size = (60, 60, 20)
-        return st, Vector((0, 0, 0)), 25
+    if name in ("studio", "model"):
+        st.size = (60, 60, 20) if name == "studio" else (4000, 4000, 600)
+        return st, Vector((0, 0, 0)), 25 if name == "studio" else 900
     if name == "air":
         build.air(s, spec)
         return st, Vector((0, 0, 0)), 500
@@ -100,7 +102,10 @@ def _make(t, coll, s):
     for _, m in tries:
         try:
             if t.get("does") == "apart":
-                return models.bring_apart(m, **size, front=t.get("front", 0), coll=coll, label=t["id"])
+                try:
+                    return models.bring_apart(m, **size, front=t.get("front", 0), coll=coll, label=t["id"])
+                except ValueError as e:  # all of a piece: better whole than an empty stage
+                    s.notes.append(f"{t['id']} could not be opened ({e}); it stands whole")
             return [models.bring(m, **size, front=m.get("front", t.get("front", 0)) if isinstance(m, dict) else t.get("front", 0), coll=coll, label=t["id"])]
         except Exception as e:
             assets.MISSING.append({"kind": "model", "id": t["id"], "error": f"{type(e).__name__}: {e}"[:200]})
@@ -114,7 +119,7 @@ def _make(t, coll, s):
     if t.get("own") == "railway":
         return railway(coll)
     if t.get("own") == "papers":
-        return props.papers((0, 0, 0), 5, 0.035, coll, s.spec.get("seed", 0), turn=180)
+        return props.papers((0, 0, 0), 5, 0.035, coll, s.spec.get("seed", 0) + sum(map(ord, t["id"])))  # it can be read from where the camera stands
     if t.get("own") == "money":
         return [props.money((0, 0, 0), (2, 2), 5, coll, s.spec.get("seed", 0))]
     make = getattr(props, str(t.get("own", "")).replace(" ", "_"), None) if t.get("own") in OWN else None
@@ -468,8 +473,14 @@ def _over(s, st, indoors):
     side = Vector((-way.y, way.x, 0))
     deps = bpy.context.evaluated_depsgraph_get()
     own = {o.name for o in s.people[0].everything()}
+    lens = max(35, min(60, 34 * gap))
+    half = math.atan(camera.SENSOR / 2 / lens)
     best = None
-    for k in (0.40, -0.40, 0.52, -0.52):
+    for sign in (1, -1):
+        # The face a third in from one edge; the head in front cut by the other. The further apart the two stand, the
+        # longer the lens, and the closer the camera comes to the line between them.
+        k = min((0.12 + 0.01 * i for i in range(50)), key=lambda k: abs(math.atan(k / 0.72) - math.atan(k / (0.72 + gap)) - 1.02 * half))
+        k *= sign
         eye = by - way * 0.72 + side * k + Vector((0, 0, 0.10))
         if indoors:
             eye.x, eye.y = max(0.2 - st.size[0] / 2, min(st.size[0] / 2 - 0.2, eye.x)), max(-st.size[1] / 2 - 2.0, min(st.size[1] / 2 - 0.2, eye.y))
@@ -481,15 +492,30 @@ def _over(s, st, indoors):
         if best is None or clear > best[0]:
             best = (clear, eye, k)
     _, eye, k = best
-    aim = to + side * (0.10 if k < 0 else -0.10) * min(2.0, gap) + Vector((0, 0, -0.13))
-    s.cam = camera.make(max(35, min(70, 34 * gap)), 2.0)
+    # Turned towards the head in front by a fifth of the picture.
+    aim = to - side * math.copysign(math.tan(0.28 * half) * (0.72 + gap), k) + Vector((0, 0, -0.10))
+    s.cam = camera.make(lens, 2.0)
     s.cam.data.clip_start = 0.02
     focus = s.people[0].eye_focus(eye)
-    camera.path(s.cam, [eye + side * k * 0.30 - way * 0.10, eye + way * 0.10], [aim], s.frames, focus=[(0, focus), (1, focus)])
+    camera.path(s.cam, [eye + side * k * 0.22 - way * 0.12, eye], [aim], s.frames, focus=[(0, focus), (1, focus)])
     s.near, s.own, s.pulls = 0.04, s.people[0].everything(), False
     s.subject = to.copy()
     lo, hi = core.bbox(s.own)
     return (lo + hi) / 2, eye, hi - lo
+
+
+def _out(eye, centre, lens, aspect, front, deps):
+    """How much of the picture looks out through the side of a room that was left open for the camera."""
+    view = (centre - eye).normalized()
+    side = view.cross(Vector((0, 0, 1))).normalized()
+    up = side.cross(view)
+    n = 0
+    for x in (-0.95, -0.7, -0.45, 0.45, 0.7, 0.95):
+        for z in (-0.2, 0.5):
+            way = (view + side * x * 18 / lens + up * z * 18 / lens / aspect).normalized()
+            hit, gap, _ = check.cast(eye, way, 60.0, deps)
+            n += way.y < 0 and (hit is None or (eye + way * gap).y < front - 0.3)
+    return n / 12
 
 
 def _shoot(s, spec, things, st, room, indoors):
@@ -513,6 +539,8 @@ def _shoot(s, spec, things, st, room, indoors):
     box = (centre - size / 2, centre + size / 2)
     deps = bpy.context.evaluated_depsgraph_get()
     rise = EYES.get(c.get("eye"), 0.12)
+    if not of_people and size.z < 0.12 * wide:  # a sheet of paper seen from its own height is a line
+        rise = max(rise, 0.6)
     w, d = st.size[0] / 2 - 0.25, st.size[1] / 2 - 0.25
     want, best = float(c.get("angle", 32)), None
     pts3 = _points(objs, centre, size)
@@ -544,6 +572,8 @@ def _shoot(s, spec, things, st, room, indoors):
                 eye.x, eye.y, eye.z = x, y, min(eye.z, st.size[2] - 0.3)
             seen, _ = _clear(s, eye, marks, own, deps)
             good = seen - abs(off) / 420 - (up - rise) * 0.25 - squeezed * 0.8 - 0.7 * _crowded(eye, centre, lens, s.aspect, dist * 0.55, own, deps)
+            if indoors:
+                good -= 1.2 * _out(eye, centre, lens, s.aspect, -st.size[1] / 2, deps)
             if heads_count:
                 good -= 0.15 * _heads(s, eye, centre, lens, main)
             if best is None or good > best[0]:
@@ -665,8 +695,9 @@ def _travel(s, move, eye, centre, aim, size, c, indoors, st, marks, own):
             return [at(turn * 14 * k * (1 - i / 3), up0 + d(3 * k * (1 - i / 3)), 1 + 0.035 * k * (1 - i / 3)) for i in range(7)], [aim]
         if move in ("slide", "track"):
             # On a long lens, pan back enough to keep a face inside the middle third.
+            # It comes to rest on the picture that was framed, not past it.
             pan = side * dist * min(0.065, 2.4 / s.cam.data.lens) * k
-            return [eye - side * dist * 0.14 * k, eye + side * dist * 0.14 * k], [aim - pan, aim + pan]
+            return [eye - side * dist * 0.25 * k, eye + side * dist * 0.03 * k], [aim - pan * 1.8, aim + pan * 0.2]
         if move == "sink":  # from above down to eye level: it ends face to face
             return [at(5 * k * turn, up0 + d(26 * k * (1 - i / 4)), 1.12 - 0.12 * i / 4) for i in range(5)], [aim]
         if move == "rise":
@@ -677,9 +708,14 @@ def _travel(s, move, eye, centre, aim, size, c, indoors, st, marks, own):
                 if not any(_heads(s, p, aim, s.cam.data.lens) for p in pts[::2]):
                     break
             return pts, [aim]
+        if move == "descend":  # one long way in, from high and far off down to the subject: how a film opens
+            # In a room only as far as its walls and ceiling let it.
+            far, high = (0.45, 14) if indoors else (1.5, 24)
+            return [at(turn * 26 * k * (1 - i / 8) ** 1.4, up0 + d(high * k * (1 - i / 8) ** 1.2), 1 + far * k * (1 - i / 8) ** 1.5) for i in range(9)], [aim]
         if move == "reveal":  # from a detail out to the whole
             return [top + (eye - top) * (1 - 0.62 * k), at(4 * k * turn, up0 + d(3 * k), 0.8), at(0, up0, 1.04)], [top, aim.lerp(top, 0.3), aim]
-        return [at(4 * k * turn, up0 + d(2 * k), 1 + (0.27 if whole else 0.13) * k), at(-3 * k * turn, up0, 1 - (0.06 if whole else 0.20) * k)], [aim]  # push
+        # push: from further off to the picture that was framed, which is the best one there is: never through it to a worse one
+        return [at(7 * k * turn, up0 + d(2 * k), 1 + 0.32 * k), at(0, up0, 1 - 0.02 * k)], [aim]
 
     w, d = st.size[0] / 2 - 0.2, st.size[1] / 2 - 0.2
     floor = getattr(s, "floor_at", None)
@@ -786,6 +822,53 @@ def _light_up(s):
             for f, k in ((1, 0.015), (1 + round(n * 0.12), 0.015), (1 + round(n * 0.42), 1.0)):
                 o.data.energy = e * k
                 o.data.keyframe_insert("energy", frame=f)
+
+
+def _scale_model(s, spec, centre, eye, size):
+    """Everything in white clay on a dark table, as an architect builds it, and one part of it lit in orange: the
+    thing the shot is about. It is built at its real size, so the lens has to do what a lens does to something
+    small: only a thin slice of it is sharp."""
+    lit = spec.get("glow") or (spec.get("camera") or {}).get("on")
+    white, glow = mt.clay(), mt.clay(True)
+    for k, t in s.things.items():
+        for o in {x for o in t.objs for x in (o, *o.children_recursive)}:
+            if o.type in ("MESH", "CURVE"):
+                mt.assign(o, glow if k == lit else white)
+                for p in o.data.polygons if o.type == "MESH" else ():
+                    p.material_index = 0
+    for p in s.people:
+        for o in p.everything():
+            if hasattr(o.data, "materials"):
+                o.data.materials.clear()
+                o.data.materials.append(white)
+                for q in getattr(o.data, "polygons", ()):
+                    q.material_index = 0
+    objs = [o for t in s.things.values() for o in t.objs] + [o for p in s.people for o in p.everything()]
+    lo, hi = core.bbox(objs)
+    big = max(hi.x - lo.x, hi.y - lo.y, 0.8 * (hi.z - lo.z), 0.2)
+    mid = (lo + hi) / 2
+    # The board it is glued to, on the table.
+    t = 0.022 * big
+    geo.box("Board", (hi.x - lo.x + 0.22 * big, hi.y - lo.y + 0.22 * big, t), (mid.x, mid.y, -t), white, None, edge=0.004 * big)
+    wood = mt.photo("rosewood_veneer1", scale=big / 0.75, rough=0.75, sat=0.55, bright=0.42)
+    geo.box("Table", (big * 40, big * 40, t), (mid.x, mid.y, -2 * t), wood, None, edge=0)
+    c = Vector((mid.x, mid.y, (lo.z + hi.z) / 2))
+    view = Vector((c.x - eye.x, c.y - eye.y, 0)).normalized()
+    side = Vector((-view.y, view.x, 0))
+    left, right, face = STAGE_LIGHT.get(spec.get("mood", "lamp light"), STAGE_LIGHT["lamp light"])
+    p = big * big
+    light.world("#030405", 1.0)
+    light.lamp("AREA", "Key", c + view * big * 0.5 - side * big * 1.5 + Vector((0, 0, 1.5 * big)), c, 46 * p, big * 0.38, face)
+    light.lamp("AREA", "Edge", c + view * big * 1.9 + side * big * 1.6 + Vector((0, 0, 0.9 * big)), c, 34 * p, big * 0.7, right)
+    light.lamp("AREA", "Key fill", c - view * big * 2.0 + side * big * 1.2 + Vector((0, 0, 1.0 * big)), c, 3.2 * p, big * 1.4, "#9FB6CC")
+    for o in bpy.context.scene.objects:
+        if o.type == "LIGHT":
+            o.visible_glossy = False  # no lamp mirrored in the table
+    if lit in s.things:  # it throws its colour on its neighbours
+        a, b = s.things[lit].box()
+        light.lamp("POINT", "Glow", (a.x / 2 + b.x / 2, a.y / 2 + b.y / 2, b.z + 0.10 * big), None, 0.35 * p, 0.06 * big, "#FF7A18")
+    s.cam.data.dof.aperture_fstop = max(0.004, 5.0 * 0.55 / big)
+    s.finish, s.exposure, s.low_key = "noir", 0.25, True
 
 
 def round_table(coll, r=0.85, h=0.75):
@@ -908,6 +991,22 @@ def scene(s, spec):
                 z = things[t["on"]].flat
             else:
                 z = hit.z if ok and hit.z > a.z + 0.5 * (b.z - a.z) else b.z
+            if t.get("beside") in things and things[t["beside"]] is not stand[0]:  # two papers on one table are two papers
+                q, w = things[t["beside"]].box()
+                dx, dy = SIDES.get(t.get("side", "right"), (1, 0))
+                gap = max(0.05, 0.18 * max(size.x, size.y))
+                want = Vector(((q.x + w.x) / 2 + dx * ((w.x - q.x + size.x) / 2 + gap), (q.y + w.y) / 2 + dy * ((w.y - q.y + size.y) / 2 + gap), 0))
+                # Both move over, so that the pair and not the first of them lies in the middle, and neither hangs over the edge.
+                back = Vector((dx * (size.x + gap) / 2, dy * (size.y + gap) / 2, 0))
+                if not things[t["beside"]].moved and not isinstance(t.get("at"), (list, tuple)):
+                    for o in things[t["beside"]].roots:
+                        o.location -= back
+                    things[t["beside"]].moved = True
+                    want -= back
+                    bpy.context.view_layer.update()
+            elif t["on"] in things:
+                p, _ = _free(Vector((want.x, want.y, z)), size, [things[k].box() for k in things if k != t["on"] and things[k].on == t["on"]], 0.5 * max(b.x - a.x, b.y - a.y), r)
+                want = Vector((p.x, p.y, 0))
             if t["on"] not in things:  # it shares the table with what already lies there
                 p, _ = _free(Vector((want.x, want.y, z)), size, [q for q in taken if q[1].z > z + 0.03 and q[0].z > z - 0.1], 0, r)
                 if a.x < p.x < b.x and a.y < p.y < b.y:
@@ -938,6 +1037,7 @@ def scene(s, spec):
                 things[t["id"]].objs += group
             else:
                 things[t["id"]] = Thing(t["id"], list(group))
+                things[t["id"]].on, things[t["id"]].roots = t.get("on"), [rt]
                 if t.get("own") == "railway":
                     things[t["id"]].flat = b[1].z  # the top of the rails
             _act(s, rt, t, size, i)
@@ -952,6 +1052,8 @@ def scene(s, spec):
     bpy.context.scene.frame_set(1)
     if place == "studio" and (s.people or spec.get("mood") in ("red", "red and blue", "teal and amber")):
         _dark_stage(s, centre, eye, size, spec.get("mood", "red"), st)
+    elif place == "model":
+        _scale_model(s, spec, centre, eye, size)
     elif place == "studio":
         machines.studio_floor(size=max(max(size) * 14, 1.0))
         machines.studio_light(max(max(size) * 0.55, 0.05), centre, power=0.7, eye=eye)
@@ -964,8 +1066,13 @@ def scene(s, spec):
             _shape(centre, eye, size, spec.get("mood", "day"), [o for t in things.values() for o in t.objs], indoors, st)
     s.finish = spec.get("finish") or s.finish
     s.set = st
-    if (spec.get("camera") or {}).get("light") == "comes up":
+    how = (spec.get("camera") or {}).get("light")
+    if how == "comes up":
         _light_up(s)
+    elif how == "silhouette" and place not in ("air", "model"):
+        left, right, _ = STAGE_LIGHT.get(spec.get("mood", "red"), STAGE_LIGHT["red"])
+        light.against_the_light(Vector(centre), Vector(eye), size, {"cold": "#7FB6E0", "day": "#CFE0EC"}.get(spec.get("mood"), left), {o for p in s.people for o in p.everything()} if s.people else {o for t in s.things.values() for o in t.objs})
+        s.low_key = True
 
 
 def _copy(root, objs, coll):
@@ -995,18 +1102,30 @@ def _shape(centre, eye, size, mood, objs, indoors, st):
     light.lamp("AREA", "Side", centre - view * big * 0.9 + side * big * 1.2 + Vector((0, 0, big * 0.8)), centre, k * 0.7, big * 0.9, warm if indoors else "#DCE8F4", only=objs, coll=st.coll)
 
 
-def _people(s, spec, st, things, taken, home, room, floor):
-    used_cast = []
-    for i, p in enumerate(spec.get("people") or []):
+def _other(name, n):
+    """The index of the person that "person 2" means, or None."""
+    one = str(name or "").split(" ")
+    return int(one[1]) - 1 if len(one) == 2 and one[0] == "person" and one[1].isdigit() and 0 < int(one[1]) <= n else None
+
+
+def _stand(s, spec, st, things, taken, home, room, floor):
+    """Where everybody is and which way they face, before anybody is made: people stand by and turn to each other too."""
+    out, used_cast = [], []
+    folk = spec.get("people") or []
+    talk = (spec.get("camera") or {}).get("shot") == "over the shoulder" and len(folk) > 1
+    for i, p in enumerate(folk):
         file = p.get("file")
         cast = p.get("cast") if file or p.get("cast") in people.CAST else looks.nearest(p["look"], used_cast) if p.get("look") else people.CAST[(spec.get("seed", 0) + i * 5) % len(people.CAST)]
         used_cast.append(cast)
         q = p.get("pose") if p.get("pose") in people.POSES or p.get("pose") in people.MOVING else "stand relaxed"
+        if talk and i < 2 and not p.get("faces"):
+            p = {**p, "faces": f"person {2 - i}"}
+        by = _other(p.get("beside"), i)  # only somebody who has a place already
         if p.get("beside") is None and q in people.AT_TABLE and "table" in things:
             p = {**p, "beside": "table", "faces": p.get("faces") or "table"}
         mark = st.marks.get(p.get("at") or p.get("mark")) if isinstance(p.get("at") or p.get("mark"), str) else None
-        if mark is None and st.marks and not isinstance(p.get("at"), (list, tuple)) and p.get("beside") not in things:
-            used = {getattr(x, "mark", None) for x in s.people}
+        if mark is None and st.marks and by is None and not isinstance(p.get("at"), (list, tuple)) and p.get("beside") not in things:
+            used = {x["mark"] for x in out}
             free = [m for m in st.marks if m not in used]  # somebody who sits gets a seat, somebody who stands doesn't
             name = next((m for m in free if (st.marks[m]["pose"] in people.SEATED) == (q in people.SEATED)), free[0] if free else None)
             mark = st.marks.get(name)
@@ -1024,11 +1143,19 @@ def _people(s, spec, st, things, taken, home, room, floor):
             want = Vector((home.x, home.y, 0))
             if isinstance(p.get("at"), (list, tuple)):
                 want += Vector((float(p["at"][0]), float(p["at"][1]), 0))
+            elif by is not None:
+                near = out[by]
+                # Face to face at the distance of a conversation, or shoulder to shoulder.
+                facing = _other(p.get("faces"), len(folk)) == by
+                dx, dy = SIDES.get(p.get("side") or "right")
+                want = near["loc"] + Vector((dx, dy, 0)) * (1.15 if facing else 0.72)
+                want.z = 0
             elif p.get("beside") in things:
                 a, b = things[p["beside"]].box()
                 close = q in people.AT_TABLE or q in people.SEATED
-                alone = len(spec.get("people") or []) == 1 and close
-                dx, dy = SIDES.get(p.get("side") or ("behind" if alone else ("left", "right", "behind")[i % 3]))  # not in front: that is where the camera is
+                alone = len(folk) == 1 and close
+                across = talk and i < 2 or _other(p.get("faces"), len(folk)) is not None
+                dx, dy = SIDES.get(p.get("side") or ("behind" if alone else (("left", "right") if across else ("left", "right", "behind"))[i % (2 if across else 3)]))  # not in front: that is where the camera is
                 c = (a + b) / 2
                 aside = (b.x - a.x) / 2 + 0.55 if dy > 0 and b.z - a.z > 0.3 else 0.0  # behind something, but not hidden by it
                 if close and abs(things[p["beside"]].top() - 0.75) < 0.12:  # hands on its edge
@@ -1043,11 +1170,26 @@ def _people(s, spec, st, things, taken, home, room, floor):
             loc, _ = _free(want, Vector((0.55, 0.55, 1.75)), taken, room, None)
             loc = exact or loc
             loc.z = floor(loc.x, loc.y) if floor else 0.0
-        if p.get("faces") in things:
-            v = things[p["faces"]].centre() - loc
-            turn = math.degrees(math.atan2(v.x, -v.y))
+        taken.append((loc - Vector((0.28, 0.28, 0)), loc + Vector((0.28, 0.28, 1.75))))
+        out.append(dict(p=p, cast=cast, file=file, q=q, loc=loc, turn=turn, chair=chair, mark=p.get("mark") or p.get("at") if mark else None, fixed=bool(mark) and q in people.SEATED))
+    for i, x in enumerate(out):
+        j = _other(x["p"].get("faces"), len(out))
+        to = things[x["p"]["faces"]].centre() if x["p"].get("faces") in things else out[j]["loc"] if j is not None and j != i else None
+        if to is not None and not (j is not None and x["fixed"]):  # a chair of the place stays where it is; the head turns
+            v = to - x["loc"]
+            x["turn"] = math.degrees(math.atan2(v.x, -v.y))
+            if j is not None and not talk and len(out) > 1:
+                # Turned a little to the camera, as on a stage: in full profile neither face can be read.
+                front = (x["turn"] + 180) % 360 - 180
+                x["turn"] = front - math.copysign(min(22.0, abs(front)), front)
+    return out
+
+
+def _people(s, spec, st, things, taken, home, room, floor):
+    for i, x in enumerate(_stand(s, spec, st, things, taken, home, room, floor)):
+        p, cast, file, q, loc, turn, chair = (x[k] for k in ("p", "cast", "file", "q", "loc", "turn", "chair"))
         a = people.Person(cast, name=f"{str(cast).replace('.', '')} {i + 1}", loc=tuple(loc), turn=turn, file=file)
-        a.mark = p.get("mark") or p.get("at") if mark else None
+        a.mark = x["mark"]
         if chair:
             props.plain_chair(loc=tuple(loc), turn=turn, coll=st.coll)
         a.face(p.get("face") if p.get("face") in people.FACES else None)
@@ -1056,11 +1198,10 @@ def _people(s, spec, st, things, taken, home, room, floor):
             support = things.get(p.get("beside"))
             desk = support.top() - loc.z if support else people.DESK
             a.freeze(q, i + spec.get("seed", 0), lap=chair and p.get("beside") is None,
-                     desk=desk if abs(desk - people.DESK) < 0.12 else people.DESK, again=sum(x.pose == q for x in s.people))
+                     desk=desk if abs(desk - people.DESK) < 0.12 else people.DESK, again=sum(o.pose == q for o in s.people))
             if people.HOLDS.get(q):
                 a.give(people.HOLDS[q])
             s.people.append(a)
-            taken.append((loc - Vector((0.28, 0.28, 0)), loc + Vector((0.28, 0.28, 1.75))))
             if i + 1 == len(spec["people"]):
                 people.meet(s.people)
             continue
@@ -1077,4 +1218,3 @@ def _people(s, spec, st, things, taken, home, room, floor):
             a.act(beats, s.frames, s.fps, seed=i + spec.get("seed", 0))
             a.seated = q in people.SEATED
         s.people.append(a)
-        taken.append((loc - Vector((0.28, 0.28, 0)), loc + Vector((0.28, 0.28, 1.75))))

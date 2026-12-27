@@ -32,7 +32,7 @@ export function timelineText(date: string, label: string, width: number, room: n
 /** How far the camera may lean towards a date before the paper's far edge, and the words on it, leave the frame. */
 const LEAN = 46;
 
-/** A strip of paper longer than the desk; the camera walks along it as each date is mentioned. */
+/** A line of light longer than the frame; the camera walks along it as each date is mentioned. */
 export const TimelineShot: React.FC<{ data: Extract<ShotData, { type: "timeline" }>; heading: string | null; note: string | null }> = ({ data, heading, note }) => {
   const { f, id, cue } = useShot();
   const seed = seedOf(id);
@@ -80,7 +80,7 @@ export const TimelineShot: React.FC<{ data: Extract<ShotData, { type: "timeline"
             return (
               <g key={i}>
                 <Ink make={(g) => g.line(x, y, x + 2, above(i) ? y - 56 : y + 56, inkOpts(seed + i, { stroke: on ? C.signal : C.ink, strokeWidth: 4 }))} progress={o} />
-                <Ink make={(g) => g.circle(x, y, (on ? 44 : 30) * (0.6 + 0.4 * o), inkOpts(seed + 20 + i, { stroke: on ? C.signal : C.ink, fill: on ? C.signal : "#FDFAF4", fillStyle: "solid", strokeWidth: 4 }))} />
+                <Ink make={(g) => g.circle(x, y, (on ? 44 : 30) * (0.6 + 0.4 * o), inkOpts(seed + 20 + i, { stroke: on ? C.signal : C.ink, fill: on ? C.signal : C.dot, fillStyle: "solid", strokeWidth: 4 }))} />
               </g>
             );
           })}
@@ -102,7 +102,9 @@ export const TimelineShot: React.FC<{ data: Extract<ShotData, { type: "timeline"
         {/* Straight across the line from the date it is about: the neighbours' labels are to either side. */}
         {note ? <MarginNote text={note} seed={seed + 9} x={xs[k]!} y={above(k) ? y + 230 : y - 230} tx={xs[k]! + 4} ty={above(k) ? y + 36 : y - 36} w={360} /> : null}
       </Cam>
-      {walk && heading ? <div style={{ position: "absolute", left: 96, top: 62, padding: "10px 26px 12px", background: "rgba(253,250,244,0.94)", boxShadow: "0 8px 22px rgba(58,42,20,0.24)", fontFamily: serif, fontWeight: 600, fontSize: 48, color: C.ink, transform: "rotate(-0.6deg)" }}>{heading}</div> : null}
+      {/* The line runs on into the dark on both sides, so a date half out of the frame is never read as half a date. */}
+      {walk ? <div style={{ position: "absolute", inset: 0, background: "linear-gradient(90deg, #0A0908 0%, rgba(10,9,8,0.9) 5%, transparent 15%, transparent 85%, rgba(10,9,8,0.9) 95%, #0A0908 100%)" }} /> : null}
+      {walk && heading ? <div style={{ position: "absolute", left: 96, top: 62, fontFamily: serif, fontWeight: 600, fontSize: 48, color: C.ink }}>{heading}</div> : null}
     </>
   );
 };

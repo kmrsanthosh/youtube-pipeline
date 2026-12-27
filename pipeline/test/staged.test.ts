@@ -20,7 +20,7 @@ import { buildThumbScenes } from "../src/stages/thumbnails";
 import { buildPlan } from "../src/stages/visualplan";
 
 const thing = (id: string, over: Partial<Staged["things"][number]> = {}): Staged["things"][number] => ({ id, find: [id], looks: `an ordinary ${id}`, metres: 12, on: null, beside: null, side: "right", turn: 0, count: 1, arrange: "row", does: "nothing", ...over });
-const scene = (over: Partial<Staged> = {}): Staged => ({ place: "open", room: null, mood: "day", ground: "asphalt", things: [thing("truck")], people: [], camera: { on: "truck", shot: "full", move: "push", light: "steady", angle: 35, eye: "eye", to: null }, ...over });
+const scene = (over: Partial<Staged> = {}): Staged => ({ place: "open", room: null, mood: "day", ground: "asphalt", glow: null, things: [thing("truck")], people: [], camera: { on: "truck", shot: "full", move: "push", light: "steady", angle: 35, eye: "eye", to: null }, ...over });
 const model = (name: string): Cast => ({ model: { uid: name.padEnd(32, "0"), name, author: "Ann", license: "by", path: `glbs/000-000/${name}.glb` }, front: 90, metres: 12, tall: false });
 const LOOK: Look = { sex: "man", age: 30, from: "african", build: "average", hair: "short", hairColour: "black", wears: "shirt and trousers", colour: "blue", extras: [] };
 const ROOM: Room = { name: "Diner 1958", year: 1958, width: 8, depth: 6, height: 3, floor: "terrazzo", walls: "painted", paint: "pale green", lower: "tiled", ceiling: "plain", windows: "wide", windowsAt: "left", blinds: false, door: true, lamps: "hanging lamps", centre: "counter", wood: "steel", shelves: "goods", along: [{ id: "jukebox", find: ["jukebox"], looks: "a 1950s jukebox", metres: 1.5, wall: "right", hangs: false, count: 1 }], like: "office" };
@@ -48,6 +48,13 @@ describe("what the planner may ask for", () => {
     ["a camera on nothing", scene({ camera: camera({ on: "boat" }) }), "not in the scene"],
     ["a camera on people who aren't there", scene({ camera: camera({ on: "people" }) }), "there are none"],
     ["a shoulder nobody has", scene({ camera: camera({ shot: "over the shoulder" }) }), "two people"],
+    ["two people who face each other", scene({ people: [person({ faces: "person 2" }), person({ who: "guard", beside: "person 1", faces: "person 1" })] }), null],
+    ["somebody beside a person who comes later", scene({ people: [person({ beside: "person 2" }), person({ who: "guard" })] }), "not listed before them"],
+    ["somebody who faces nobody", scene({ people: [person({ faces: "person 2" })] }), "nobody else by that number"],
+    ["a scale model with one part lit", scene({ place: "model", glow: "truck" }), null],
+    ["a model of nothing", scene({ place: "model", things: [], people: [person({})], camera: camera({ on: "person 1" }) }), "things to be made of"],
+    ["a glow on what isn't there", scene({ place: "model", glow: "boat" }), "not in the scene"],
+    ["a silhouette in the clouds", scene({ place: "air", things: [thing("plane", { does: "fly" })], camera: camera({ on: "plane", light: "silhouette" }) }), "no silhouettes"],
     ["a room nobody described", scene({ place: "room" }), "needs the description"],
     ["a till on the counter of a room of its own", scene({ place: "room", room: ROOM, things: [thing("truck", { on: "counter" })] }), null],
     ["a desk in a room that has a counter", scene({ place: "room", room: ROOM, things: [thing("truck", { on: "desk" })] }), "furniture of the room (counter)"],
@@ -96,6 +103,12 @@ describe("the description for the engine", () => {
     expect(stageSpec(s, known(s.things[0]!), OPTS)!.things).toMatchObject([{ id: "truck" }, { id: "signed contract", own: "papers", on: "truck" }]);
     expect(["paper cup", "filing cabinet", "folder", "cash register", "cash"].map((id) => ownProp({ id }))).toEqual([null, null, "folder", null, "money"]);
   });
+  it("says who faces whom, and which part of a model glows", () => {
+    const s = scene({ place: "model", glow: "truck", people: [person({ faces: "person 2" }), person({ who: "guard", beside: "person 1", faces: "person 1" })] });
+    const spec = stageSpec(s, new Map([[thingKey(thing("truck")), model("Truck")]]), OPTS)!;
+    expect(spec).toMatchObject({ place: "model", glow: "truck", people: [{ faces: "person 2" }, { beside: "person 1", faces: "person 1" }] });
+    expect(stageSpec({ ...s, place: "studio" }, new Map([[thingKey(thing("truck")), model("Truck")]]), OPTS)).not.toHaveProperty("glow");
+  });
   it("moves a scene to the nearest ready place, with what stood on the counter", () => {
     const s = elsewhere(scene({ place: "room", room: ROOM, things: [thing("till", { on: "counter" }), thing("cup", { on: "till" })], people: [person({ beside: "counter", faces: "till" })], camera: { ...scene().camera, on: "till" } }));
     expect(s).toMatchObject({ place: "office", room: null, things: [{ on: "desk" }, { on: "till" }], people: [{ beside: "desk", faces: "till" }] });
@@ -110,7 +123,7 @@ describe("the description for the engine", () => {
 describe("the altered-content label", () => {
   const made = (place: string, label: string) => ({ frames: 1, label, credit: "", score: 8, place });
   it("is needed for lifelike people anywhere, and for places, not for an object on the dark stage", () => {
-    expect([made("studio", "3D illustration"), made("studio", "Reconstruction"), made("open", "3D illustration")].map(looksReal)).toEqual([false, true, true]);
+    expect([made("studio", "3D illustration"), made("studio", "Reconstruction"), made("open", "3D illustration"), made("model", "3D illustration")].map(looksReal)).toEqual([false, true, true, false]);
   });
 });
 
@@ -158,6 +171,7 @@ describe("from description to clip", () => {
   let asks: string[] = [];
   let choice: number | null = 1;
   let marks: number[] = [];
+  let other: Staged | null = null;
   let verdicts: ("good" | "passable" | "bad")[] = [];
 
   /** Draws nothing, but answers and leaves files behind as Blender does. */
@@ -189,6 +203,7 @@ describe("from description to clip", () => {
       if (!o.output.name.startsWith("scene_")) return (ctx.llm.json as (x: unknown) => unknown)(o);
       asks.push(o.label);
       if (o.output.name === "scene_casting") return Promise.resolve({ things: [{ id: "truck", choice, front: 2, metres: 14, why: "", find: choice ? null : ["lorry"] }] });
+      if (o.output.name === "scene_again") return other ? Promise.resolve(other) : Promise.reject(new Error("no idea"));
       const v = marks.shift() ?? 8;
       return Promise.resolve({ seen: "a truck", scores: { modelling: v, materials: v, lighting: v, camera: v, environment: v, storytelling: v, rendering: v, compositing: v }, problems: [], better: scene({ mood: "late sun" }), recast: [] });
     },
@@ -255,6 +270,18 @@ describe("from description to clip", () => {
     const { props } = buildRenderProps(ctx);
     expect(props.shots.some((s) => s.id === id || s.data.type === "staged")).toBe(false);
     expect(props.shots.reduce((n, s) => n + s.durationInFrames, 0)).toBe(props.durationInFrames); // no hole where it was
+  }, 60_000);
+
+  it("gives a line another picture altogether when the first idea stays poor, once", async () => {
+    other = scene({ mood: "cold", camera: { ...scene().camera, light: "silhouette" } });
+    await run({ marks: [3, 3, 3, 8] });
+    expect(asks.filter((a) => a.startsWith("scenes3d.again"))).toHaveLength(1);
+    expect(jobs.at(-1)!.job).toMatchObject({ profile: "standard", mood: "cold", camera: { light: "silhouette" } });
+    expect(madeScenes(store)[id]!.score).toBe(8.0);
+    await run({ marks: [3, 3, 3, 3, 3, 3] });
+    expect(asks.filter((a) => a.startsWith("scenes3d.again"))).toHaveLength(1);
+    expect(madeScenes(store)).toEqual({});
+    other = null;
   }, 60_000);
 
   it("searches again with other words when no model will do, then gives up", async () => {

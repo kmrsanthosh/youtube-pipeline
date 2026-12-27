@@ -9,6 +9,7 @@ import {
   type BufferGeometry, type Material,
 } from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { TONES } from "../room";
 import { ease, useShot } from "../stage";
 import { sans, serif } from "../theme";
 import type { ShotData } from "../types";
@@ -87,20 +88,23 @@ const Rig: React.FC<{ cam: V3; aim: V3; env: number }> = ({ cam, aim, env }) => 
 };
 
 const FOV = 32;
-export const Set: React.FC<{ cam: V3; aim: V3; env?: number; fog?: [number, number]; spot?: V3; spotPower?: number; children: React.ReactNode }> = ({ cam, aim, env = 0.42, fog = [11, 21], spot = [-3, 9, 5], spotPower = 420, children }) => (
+export const Set: React.FC<{ cam: V3; aim: V3; env?: number; fog?: [number, number]; spot?: V3; spotPower?: number; children: React.ReactNode }> = ({ cam, aim, env = 0.42, fog = [11, 21], spot = [-3, 9, 5], spotPower = 420, children }) => {
+  const { tone } = useShot();
+  return (
   <ThreeCanvas width={1920} height={1080} camera={{ position: cam, fov: FOV, near: 0.1, far: 120 }} shadows="percentage">
     <color attach="background" args={[STAGE]} />
     <fog attach="fog" args={[STAGE, ...fog]} />
     <Rig cam={cam} aim={aim} env={env} />
     <spotLight position={spot} angle={0.62} penumbra={0.9} intensity={spotPower} color="#FFE9CF" castShadow shadow-mapSize-width={4096} shadow-mapSize-height={4096} shadow-bias={-0.0004} shadow-radius={6} />
-    <directionalLight position={[5, 3.2, -8]} intensity={0.55} color="#9DB6D6" />
+    <directionalLight position={[5, 3.2, -8]} intensity={1.1} color={TONES[tone ?? "ember"].fill} />
     <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
       <planeGeometry args={[160, 160]} />
       <meshStandardMaterial color="#141210" roughness={0.78} metalness={0} envMapIntensity={0.25} />
     </mesh>
     {children}
   </ThreeCanvas>
-);
+  );
+};
 
 /** Where a point of the scene is on screen. */
 export const project = (cam: V3, aim: V3, p: V3): [number, number] => {

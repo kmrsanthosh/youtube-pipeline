@@ -58,7 +58,7 @@ const Bars: React.FC<{ data: Extract<ChartData, { kind: "bar" }>; heading: strin
                   <Ink
                     make={(r) =>
                       r.rectangle(cx(i) - bw / 2, y, bw, Math.max(2, gh), inkOpts(seed + i * 7, {
-                        fill: b.highlight ? C.signal : "#7F8E9A",
+                        fill: b.highlight ? C.signal : C.bar,
                         fillStyle: b.highlight ? "solid" : "hachure",
                         hachureGap: 10,
                         fillWeight: 2.8,
@@ -188,13 +188,13 @@ const Lines: React.FC<{ data: Extract<ChartData, { kind: "line" }>; heading: str
                     <Ink make={(g) => g.linearPath(s.points.map((p, i) => [px(ix(s, i)), py(p.y)] as [number, number]), inkOpts(seed + si * 13, { stroke: color, strokeWidth: 6.5, roughness: 0.7, disableMultiStroke: true }))} />
                   </g>
                 ) : null}
-                {draw > 0 && tip.on ? <circle cx={tip.x} cy={tip.y} r={12} fill={color} stroke="#FCFAF3" strokeWidth={4} /> : null}
+                {draw > 0 && tip.on ? <circle cx={tip.x} cy={tip.y} r={12} fill={color} stroke={C.halo} strokeWidth={4} /> : null}
                 {/* The value is written once the pen rests on it, never in between. */}
-                {draw > 0 && tip.done ? <text x={Math.min(tip.x + 24, SW - 190)} y={tip.y + (si === 0 ? -20 : 46)} fontFamily={serif} fontWeight={600} fontSize={56} fill={color} stroke="#FCFAF3" strokeWidth={9} paintOrder="stroke">{tip.near.display}</text> : null}
+                {draw > 0 && tip.done ? <text x={Math.min(tip.x + 24, SW - 190)} y={tip.y + (si === 0 ? -20 : 46)} fontFamily={serif} fontWeight={600} fontSize={56} fill={color} stroke={C.halo} strokeWidth={9} paintOrder="stroke">{tip.near.display}</text> : null}
                 {m >= 0 && m !== s.points.length - 1 && draw * (xs.length - 1) >= ix(s, m) ? (
                   <g>
-                    <circle cx={px(ix(s, m))} cy={py(s.points[m]!.y)} r={11} fill="#FCFAF3" stroke={color} strokeWidth={5} />
-                    <text x={px(ix(s, m))} y={py(s.points[m]!.y) - 32} textAnchor="middle" fontFamily={serif} fontWeight={600} fontSize={56} fill={color} stroke="#FCFAF3" strokeWidth={9} paintOrder="stroke">{s.points[m]!.display}</text>
+                    <circle cx={px(ix(s, m))} cy={py(s.points[m]!.y)} r={11} fill={C.halo} stroke={color} strokeWidth={5} />
+                    <text x={px(ix(s, m))} y={py(s.points[m]!.y) - 32} textAnchor="middle" fontFamily={serif} fontWeight={600} fontSize={56} fill={color} stroke={C.halo} strokeWidth={9} paintOrder="stroke">{s.points[m]!.display}</text>
                   </g>
                 ) : null}
               </g>

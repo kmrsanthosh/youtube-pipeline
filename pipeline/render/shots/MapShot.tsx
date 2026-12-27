@@ -1,4 +1,4 @@
-// A printed map on the desk (Natural Earth, public domain). The camera travels to each place as it
+// A relief map in the dark (Natural Earth, public domain). The camera travels to each place as it
 // is named, a pin drops, and a route is inked between them when the story moves.
 import { geoAlbersUsa, geoGraticule10, geoMercator, geoNaturalEarth1, geoPath, type GeoPermissibleObjects, type GeoProjection } from "d3-geo";
 import React, { useMemo } from "react";
@@ -7,8 +7,8 @@ import type { GeometryCollection, Topology } from "topojson-specification";
 import usAtlas from "us-atlas/states-10m.json";
 import worldAtlas from "world-atlas/countries-50m.json";
 import { MarginNote, inkOpts, Ink, seedOf } from "../hand";
-import { Cam, Sheet, ease, settle, useShot, type CamKey } from "../stage";
-import { C, sans, serif, TEX_PAPER_SEA } from "../theme";
+import { Cam, ease, settle, useShot, type CamKey } from "../stage";
+import { C, sans, serif } from "../theme";
 import type { ShotData } from "../types";
 
 type Topo = Topology<Record<string, GeometryCollection<{ name: string }>>>;
@@ -53,7 +53,13 @@ export const MapShot: React.FC<{ data: Extract<ShotData, { type: "map" }>; headi
       land: pool.map((c) => path(c) ?? "").join(" "),
       lines: path(data.us ? stateLines : borders) ?? "",
       graticule: data.us ? "" : (path(geoGraticule10()) ?? ""),
-      regions: data.places.map((p) => (p.region ? (path(pool.find((c) => c.properties.name === p.region) as GeoPermissibleObjects) ?? "") : "")),
+      // A region too small to be seen under its own name (Hong Kong on a map of the world) is a place with a pin.
+      regions: data.places.map((p) => {
+        const shape = p.region ? pool.find((c) => c.properties.name === p.region) : undefined;
+        if (!shape) return "";
+        const [[x0, y0], [x1, y1]] = path.bounds(shape as GeoPermissibleObjects);
+        return Math.max(x1 - x0, y1 - y0) < 110 ? "" : (path(shape as GeoPermissibleObjects) ?? "");
+      }),
     };
   }, [data]);
   const pos = data.places.map((p) => project(p.lon, p.lat) as [number, number]);
@@ -73,29 +79,54 @@ export const MapShot: React.FC<{ data: Extract<ShotData, { type: "map" }>; headi
   const main = Math.max(0, data.places.findIndex((p) => p.highlight));
   return (
     <>
-      <Cam keys={keys} push={0.7}>
-        <Sheet x={X} y={Y} w={W} h={H} seed={id} tilt={0} land={false}>
-          <div style={{ position: "absolute", inset: 0, overflow: "hidden", background: TEX_PAPER_SEA }}>
-            <svg width={W} height={H}>
-              {graticule ? <path d={graticule} fill="none" stroke="#7E98A8" strokeWidth={1.2} opacity={0.35} /> : null}
-              {/* Water lines along the coast, as on an engraved map. */}
-              <path d={land} fill="none" stroke="#8FA9B8" strokeWidth={22} strokeLinejoin="round" opacity={0.22} />
-              <path d={land} fill="none" stroke="#8FA9B8" strokeWidth={10} strokeLinejoin="round" opacity={0.35} />
-              <path d={land} fill="#F3EAD7" stroke="#5F5747" strokeWidth={2.2} strokeLinejoin="round" />
-              <path d={lines} fill="none" stroke="#8D8268" strokeWidth={1.7} strokeDasharray="7 5" />
-              {regions.map((d, i) => (d ? <path key={i} d={d} fill={data.places[i]!.highlight ? C.signal : "#D9A27E"} fillOpacity={0.62 * ease(f, cue(i) - 4, cue(i) + 14)} stroke={C.signal} strokeWidth={3 * ease(f, cue(i) - 4, cue(i) + 14)} /> : null))}
+      <Cam keys={keys} push={0.7} tilt={17}>
+        <div style={{ position: "absolute", left: X, top: Y, width: W, height: H }}>
+          {/* A relief model of the country in the dark: raised land with lit edges, and the place in question glowing. */}
+          <div style={{ position: "absolute", inset: 0 }}>
+            <svg width={W} height={H} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
+              <defs>
+                <linearGradient id={`land-${id}`} x1="0" y1="0" x2="0.35" y2="1">
+                  <stop offset="0" stopColor="#4A443C" />
+                  <stop offset="0.5" stopColor="#332F2A" />
+                  <stop offset="1" stopColor="#24211E" />
+                </linearGradient>
+                <radialGradient id={`edge-${id}`} cx="0.5" cy="0.48" r="0.62">
+                  <stop offset="0.45" stopColor="#fff" />
+                  <stop offset="1" stopColor="#000" />
+                </radialGradient>
+                <mask id={`fade-${id}`}><rect x={-200} y={-200} width={W + 400} height={H + 400} fill={`url(#edge-${id})`} /></mask>
+              </defs>
+              <g mask={`url(#fade-${id})`}>
+                {graticule ? <path d={graticule} fill="none" stroke="#8FB2CE" strokeWidth={1.2} opacity={0.16} /> : null}
+                <path d={land} fill="none" stroke="#5A8DBA" strokeWidth={26} strokeLinejoin="round" opacity={0.10} />
+                {/* Its thickness: the same outline again and again underneath. */}
+                {[16, 12, 8, 4].map((d) => <path key={d} d={land} transform={`translate(0 ${d})`} fill="#15120F" stroke="#15120F" strokeWidth={2} strokeLinejoin="round" />)}
+                <path d={land} fill={`url(#land-${id})`} stroke="rgba(255,236,208,0.42)" strokeWidth={1.8} strokeLinejoin="round" />
+                <path d={lines} fill="none" stroke="rgba(255,236,208,0.17)" strokeWidth={1.4} />
+              </g>
+              {regions.map((d, i) => {
+                const o = ease(f, cue(i) - 4, cue(i) + 16);
+                return d ? (
+                  <g key={i} opacity={o}>
+                    {data.places[i]!.highlight ? <path d={d} fill="none" stroke="#FF7A33" strokeWidth={34} strokeLinejoin="round" opacity={0.16} /> : null}
+                    {[16, 12, 8, 4].map((k) => <path key={k} d={d} transform={`translate(0 ${k * (1 - o) - 10 * o + (k - 4)})`} fill="#6B2A0C" />)}
+                    <path d={d} transform={`translate(0 ${-10 * o})`} fill={data.places[i]!.highlight ? "#E5682A" : "#8A5A3E"} stroke="#FFC79F" strokeWidth={2.4} strokeLinejoin="round" />
+                  </g>
+                ) : null;
+              })}
               {data.route
                 ? pos.slice(1).map((p, i) => {
                     const a = pos[i]!;
                     const at = cue(i + 1) - 16;
                     const bow = Math.hypot(p[0] - a[0], p[1] - a[1]) * 0.2;
-                    return <g key={i}>{f > at ? <Ink make={(g) => g.curve([a, [(a[0] + p[0]) / 2, (a[1] + p[1]) / 2 - bow], p], inkOpts(seed + i, { stroke: C.signal, strokeWidth: 7, disableMultiStroke: true, roughness: 0.6 }))} progress={ease(f, at, at + 22)} /> : null}</g>;
+                    return <g key={i}>{f > at ? <Ink make={(g) => g.curve([a, [(a[0] + p[0]) / 2, (a[1] + p[1]) / 2 - bow], p], inkOpts(seed + i, { stroke: C.signal, strokeWidth: 7, disableMultiStroke: true, roughness: 0.3 }))} progress={ease(f, at, at + 22)} /> : null}</g>;
                   })
                 : null}
             </svg>
           </div>
           {data.places.map((p, i) => {
             const [x, y] = pos[i]!;
+            const area = regions[i] !== "";
             const t = settle(f, cue(i) - 5, cue(i) + 7);
             const o = ease(f, cue(i) - 5, cue(i));
             // Labels go to the side with more room, and away from a neighbour just to the right.
@@ -103,14 +134,17 @@ export const MapShot: React.FC<{ data: Extract<ShotData, { type: "map" }>; headi
             const leftSide = x > W - 480 || crowd;
             return (
               <React.Fragment key={i}>
-                {!p.region ? (
+                {!area ? (
+                  <div style={{ position: "absolute", left: x - 90, top: y - 90, width: 180, height: 180, opacity: o, background: `radial-gradient(circle, rgba(255,128,56,${p.highlight || n === 1 ? 0.62 : 0.28}) 0%, rgba(255,128,56,0.14) 38%, transparent 70%)`, transform: `scale(${0.6 + 0.4 * t + 0.06 * Math.sin(f / 11)})` }} />
+                ) : null}
+                {!area ? (
                   <svg width={60} height={84} style={{ position: "absolute", left: x - 30, top: y - 74, opacity: o, transform: `translateY(${(1 - t) * -90}px)`, overflow: "visible", filter: "drop-shadow(6px 8px 5px rgba(40,30,15,0.4))" }}>
-                    <path d="M30 74 C12 48 6 38 6 26 a24 24 0 0 1 48 0 C54 38 48 48 30 74Z" fill={p.highlight || n === 1 ? C.signal : "#41586A"} stroke="#FDFAF4" strokeWidth={3} />
-                    <circle cx={30} cy={26} r={9} fill="#FDFAF4" />
+                    <path d="M30 74 C12 48 6 38 6 26 a24 24 0 0 1 48 0 C54 38 48 48 30 74Z" fill={p.highlight || n === 1 ? "#FF8B47" : "#7C97AC"} stroke="#0F0D0B" strokeWidth={3} />
+                    <circle cx={30} cy={26} r={9} fill="#0F0D0B" />
                   </svg>
                 ) : null}
-                <div style={{ position: "absolute", ...(p.region ? { left: x - 250, width: 500, display: "flex", flexDirection: "column", alignItems: "center" } : leftSide ? { right: W - x + 42 } : { left: x + 42 }), top: p.region ? y - 40 : y - 78, opacity: ease(f, cue(i) + 2, cue(i) + 12), textAlign: p.region ? "center" : leftSide ? "right" : "left" }}>
-                  <span style={{ display: "inline-block", background: "rgba(253,250,244,0.94)", padding: "5px 16px 7px", boxShadow: "0 4px 12px rgba(58,42,20,0.26)" }}>
+                <div style={{ position: "absolute", ...(area ? { left: x - 250, width: 500, display: "flex", flexDirection: "column", alignItems: "center" } : leftSide ? { right: W - x + 42 } : { left: x + 42 }), top: area ? y - 40 : y - 78, opacity: ease(f, cue(i) + 2, cue(i) + 12), textAlign: area ? "center" : leftSide ? "right" : "left" }}>
+                  <span style={{ display: "inline-block", background: "rgba(12,10,8,0.80)", padding: "5px 16px 8px", borderRadius: 6, boxShadow: "inset 0 0 0 1px rgba(255,240,218,0.16)" }}>
                     <span style={{ display: "block", fontFamily: serif, fontWeight: 600, fontSize: 46, lineHeight: 1.08, color: C.ink, whiteSpace: "nowrap" }}>{p.name}</span>
                     {p.label ? <span style={{ display: "block", fontFamily: sans, fontWeight: 500, fontSize: 28, lineHeight: 1.2, color: C.graphite, maxWidth: 420 }}>{p.label}</span> : null}
                   </span>
@@ -119,9 +153,9 @@ export const MapShot: React.FC<{ data: Extract<ShotData, { type: "map" }>; headi
             );
           })}
           {note ? <MarginNote text={note} seed={seed + 8} x={Math.max(260, Math.min(W - 260, pos[main]![0] + (pos[main]![0] > W / 2 ? -300 : 300)))} y={Math.min(H - 90, pos[main]![1] + 170)} tx={pos[main]![0]} ty={pos[main]![1] + 16} w={400} /> : null}
-        </Sheet>
+        </div>
       </Cam>
-      {heading ? <div style={{ position: "absolute", ...corner, padding: "10px 26px 12px", background: "rgba(253,250,244,0.95)", boxShadow: "0 8px 22px rgba(58,42,20,0.28)", fontFamily: serif, fontWeight: 600, fontSize: 48, color: C.ink, transform: "rotate(-0.6deg)", opacity: ease(f, -4, 8) }}>{heading}</div> : null}
+      {heading ? <div style={{ position: "absolute", ...corner, fontFamily: serif, fontWeight: 600, fontSize: 60, color: C.ink, textShadow: "0 2px 22px #0A0908, 0 0 8px #0A0908", opacity: ease(f, -4, 8) }}>{heading}</div> : null}
     </>
   );
 };

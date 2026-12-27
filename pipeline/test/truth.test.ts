@@ -15,7 +15,7 @@ import { comparable, parseUnit, toBase } from "../src/checks/units";
 import { alignWords } from "../src/core/align";
 import { BudgetExceededError, ModelUnavailableError, stopsTheRun } from "../src/core/llm-call";
 import { VideoStore, sha256File } from "../src/core/store";
-import { eveningSpans, heldTooLong, planCues, planSfx } from "../src/direct";
+import { chapterTones, heldTooLong, planCues, planSfx } from "../src/direct";
 import { buildUpload } from "../src/ops";
 import { looksGenerated } from "../src/stages/assets";
 import { sceneFits, thumbnailProps, usableTitles } from "../src/stages/package";
@@ -259,9 +259,13 @@ describe("direction", () => {
     expect(n(120)).toBe(0);
     expect(n(300)).toBe(1);
   });
-  it("tells only the later middle by lamplight", () => {
-    expect(eveningSpans([0, 100, 200, 300], 400)).toEqual([[200, 300]]);
-    expect(eveningSpans([0, 100], 200)).toEqual([]);
+  it("gives every chapter its own light, and comes home at the end", () => {
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 9]) {
+      const t = chapterTones(n);
+      expect([t.length, t[0], t.at(-1)]).toEqual([n, "ember", "ember"]);
+      if (n > 2) expect(t.every((x, i) => i === 0 || x !== t[i - 1])).toBe(true);
+    }
+    expect(chapterTones(4)).toEqual(["ember", "steel", "oxblood", "ember"]);
   });
   it("leaves space between desk sounds, and silence before reveals", () => {
     const cut: ShotData = { type: "cutout", items: [{ thing: "card", label: null, display: null, many: false, mark: "none" }, { thing: "cart", label: null, display: null, many: false, mark: "none" }] };

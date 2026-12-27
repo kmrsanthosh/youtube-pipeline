@@ -34,7 +34,7 @@ export const makeScenes3dStage = (studio: Studio | null = null): Stage => ({
   name: "scenes3d",
   inputs: () => ["shots.json", "voice/timings.json", "dossier.json", "outline.json"],
   outputs: ["scenes3d/index.json"],
-  prompts: ["scene-casting", "scene-judge", "people-judge"],
+  prompts: ["scene-casting", "scene-judge", "scene-again", "people-judge"],
   configKeys: ["blender", "render"],
   extraHash: () => sha256(fs.readFileSync(TEMPLATE_SCRIPT)) + studioHash() + directionHash(),
   run: async (ctx) => {

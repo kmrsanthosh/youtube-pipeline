@@ -3,6 +3,7 @@
 import React from "react";
 import { AbsoluteFill, Img, OffthreadVideo, interpolate, staticFile, useVideoConfig } from "remotion";
 import { Ink, inkOpts, rand, seedOf } from "../hand";
+import { Graded, ON_PAPER } from "../room";
 import { Cam, Heading, Sheet, ease, easeInOut, settle, useShot } from "../stage";
 import { C, sans, serif } from "../theme";
 import type { ShotData } from "../types";
@@ -63,7 +64,7 @@ const Compare: React.FC<{ d: Table; L: ReturnType<typeof tableLayout>; f: number
         const on = ease(f, at - 3, at + 8);
         return (
           <React.Fragment key={i}>
-            {r.highlight ? <div style={{ position: "absolute", left: 52, top: y0 + i * L.rh + 4, width: W - 104, height: L.rh - 8, background: "rgba(194,65,12,0.13)", opacity: on }} /> : null}
+            {r.highlight ? <div style={{ position: "absolute", left: 52, top: y0 + i * L.rh + 4, width: W - 104, height: L.rh - 8, background: C.wash, opacity: on }} /> : null}
             {/* The names are there from the start, so the sheet is never empty; each row's figures land as it is named. */}
             <div style={{ position: "absolute", left: 80, top: y0 + i * L.rh, width: nameW - 30, height: L.rh, display: "flex", alignItems: "center", fontFamily: sans, fontWeight: r.highlight ? 600 : 500, fontSize: nameSize, lineHeight: 1.06, color: C.ink, opacity: 0.55 + 0.45 * on }}>{r.name}</div>
             {r.cells.map((c, k) => (
@@ -81,7 +82,7 @@ const Compare: React.FC<{ d: Table; L: ReturnType<typeof tableLayout>; f: number
 const Rules: React.FC<{ L: ReturnType<typeof tableLayout>; n: number; seed: number }> = ({ L, n, seed }) => (
   <svg width={W} height={L.h} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
     {Array.from({ length: n }, (_, i) => (
-      <Ink key={i} make={(g) => g.line(56, L.top + L.head + i * L.rh, W - 56, L.top + L.head + i * L.rh, inkOpts(seed + i, { stroke: i ? "rgba(97,92,84,0.45)" : C.ink, strokeWidth: i ? 1.8 : 3, roughness: 0.7 }))} />
+      <Ink key={i} make={(g) => g.line(56, L.top + L.head + i * L.rh, W - 56, L.top + L.head + i * L.rh, inkOpts(seed + i, { stroke: i ? C.rule : C.ink, strokeWidth: i ? 1.8 : 3, roughness: 0.7 }))} />
     ))}
   </svg>
 );
@@ -119,7 +120,7 @@ const Ranking: React.FC<{ d: Table; L: ReturnType<typeof tableLayout>; seed: num
             const p = easeInOut(f, cue(i) - 14, cue(i) + 4);
             const [a, b] = [mid(then.indexOf(i)), mid(now.indexOf(i))];
             const [x1, x2] = [leftX + block + 16, rightX - 18];
-            return p > 0 ? <Ink key={i} make={(g) => g.curve([[x1, a], [x1 + 60, a + (b - a) * 0.1], [x2 - 60, b - (b - a) * 0.1], [x2, b]], inkOpts(seed + 20 + i, { stroke: r.highlight ? C.signal : "rgba(97,92,84,0.8)", strokeWidth: r.highlight ? 9 : 3.4, roughness: 0.6, disableMultiStroke: true }))} progress={p} /> : null;
+            return p > 0 ? <Ink key={i} make={(g) => g.curve([[x1, a], [x1 + 60, a + (b - a) * 0.1], [x2 - 60, b - (b - a) * 0.1], [x2, b]], inkOpts(seed + 20 + i, { stroke: r.highlight ? C.signal : C.graphite, strokeWidth: r.highlight ? 9 : 3.4, roughness: 0.6, disableMultiStroke: true }))} progress={p} /> : null;
           })}
       </svg>
       {d.rows.map((_, i) => entry(i, 0, then.indexOf(i), ease(f, -4 + i * 3, 6 + i * 3)))}
@@ -159,7 +160,7 @@ export const PaperTag: React.FC<{ tag: Tags["tags"][number]; box: { x: number; y
   const inner = w - nose - 84;
   const face = hole === "right" ? `M10 0H${w - nose}L${w} ${h * 0.32}V${h * 0.68}L${w - nose} ${h}H10Q0 ${h} 0 ${h - 10}V10Q0 0 10 0Z` : `M${w - 10} 0H${nose}L0 ${h * 0.32}V${h * 0.68}L${nose} ${h}H${w - 10}Q${w} ${h} ${w} ${h - 10}V10Q${w} 0 ${w - 10} 0Z`;
   return f < at - 8 ? null : (
-    <div style={{ position: "absolute", left: x, top: y, width: w, height: h, transformOrigin: hole === "right" ? "100% 50%" : "0% 50%", transform: `rotate(${swing + (rand(seed) - 0.5) * 2.4}deg) translateX(${(1 - p) * (hole === "right" ? -90 : 90)}px)`, filter: "drop-shadow(0 12px 14px rgba(12,8,3,0.45))" }}>
+    <div style={{ ...ON_PAPER, position: "absolute", left: x, top: y, width: w, height: h, transformOrigin: hole === "right" ? "100% 50%" : "0% 50%", transform: `rotate(${swing + (rand(seed) - 0.5) * 2.4}deg) translateX(${(1 - p) * (hole === "right" ? -90 : 90)}px)`, filter: "drop-shadow(0 12px 14px rgba(12,8,3,0.45))" }}>
       <svg width={w} height={h} style={{ position: "absolute", overflow: "visible" }}>
         <path d={face} fill="#FFFDF7" stroke={first ? C.signal : "#D8C9A9"} strokeWidth={first ? 5 : 3} />
         <circle cx={hole === "right" ? w - nose * 0.42 : nose * 0.42} cy={h / 2} r={h * 0.05} fill="#3A2C1C" />
@@ -174,7 +175,7 @@ export const PaperTag: React.FC<{ tag: Tags["tags"][number]; box: { x: number; y
 
 /** What it costs and what it is made of, hung on the thing itself. */
 export const PriceTagShot: React.FC<{ data: Tags }> = ({ data }) => {
-  const { f, id, cue, dur, pre } = useShot();
+  const { f, id, cue, dur, pre, tone } = useShot();
   const { photo } = data;
   const n = data.tags.length;
   const side = !photo ? "desk" : photo.focus.x >= 0.5 ? "left" : "right";
@@ -192,6 +193,7 @@ export const PriceTagShot: React.FC<{ data: Tags }> = ({ data }) => {
     <AbsoluteFill style={{ background: "#14100A", overflow: "hidden" }}>
       {print ? <Img src={staticFile(photo.src)} style={{ position: "absolute", width: "100%", height: "100%", objectFit: "cover", filter: "blur(38px) brightness(0.45) saturate(0.9)", transform: "scale(1.2)" }} /> : null}
       <Img src={staticFile(photo.src)} style={{ position: "absolute", left: box.left, top: box.top, width: box.w, height: box.h, maxWidth: "none", filter: GRADE, transformOrigin: `${photo.focus.x * 100}% ${photo.focus.y * 100}%`, transform: `scale(${print ? 1 : z})`, ...(print ? { boxShadow: "0 24px 90px rgba(0,0,0,0.6)" } : {}) }} />
+      {print ? null : <Graded tone={tone ?? "ember"} strength={0.8} />}
       {print ? null : <AbsoluteFill style={{ background: `linear-gradient(${side === "left" ? 90 : 270}deg, rgba(12,9,5,0.72) 0%, rgba(12,9,5,0.4) 36%, rgba(12,9,5,0) 62%)` }} />}
       <svg width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
         {boxes.map((b, i) => {

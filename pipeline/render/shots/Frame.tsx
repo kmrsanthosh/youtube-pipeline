@@ -1,9 +1,9 @@
 // The cut: how one shot becomes the next, the source credit, and which component draws what.
 import React from "react";
-import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
-import { rand } from "../seed";
-import { Lamp, ShotContext, easeInOut, useShot } from "../stage";
-import { C, mono } from "../theme";
+import { AbsoluteFill, interpolate, useCurrentFrame } from "remotion";
+import { IN_LIGHT } from "../room";
+import { ShotContext, easeInOut, useShot } from "../stage";
+import { sans } from "../theme";
 import { CUT, cuesOf, lead, noteFrame } from "../timing";
 import type { Enter, RenderShot } from "../types";
 import { ChapterShot } from "./ChapterShot";
@@ -92,15 +92,13 @@ function move(e: Enter, t: number, dt: number, out: boolean): { style: React.CSS
         ? { style: { transform: `scale(${1 + t * 0.7})`, opacity: t < 0.5 ? 1 : 0 }, blur: [t * 26, t * 26], shade: 0 }
         : { style: { transform: `scale(${1.16 - t * 0.16})`, opacity: t < 0.5 ? 0 : 1 }, blur: [(1 - t) * 26, (1 - t) * 26], shade: 0 };
     case "fade":
+      if (e.dip) return { style: { opacity: smooth(out ? 1 - t / 0.46 : (t - 0.5) / 0.5) }, blur: [0, 0], shade: 0 };
       if (e.bare) return { style: { opacity: smooth(out ? 1 - t / 0.55 : (t - 0.4) / 0.6) }, blur: [0, 0], shade: 0 };
       return { style: { opacity: out ? 1 : t * t * (3 - 2 * t) }, blur: [0, 0], shade: 0 };
     default:
       return { style: {}, blur: [0, 0], shade: 0 };
   }
 }
-
-/** A page runs off the bottom of the frame: it fades out there, so the source under it reads on its own. */
-const PAGE_END = "linear-gradient(to bottom, #000 870px, transparent 970px)";
 
 /**
  * Wraps a shot with both of its transitions. It mounts `lead(enter)` frames early and stays until the
@@ -120,13 +118,13 @@ export const ShotFrame: React.FC<{ shot: RenderShot; next?: Enter | null; }> = (
   } else if (next && next.frames > 0) {
     const from = pre + dur - lead(next);
     if (frame >= from) {
-      const t = next.bare ? (frame - from + 1) / (next.frames + 1) : easeInOut(frame, from, from + next.frames);
+      const t = next.bare || next.dip ? (frame - from + 1) / (next.frames + 1) : easeInOut(frame, from, from + next.frames);
       m = move(next, t, t - easeInOut(frame - 1, from, from + next.frames), true);
     }
   }
   const blurred = m.blur[0] > 0.6 || m.blur[1] > 0.6;
   return (
-    <ShotContext.Provider value={{ id, pre, dur, cues, noteAt: noteFrame(cues, dur), enter, first: shot.startFrame === 0, evening: shot.evening === true, drift: shot.drift, framing: shot.framing, hold: shot.hold }}>
+    <ShotContext.Provider value={{ id, pre, dur, cues, noteAt: noteFrame(cues, dur), enter, first: shot.startFrame === 0, tone: shot.tone ?? "ember", drift: shot.drift, framing: shot.framing, hold: shot.hold }}>
       {blurred ? (
         <svg width={0} height={0} style={{ position: "absolute" }}>
           <filter id={`mb-${id}`} x="-10%" y="-10%" width="120%" height="120%">
@@ -134,16 +132,9 @@ export const ShotFrame: React.FC<{ shot: RenderShot; next?: Enter | null; }> = (
           </filter>
         </svg>
       ) : null}
-      <AbsoluteFill style={{ ...m.style, ...(blurred ? { filter: `url(#mb-${id})` } : {}) }}>
-        {shot.data.type === "document" && shot.sourceTag ? (
-          <AbsoluteFill style={{ maskImage: PAGE_END, WebkitMaskImage: PAGE_END }}>
-            <ShotBody shot={shot} />
-          </AbsoluteFill>
-        ) : (
-          <ShotBody shot={shot} />
-        )}
-        {shot.evening && !["photo", "footage", "staged", "scene", "zoom"].includes(shot.data.type) && !("backdrop" in shot.data && shot.data.backdrop) && !("photo" in shot.data && shot.data.photo) ? <Lamp /> : null}
-        {shot.sourceTag ? shot.sourceNew === false ? <Credit text={shot.sourceTag} /> : <SourceStamp text={shot.sourceTag} seed={id} /> : null}
+      <AbsoluteFill style={{ ...IN_LIGHT, ...m.style, ...(blurred ? { filter: `url(#mb-${id})` } : {}) }}>
+        <ShotBody shot={shot} />
+        {shot.sourceTag && shot.sourceNew !== false ? <Source text={shot.sourceTag} /> : null}
         {enter.kind === "flash" ? <Flash frame={frame} /> : null}
         {m.shade > 0 ? <AbsoluteFill style={{ background: `rgba(30,20,8,${m.shade})` }} /> : null}
       </AbsoluteFill>
@@ -155,26 +146,17 @@ export const ShotFrame: React.FC<{ shot: RenderShot; next?: Enter | null; }> = (
 const FLASH = [0.55, 0.9, 0.62, 0.34, 0.16, 0.06];
 const Flash: React.FC<{ frame: number }> = ({ frame }) => (FLASH[frame] ? <AbsoluteFill style={{ background: "#FBF5E9", opacity: FLASH[frame] }} /> : null);
 
-/** The first time a source is used it is stamped on the desk: never quite straight, never evenly inked. */
-const SourceStamp: React.FC<{ text: string; seed: string }> = ({ text, seed }) => {
+/** Where a fact comes from: the picture credits' quiet type at the other corner, a little larger because this one is
+ * meant to be read. It stays for a few seconds; a run of shots from one source says so once. */
+const SOURCE_STAYS = 150;
+const Source: React.FC<{ text: string }> = ({ text }) => {
   const { f } = useShot();
-  const { width } = useVideoConfig();
-  if (width === 0) return null;
-  const o = interpolate(f, [12, 14], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
-  const s = interpolate(f, [12, 16, 20], [1.5, 0.98, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const opacity = interpolate(f, [6, 18, SOURCE_STAYS, SOURCE_STAYS + 24], [0, 1, 1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   return (
-    <div
-      style={{
-        position: "absolute", left: 72 + rand(`${seed}sx`) * 14, bottom: 40 + rand(`${seed}sy`) * 8, opacity: o * 0.96, transform: `rotate(${-0.5 - rand(`${seed}st`) * 1.1}deg) scale(${s})`, transformOrigin: "20% 50%",
-        border: `3px solid ${C.stamp}`, borderRadius: 6, padding: "7px 16px 8px", fontFamily: mono, fontWeight: 500, fontSize: 30, color: C.stamp, background: "rgba(253,250,244,0.97)", maxWidth: 1240, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
-      }}
-    >
-      SOURCE · {text}
-    </div>
+    <AbsoluteFill style={{ opacity }}>
+      {/* On a pale page the corner darkens softly; in the dark this can't be seen. */}
+      <div style={{ position: "absolute", left: 0, bottom: 0, width: 1250, height: 190, background: "radial-gradient(ellipse 100% 100% at 0% 100%, rgba(10,9,8,0.86) 0%, rgba(10,9,8,0.66) 45%, rgba(10,9,8,0) 100%)" }} />
+      <div style={{ position: "absolute", left: 24, bottom: 18, maxWidth: 1100, fontFamily: sans, fontWeight: 400, fontSize: 21, lineHeight: 1.2, color: "rgba(253,250,244,0.72)", textShadow: "0 1px 3px rgba(0,0,0,0.8)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>Source: {text}</div>
+    </AbsoluteFill>
   );
 };
-
-/** Later uses of the same source: the same information, quietly. */
-const Credit: React.FC<{ text: string }> = ({ text }) => (
-  <div style={{ position: "absolute", left: 76, bottom: 40, fontFamily: mono, fontWeight: 500, fontSize: 28, color: "#3E3930", background: "rgba(253,250,244,0.92)", padding: "5px 13px 6px", borderRadius: 4, maxWidth: 1240, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>Source: {text}</div>
-);

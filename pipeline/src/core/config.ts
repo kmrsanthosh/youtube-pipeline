@@ -171,7 +171,7 @@ export const ConfigSchema = z.object({
   blender: z
     .object({ enabled: z.boolean(), command: z.string(), maxShots: z.number().int(), samples: z.number().int(), timeoutMinutes: z.number(),
       /** Scenes built from a description (shot type "staged") in a film of 15 minutes; other lengths get their share. 0: none. */
-      maxScenes: z.number().int().default(12),
+      maxScenes: z.number().int().default(18),
       sceneProfile: z.enum(["preview", "development", "standard", "high", "final"]).default("standard"),
       /** Lines of picture height; the film scales it up like any clip. */
       sceneHeight: z.number().int().default(1080),
@@ -185,7 +185,7 @@ export const ConfigSchema = z.object({
       /** Thumbnail ideas drawn in Blender for one film. */
       maxThumbnails: z.number().int().default(2),
     })
-    .default({ enabled: false, command: "auto", maxShots: 4, samples: 48, timeoutMinutes: 20, maxScenes: 12, sceneProfile: "standard", sceneHeight: 1080, sceneTimeoutMinutes: 180, goodScore: 7.5, leastScore: 5.5, reviewRounds: 2, newPeople: true, maxThumbnails: 2 }),
+    .default({ enabled: false, command: "auto", maxShots: 4, samples: 48, timeoutMinutes: 20, maxScenes: 18, sceneProfile: "standard", sceneHeight: 1080, sceneTimeoutMinutes: 180, goodScore: 7.5, leastScore: 5.5, reviewRounds: 2, newPeople: true, maxThumbnails: 2 }),
   gpu: z
     .object({
       /** Part of the graphics card's name that must do the drawing. Empty accepts any card. */

@@ -2,6 +2,8 @@
 // side (numbers formatted from the dossier, quotes located in sources, places looked up in the
 // gazetteer, every cue timed to the narration), so components only draw.
 
+import type { Tone } from "./room";
+
 export interface Bar {
   label: string;
   value: number;
@@ -92,6 +94,8 @@ export interface Enter {
   why?: JoinReason;
   /** A dissolve between two papers on the desk: the first leaves before the second comes, so their words never lie over each other. */
   bare?: boolean;
+  /** Down to black and up again: only between chapters. */
+  dip?: boolean;
 }
 export type JoinReason = "open" | "chapter" | "beat" | "breath" | "word" | "list" | "soft" | "same" | "match" | "flash" | "return";
 
@@ -115,13 +119,13 @@ export interface RenderShot {
   durationInFrames: number;
   heading: string | null;
   sourceTag: string | null;
-  /** True the first time a source appears: it gets the stamp; later shots carry a quiet credit. */
+  /** False when the shot before it names the same source already: then it isn't written again. */
   sourceNew?: boolean;
   /** A handwritten margin aside (a few words), or null. */
   note: string | null;
   enter?: Enter;
-  /** Told by lamplight: the harder middle of a story. */
-  evening?: boolean;
+  /** The light of its chapter (render/room.tsx, src/direct.ts). */
+  tone?: Tone;
   /** When each element of the shot is spoken, in frames from the shot's start. */
   cues?: number[];
   /** Which way the camera drifts: the same across a cut, changed only where the story takes a breath. */

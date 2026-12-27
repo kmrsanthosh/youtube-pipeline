@@ -38,6 +38,8 @@ const ROUNDS = 2;
 /** Too little evidence would block the finished film, so the plan gets more chances to put that right. */
 const EVIDENCE_ROUNDS = 4;
 const STYLE: Record<string, string> = {
+  dark_room:
+    "Dark room: the whole film happens in one dark space, lit by one lamp, whose colour turns with the chapters (amber, steel, brass, green, dark red). Built scenes, graded photographs and film stand in it like things in a room; charts, maps, figures and type are drawn in light; only real pages are paper, on a table in a pool of light. A camera moves through all of it. One orange accent per frame, on the number, line or part that proves the point. Picture first: when a line can be seen happening, show that and keep type off it.",
   paper_desk:
     "Paper desk: every story happens on one worn desk in late sun, with sheets of paper, index cards, taped-down charts drawn in ink, printed maps, archival prints, and real filings with the quoted line highlighted. A camera moves over it. One signal-orange accent per frame, on the number or line that proves the point.",
   drafting_table:

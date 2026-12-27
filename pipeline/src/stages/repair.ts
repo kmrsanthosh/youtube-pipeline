@@ -290,10 +290,13 @@ function repairKit(ctx: StageContext, sources: Sources) {
     for (const id of todo) {
       const ps = now.get(id)!;
       if (!shotOf.has(id)) continue; // a chapter card: only the last resort can help it
+      // A built scene took half an hour, was judged when it was made, and can't be made again here. "Could be better"
+      // is no reason to put a line of type in its place: only a small repair, such as another caption, is tried.
+      const costly = TAKES_TOO_LONG.has(shotOf.get(id)!.type) && !blocks(ps).length;
       // What the checker itself would do, when that is all it takes.
       const cheap = !tried.has(id) && ps.every((p) => p.fix !== "none" && p.fix !== "drop_shot") ? planFixes(ps.map((p) => ({ ...p, shot: id })), new Map([[id, shotOf.get(id)!.heading]]), 0)[id] : undefined;
       if (cheap && !builds(id, { ...shotFixes(store)[id], ...cheap })) out.set(id, { fix: { ...shotFixes(store)[id], ...cheap }, how: small(cheap) });
-      else ask.push(id);
+      else if (!costly) ask.push(id);
     }
     if (!ask.length) return out;
 

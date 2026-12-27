@@ -2,13 +2,14 @@
 import React from "react";
 import { AbsoluteFill, Img, OffthreadVideo, interpolate, staticFile, useVideoConfig } from "remotion";
 import { seedOf } from "../hand";
-import { Sheet, useShot } from "../stage";
+import { Sheet, ease, useShot } from "../stage";
 import { C, sans } from "../theme";
 import { framed } from "../framing";
+import { Graded, Room } from "../room";
 import type { Backdrop, Framing, ShotData } from "../types";
 
-/** Nearly nothing: a real photograph should look like one, not like everything else on the desk. */
-export const GRADE = "contrast(1.04) saturate(0.95)";
+/** What is done to the photograph itself; the light of the room is laid over it by Graded (room.tsx). It still shows what it showed. */
+export const GRADE = "contrast(1.09) saturate(0.82) brightness(0.95)";
 
 /** Keep the credit still while the picture moves. Leave room for the buttons on Shorts. */
 export const PictureCredit: React.FC<{ text: string; caption?: string | null; bottom?: number }> = ({ text, caption, bottom = 18 }) => {
@@ -30,14 +31,22 @@ export const PictureCredit: React.FC<{ text: string; caption?: string | null; bo
   );
 };
 
-const Shade: React.FC = () => <AbsoluteFill style={{ background: "linear-gradient(0deg, rgba(20,12,4,0.58) 0%, rgba(20,12,4,0.12) 24%, transparent 40%), radial-gradient(ellipse 80% 85% at 50% 48%, transparent 55%, rgba(20,12,4,0.42) 100%)" }} />;
+const Shade: React.FC = () => {
+  const { tone } = useShot();
+  return (
+    <>
+      <Graded tone={tone ?? "ember"} />
+      <AbsoluteFill style={{ background: "linear-gradient(0deg, rgba(8,6,4,0.55) 0%, rgba(8,6,4,0.10) 22%, transparent 36%)" }} />
+    </>
+  );
+};
 
 /**
  * An archival photograph. Wide pictures fill the frame, with a slow move toward what matters in them;
- * others lie on the desk as prints, so nothing is cropped away.
+ * others hang in the room as prints, so nothing is cropped away.
  */
 export const PhotoShot: React.FC<{ data: Extract<ShotData, { type: "photo" }>; note: string | null }> = ({ data, note }) => {
-  const { f, id, dur, pre, framing } = useShot();
+  const { f, id, dur, pre, framing, tone, drift } = useShot();
   const aspect = data.aspect ?? 16 / 9;
   const focus = data.focus ?? { x: 0.5, y: 0.45 };
   const t = interpolate(f, [-pre, dur], [0, 1], { extrapolateRight: "clamp" });
@@ -51,18 +60,30 @@ export const PhotoShot: React.FC<{ data: Extract<ShotData, { type: "photo" }>; n
       </AbsoluteFill>
     );
   }
-  // A tall or small picture is shown whole, with itself, out of focus, filling the rest of the frame.
-  const h = Math.min(1000, 1560 / aspect);
+  // A tall or small picture is shown whole: a thing in the dark room, lit from above, that the camera comes round.
+  const h = Math.min(850, 1440 / aspect);
   const w = h * aspect;
   // Its push runs at the same speed as every other picture's, however long it stays.
   const u = t * Math.min(1, (dur + pre) / 30 / 6);
+  const way = drift ?? 1;
+  const up = ease(f, -pre, 26);
+  const print = (
+    <Img src={staticFile(data.src)} style={{ width: "100%", height: "100%", objectFit: "cover", filter: GRADE, transformOrigin: `${focus.x * 100}% ${focus.y * 100}%`, transform: `scale(${1.01 + 0.05 * u})` }} />
+  );
   return (
-    <AbsoluteFill style={{ background: "#14100A", overflow: "hidden" }}>
-      <Img src={staticFile(data.src)} style={{ position: "absolute", width: "100%", height: "100%", objectFit: "cover", filter: "blur(38px) brightness(0.5) saturate(0.9)", transform: `scale(${1.2 + 0.05 * u})` }} />
-      <div style={{ position: "absolute", left: 960 - w / 2, top: 540 - h / 2, width: w, height: h, overflow: "hidden", boxShadow: "0 24px 90px rgba(0,0,0,0.6)", transform: `scale(${1 + 0.025 * u})` }}>
-        <Img src={staticFile(data.src)} style={{ width: "100%", height: "100%", objectFit: "cover", filter: GRADE, transformOrigin: `${focus.x * 100}% ${focus.y * 100}%`, transform: `scale(${1.01 + 0.1 * u})` }} />
+    <AbsoluteFill style={{ overflow: "hidden", perspective: 1700 }}>
+      <Room tone={tone ?? "ember"} seed={id} dx={way * 90 * (0.5 - t)} />
+      <div style={{ position: "absolute", left: 960 - w / 2, top: 500 - h / 2, width: w, height: h, transform: `rotateX(${3 - 2 * up}deg) rotateY(${way * (17 - 15 * ease(f, -pre, 74) - 3 * u)}deg) scale(${0.97 + 0.055 * u})` }}>
+        <div style={{ position: "absolute", inset: -170, background: "radial-gradient(ellipse 50% 50% at 50% 50%, rgba(255,214,168,0.20) 40%, transparent 100%)", opacity: up }} />
+        <div style={{ position: "absolute", inset: 0, overflow: "hidden", boxShadow: "0 0 0 1.5px rgba(255,240,218,0.34), 0 50px 110px rgba(0,0,0,0.75)" }}>
+          {print}
+          {/* The lamp above it: brighter at the top, and coming up as the shot begins. */}
+          <AbsoluteFill style={{ background: "linear-gradient(176deg, rgba(255,232,200,0.13) 0%, transparent 34%, rgba(8,6,4,0.34) 100%)" }} />
+          <AbsoluteFill style={{ background: "#0A0908", opacity: 0.72 * (1 - up) }} />
+        </div>
+        {/* It stands on the dark floor, which gives a little of it back. */}
+        <div style={{ position: "absolute", left: 0, right: 0, top: h + 3, height: h, overflow: "hidden", opacity: 0.2 * up, transform: "scaleY(-1)", maskImage: "linear-gradient(to top, #000 0%, transparent 24%)", WebkitMaskImage: "linear-gradient(to top, #000 0%, transparent 24%)" }}>{print}</div>
       </div>
-      <Shade />
       <PictureCredit caption={data.caption} text={data.credit} />
       {note ? <PhotoNote note={note} seed={seedOf(id)} /> : null}
     </AbsoluteFill>
@@ -87,11 +108,12 @@ const Picture: React.FC<{ src: string; aspect: number; focus: { x: number; y: nu
  * Its colours are held down, so that the one warm thing in the frame is the word or figure that matters.
  */
 export const Behind: React.FC<{ of: Backdrop; children: (side: "left" | "right") => React.ReactNode }> = ({ of, children }) => {
-  const { dur, pre, framing } = useShot();
+  const { dur, pre, framing, tone } = useShot();
   const side = of.focus.x >= 0.5 ? "left" : "right";
   return (
     <AbsoluteFill style={{ background: "#14100A", overflow: "hidden" }}>
-      <Picture src={of.src} aspect={of.aspect ?? 16 / 9} focus={of.focus} move={framing ?? plainMove(of.focus, (dur + pre) / 30)} filter="contrast(1.04) saturate(0.5) brightness(0.64)" />
+      <Picture src={of.src} aspect={of.aspect ?? 16 / 9} focus={of.focus} move={framing ?? plainMove(of.focus, (dur + pre) / 30)} filter="contrast(1.06) saturate(0.42) brightness(0.52)" />
+      <Graded tone={tone ?? "ember"} strength={1.25} />
       <AbsoluteFill style={{ background: `linear-gradient(${side === "left" ? 90 : 270}deg, rgba(12,9,5,0.82) 0%, rgba(12,9,5,0.56) 42%, rgba(12,9,5,0.05) 78%)` }} />
       {children(side)}
       <PictureCredit text={of.credit} />
@@ -99,12 +121,12 @@ export const Behind: React.FC<{ of: Backdrop; children: (side: "left" | "right")
   );
 };
 
-/** On a full-frame photo the note goes on a scrap of paper, so it stays readable over anything. */
+/** On a full-frame photo the note goes on a dark plate, so it stays readable over anything. */
 const PhotoNote: React.FC<{ note: string; seed: number }> = ({ note, seed }) => {
   const { noteAt } = useShot();
   const w = Math.min(560, note.length * 25 + 90);
   return (
-    <Sheet x={1920 - w - 96} y={84} w={w} h={note.length * 25 > 480 ? 150 : 104} stock="card" seed={`n${seed}`} at={noteAt - 4} tilt={2.2} fix="pin">
+    <Sheet x={1920 - w - 96} y={84} w={w} h={note.length * 25 > 480 ? 150 : 104} stock="card" seed={`n${seed}`} at={noteAt - 4}>
       <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", padding: "10px 24px 0", fontFamily: "Caveat", fontWeight: 700, fontSize: 52, lineHeight: 0.95, color: C.signal }}>{note}</div>
     </Sheet>
   );

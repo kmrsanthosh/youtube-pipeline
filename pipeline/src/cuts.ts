@@ -45,12 +45,11 @@ const isFull = (s: Cut) => s.data.type === "photo" && (s.data.treatment ?? "full
 export const backdropOf = (s: Cut) => ("backdrop" in s.data ? (s.data.backdrop ?? null) : null);
 const pictureOf = (s: Cut) => (s.data.type === "photo" ? s.data.src : (backdropOf(s)?.src ?? null));
 
-/** How bright a shot is at a glance. Paper fills the frame; type over a photograph is dark. */
+/** How bright a shot is at a glance: real paper under the lamp, then pictures; everything drawn in light stands in the dark. */
 function glare(s: Cut): number {
   const t = s.data.type;
-  if (backdropOf(s) || t === "scene" || t === "chapter" || t === "flow") return 0;
-  if (isPicture(s) || t === "zoom" || t === "cutout" || t === "statement" || t === "pricetag") return 1;
-  return 2;
+  if (t === "document" || t === "doodle") return 2;
+  return isPicture(s) || t === "zoom" ? 1 : 0;
 }
 
 /** Runs of at least three quick pictures inside one paragraph: a list, said and shown one by one. Index of each shot's run, or -1. */
@@ -82,7 +81,7 @@ function breathOf(shot: Cut, words: CutWord[]): "beat" | "breath" | null {
   return now.beat !== before.beat ? "beat" : "breath";
 }
 
-/** Paper on the desk, with the desk showing round it: no picture or stage behind it that fills the frame. */
+/** Words and drawings in the dark room, or paper on the table: no picture or stage behind them that fills the frame. */
 const onDesk = (s: Cut): boolean => !isPicture(s) && !backdropOf(s) && !["scene", "scene3d", "zoom", "map", "pricetag"].includes(s.data.type) && !("photo" in s.data && s.data.photo);
 
 /** How every shot arrives, and why. */
@@ -102,7 +101,10 @@ export function planJoins(shots: Cut[], words: CutWord[], fps: number, wishes: R
     const cut = (why: JoinReason): Enter => ({ kind: "cut", dir: [0, 0], frames: Math.max(0, early), why });
     const wish = wishes[s.id];
 
-    if (s.data.type === "chapter" || prev.data.type === "chapter") return fade(22, "chapter");
+    if (s.data.type === "chapter" || prev.data.type === "chapter") {
+      const down = fade(26, "chapter"); // down to black, and up again in the next chapter's light
+      return down.kind === "fade" ? { ...down, dip: true, bare: undefined } : down;
+    }
     if (pictureOf(s) && pictureOf(s) === pictureOf(prev)) return fade(10, "same"); // the lights go down behind the type
     if (wish?.arrives === "flash" && s.data.type === "photo" && !flashed && s.durationInFrames >= 1.5 * fps) {
       flashed = true;
@@ -114,7 +116,7 @@ export function planJoins(shots: Cut[], words: CutWord[], fps: number, wishes: R
     if (breaths[i] === "beat") return fade(18, "beat");
     // The opening is quick and sure of itself: it breathes only between beats.
     if (breaths[i] === "breath" && s.startFrame >= openingSec * fps) return fade(isPicture(s) && isPicture(prev) ? 10 : 13, "breath");
-    // Straight from a black stage to a sheet of white paper, or back, is a blow to the eye.
+    // Straight from the dark room to a sheet of white paper, or back, is a blow to the eye.
     if (Math.abs(glare(s) - glare(prev)) >= 2) return fade(6, "soft");
     return cut("word");
   });

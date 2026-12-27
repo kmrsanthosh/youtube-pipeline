@@ -13,7 +13,7 @@ const FEWEST = 3;
 const SHORT_FILM = 5 * 60;
 /** The first scene comes within this many seconds, and no longer stretch than the second goes without one. */
 const OPENING = 40;
-const LONG_GAP = 4 * 60;
+const LONG_GAP = 3 * 60;
 const MAX_PLACES = 5;
 /** Furniture that places bring along: a thing may stand on it. */
 const FURNITURE: Partial<Record<Staged["place"], string[]>> = { studio: ["table"], office: ["desk"], interview: ["table"], boardroom: ["table"], shop: ["counter"], lab: ["bench"], archive: ["table"], home: ["table"], factory: ["bench"], bank: ["counter"], evidence: ["table"] };
@@ -46,9 +46,13 @@ export function stagedProblem(s: Staged): string | null {
     if (t.on && !before.includes(t.on) && t.on !== "rails" && !there.includes(t.on)) return `${t.id} stands on "${t.on}", which is neither an earlier thing nor furniture of the ${s.place}${there.length ? ` (${there.join(", ")})` : ""}`;
     if (t.beside && !before.includes(t.beside)) return `${t.id} stands beside "${t.beside}", which is not an earlier thing`;
     if (t.does === "fly" && s.place !== "air") return `${t.id} can only fly in the air`;
+    if (t.does === "fly" && s.place === "model") return `${t.id} can't fly on a model`;
     if (t.does === "apart" && s.place !== "studio") return `${t.id} can only be shown opened in the studio`;
   }
   if (s.place === "air" && (s.people.length || !s.things.some((t) => t.does === "fly"))) return "in the air there is one thing that flies, and nobody standing";
+  if (s.place === "model" && !ids.length) return "a model needs things to be made of";
+  if (s.place === "model" && s.glow && !ids.includes(s.glow)) return `the part that glows, "${s.glow}", is not in the scene`;
+  if (s.camera.light === "silhouette" && (s.place === "model" || s.place === "air")) return `there are no silhouettes in place ${s.place}`;
   const { on, to } = s.camera;
   const one = /^person (\d)$/.exec(on);
   if (one && !s.people[Number(one[1]) - 1]) return `the camera looks at "${on}", and there are ${s.people.length} people`;
@@ -56,7 +60,12 @@ export function stagedProblem(s: Staged): string | null {
   if (on === "people" && !s.people.length) return "the camera looks at people, and there are none";
   if (s.camera.shot === "over the shoulder" && s.people.length < 2) return "over the shoulder needs two people";
   if (to && !ids.includes(to)) return `the focus moves to "${to}", which is not in the scene`;
-  const lost = s.people.flatMap((p) => [p.beside, p.faces]).find((x) => x && !ids.includes(x) && !there.includes(x));
+  for (const [i, p] of s.people.entries()) {
+    const [by, at] = [p.beside, p.faces].map((x) => Number(/^person (\d)$/.exec(x ?? "")?.[1] ?? NaN) - 1);
+    if (by! >= i) return `person ${i + 1} stands by "${p.beside}", who is not listed before them`;
+    if (at === i || at! >= s.people.length) return `person ${i + 1} faces "${p.faces}", and there is nobody else by that number`;
+  }
+  const lost = s.people.flatMap((p) => [p.beside, p.faces]).find((x) => x && !/^person \d$/.test(x) && !ids.includes(x) && !there.includes(x));
   return lost ? `somebody stands by or faces "${lost}", which is not in the scene` : null;
 }
 
@@ -184,6 +193,7 @@ export function stageSpec(s: Staged, cast: Map<string, Cast>, o: SceneOpts, peop
       ...(p.beside && (ids.has(p.beside) || !s.things.some((t) => t.id === p.beside)) ? { beside: p.beside } : {}),
       ...(p.faces && (ids.has(p.faces) || !s.things.some((t) => t.id === p.faces)) ? { faces: p.faces } : {}),
     })),
+    ...(s.place === "model" && s.glow && ids.has(s.glow) ? { glow: s.glow } : {}),
     camera: { ...s.camera, on: s.camera.on, to: s.camera.to && ids.has(s.camera.to) ? s.camera.to : undefined, ...(o.space ? { space: o.space } : {}) },
     frames: o.frames,
     fps: o.fps,

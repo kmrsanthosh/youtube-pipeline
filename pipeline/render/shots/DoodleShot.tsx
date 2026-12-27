@@ -67,7 +67,7 @@ export const DoodleShot: React.FC<{ data: Doodle }> = ({ data }) => {
   const speaker = data.figures.findIndex((x) => x.says?.trim());
   return (
     <Cam push={0.6}>
-      <Sheet x={SX} y={SY} w={SW} h={SH} stock="plain" seed={id} under={2} fix="tape" tilt={0.5}>
+      <Sheet x={SX} y={SY} w={SW} h={SH} stock="plain" real seed={id} under={2} fix="tape" tilt={0.5}>
         <svg width={SW} height={SH} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
           <Ink make={(g) => g.line(110, GROUND, SW - 110, GROUND + 3, inkOpts(seed, { strokeWidth: 4, roughness: 1.8, stroke: "rgba(28,27,25,0.55)" }))} progress={ease(f, -4, 10)} />
           {data.figures.map((x, i) => (x.who === "person" ? <Person key={i} x={xs[i]!} y={GROUND - 4} pose={x.pose} holding={x.holds !== null} seed={seed + 10 * (i + 1)} at={cue(i)} /> : null))}

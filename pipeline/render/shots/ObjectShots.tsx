@@ -3,6 +3,7 @@ import React from "react";
 import { noise2D } from "@remotion/noise";
 import { interpolate } from "remotion";
 import { Hand, Ink, MarginNote, inkOpts, rand, seedOf } from "../hand";
+import { ON_PAPER } from "../room";
 import { Cam, Heading, Sheet, ease, easeInOut, settle, useShot, type CamKey } from "../stage";
 import { C, sans, serif } from "../theme";
 import type { ShotData } from "../types";
@@ -126,7 +127,7 @@ const Price: React.FC<{ text: string; x: number; y: number; at: number; seed: st
   // Swings on its string, then hangs still.
   const swing = f > at ? Math.sin((f - at) / 4.2) * 7 * Math.exp(-(f - at) / 13) : 0;
   return f < at ? null : (
-    <div style={{ position: "absolute", left: x - w / 2, top: y - h - 58, width: w, height: h, transformOrigin: `50% ${h + 58}px`, transform: `translateY(${(1 - p) * -60}px) rotate(${swing + (rand(seed) - 0.5) * 3}deg)`, filter: "drop-shadow(0 9px 9px rgba(58,42,20,0.32))" }}>
+    <div style={{ ...ON_PAPER, position: "absolute", left: x - w / 2, top: y - h - 58, width: w, height: h, transformOrigin: `50% ${h + 58}px`, transform: `translateY(${(1 - p) * -60}px) rotate(${swing + (rand(seed) - 0.5) * 3}deg)`, filter: "drop-shadow(0 9px 9px rgba(58,42,20,0.32))" }}>
       <svg width={w} height={h + 58} style={{ position: "absolute", overflow: "visible" }}>
         <path d={`M${w / 2} ${h - 16}V${h + 54}`} stroke={C.ink} strokeWidth={5} fill="none" />
         <path d={`M10 0H${w - 10}Q${w} 0 ${w} 10V${h - 38}L${w - 44} ${h}H44L0 ${h - 38}V10Q0 0 10 0Z`} fill={now ? "#FFFDF7" : "#DDBF8F"} stroke={now ? C.signal : "none"} strokeWidth={6} />

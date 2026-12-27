@@ -285,6 +285,46 @@ def _glow(n, x, z, reach, power, left, right, depth):
     return n.mix(n.math("DIVIDE", lobes[1], n.math("MAXIMUM", both, 1e-4)), left, right), n.math("MULTIPLY", n.math("MULTIPLY", both, edge), n.math("MULTIPLY", drift, power))
 
 
+def against_the_light(centre, eye, size, color, shapes=()):
+    """Turns a lit scene into dark shapes before a glow: everything that shines from the camera's side is taken down
+    to almost nothing, the edges from behind stay, and a soft light hangs in the air behind the subject.
+    shapes: the objects that are to be dark. The lamps and the sun of a place go on shining, but not on them."""
+    view = centre - eye
+    view.z = 0
+    view.normalize()
+    big = max(1.0, size.x, size.y, size.z)
+    bpy.context.view_layer.update()  # the lamps of a place hang in their shades
+    dark = None
+    if shapes:
+        dark = bpy.data.collections.new("In the dark")
+        for x in shapes:
+            dark.objects.link(x)
+        for x in dark.collection_objects:
+            x.light_linking.link_state = "EXCLUDE"
+    for o in [o for o in bpy.context.scene.objects if o.type == "LIGHT"]:
+        if o.data.type == "SUN" or o.name.startswith(("Practical", "Shaft")):
+            before = (o.matrix_world.translation - centre).dot(view) < 0.6 * big
+            if dark and not o.light_linking.receiver_collection and (o.data.type == "SUN" or before):
+                o.light_linking.receiver_collection = dark
+            if before and o.data.type != "SUN":
+                o.data.energy *= 0.22  # the near half of the place sinks into the dark, so that the eye goes to the glow
+        elif (o.matrix_world.translation - centre).dot(view) < 0.15 * big or o.name.startswith(("Eyes", "Lamp above", "Fill", "Front fill")):
+            o.data.energy *= 0.035
+        elif o.name.startswith(("Edge", "Rim")):
+            o.data.energy *= 1.5
+    at = centre + view * big * 1.35 + Vector((0, 0, 0.12 * size.z))
+    o, n, glow = _haze_sheet(big, ((-3, 0, -2), (3, 0, -2), (3, 0, 2), (-3, 0, 2)), at, view)
+    x, _, z = n.n("ShaderNodeSeparateXYZ", Vector=n.objvec(1 / big, 1 / big, 1 / big)).outputs
+    far = lambda q, reach: n.math("POWER", n.math("DIVIDE", q, reach), 2.0)
+    sun = n.math("EXPONENT", n.math("MULTIPLY", n.math("ADD", far(n.math("ABSOLUTE", x), 0.62), far(n.math("ABSOLUTE", z), 0.52)), -1.0))
+    wide = n.math("EXPONENT", n.math("MULTIPLY", n.math("ADD", far(n.math("ABSOLUTE", x), 1.35), far(n.math("ABSOLUTE", z), 0.95)), -1.0))
+    drift = n.ramp(n.noise(n.n("ShaderNodeCombineXYZ", X=x, Y=n.math("MULTIPLY", z, 2.0), Z=3.0), 1.4, 3, 0.45, 0.5), 0.22, 0.78, 0.7, 1.2)
+    floor = n.n("ShaderNodeSeparateXYZ", Vector=n.n("ShaderNodeNewGeometry").outputs["Position"]).outputs["Z"]
+    k = n.math("MULTIPLY", n.math("ADD", n.math("MULTIPLY", sun, 0.55), n.math("MULTIPLY", wide, 0.20)), n.math("MULTIPLY", drift, n.ramp(floor, 0.0, 0.22 * big)))
+    glow(_colour(color), k)
+    lamp("AREA", "Backlight", centre + view * big * 1.7 + Vector((0, 0, 0.75 * big)), centre, 46 * big * big, big * 1.1, color)
+
+
 def ground_mist(t, view, size, left, right):
     """Mist on the floor, seen from above: two thin layers that slide over each other when the camera turns."""
     for up, power in ((0.03, 0.05), (0.32, 0.035)):

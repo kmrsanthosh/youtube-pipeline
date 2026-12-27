@@ -135,7 +135,7 @@ def sheet(size=(0.21, 0.297), loc=(0, 0, 0), turn=0, lines=True, color="#EFE8DB"
     for v in bm.verts:
         x, y = v.co.x, v.co.y
         v.co = (x * size[0], y * size[1], 0.0006 + curl * max(0, abs(x) * 2 - 0.55) ** 2 * b * 2 + curl * 0.35 * (1 + math.sin(3 * y + a)) * abs(x))
-    o = geo.from_bm("Sheet", bm, mt.paper(color, lines), coll, loc, (0, 0, math.radians(turn)))
+    o = geo.from_bm("Sheet", bm, mt.paper(color, lines, page=seed % 4 + 1), coll, loc, (0, 0, math.radians(turn)))
     s = o.modifiers.new("Thick", "SOLIDIFY")
     s.thickness = 0.00025
     return o

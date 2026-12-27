@@ -80,7 +80,7 @@ const PShare: React.FC<{ d: Extract<ShotData, { type: "share" }> }> = ({ d }) =>
       <Big text={d.display} top={40} at={at} left={40} max={230} />
       <svg width={980} height={1090} style={{ position: "absolute", inset: 0 }}>
         {Array.from({ length: 100 }, (_, i) => (
-          <rect key={i} x={206 + (i % 10) * 57} y={310 + (9 - Math.floor(i / 10)) * 57} width={50} height={50} fill={i < filled ? C.signal : "rgba(255,255,255,0.5)"} stroke={i < filled ? C.signal : C.graphite} strokeWidth={2} />
+          <rect key={i} x={206 + (i % 10) * 57} y={310 + (9 - Math.floor(i / 10)) * 57} width={50} height={50} fill={i < filled ? C.signal : C.cell} stroke={i < filled ? C.signal : C.graphite} strokeWidth={2} />
         ))}
       </svg>
       <Say text={d.label} top={912} at={at + 2} left={70} size={62} />
@@ -101,7 +101,7 @@ const PMeasured: React.FC<{ d: Extract<ShotData, { type: "insight" }>; parts: [n
       <svg width={1000} height={1110} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
         {[0, 1].map((i) => {
           const g = ease(f, cue(i) - 2, cue(i) + 20);
-          return g > 0 ? <Ink key={i} make={(r) => r.rectangle(110 + i * 300, foot - h[i]! * g, 230, Math.max(2, h[i]! * g), inkOpts(seed + i * 7, { fill: i ? "#7F8E9A" : C.signal, fillStyle: i ? "hachure" : "solid", hachureGap: 10, fillWeight: 2.8, strokeWidth: 3.4 }))} /> : null;
+          return g > 0 ? <Ink key={i} make={(r) => r.rectangle(110 + i * 300, foot - h[i]! * g, 230, Math.max(2, h[i]! * g), inkOpts(seed + i * 7, { fill: i ? C.bar : C.signal, fillStyle: i ? "hachure" : "solid", hachureGap: 10, fillWeight: 2.8, strokeWidth: 3.4 }))} /> : null;
         })}
         <line x1={110} x2={110 + 560 * guide} y1={foot - h[0]!} y2={foot - h[0]!} stroke={C.ink} strokeWidth={5} strokeDasharray="4 12" strokeLinecap="round" opacity={guide > 0 ? 1 : 0} />
       </svg>
@@ -206,7 +206,7 @@ const PPage: React.FC<{ d: Extract<ShotData, { type: "document" }> }> = ({ d }) 
   const tail = (s: string, n: number) => s.split(/\s+/).slice(-n).join(" ");
   const head = (s: string, n: number) => s.split(/\s+/).slice(0, n).join(" ");
   return (
-    <Sheet x={50} y={20} w={980} h={1100} seed={id} under={2} fix="clip">
+    <Sheet real x={50} y={20} w={980} h={1100} seed={id} under={2} fix="clip">
       <div style={{ position: "absolute", left: 70, right: 70, top: 60, fontFamily: serif, fontWeight: 600, fontSize: d.title.length > 60 ? 44 : 54, lineHeight: 1.1, color: C.ink, borderBottom: `4px solid ${C.ink}`, paddingBottom: 26 }}>{d.title}</div>
       <div className="prose" style={{ position: "absolute", left: 70, right: 70, top: 260, bottom: 40, overflow: "hidden", fontFamily: serif, fontSize: size, lineHeight: 1.42, color: "#8A8478", display: "flex", alignItems: "center" }}>
         <div>
@@ -228,7 +228,7 @@ const PFlow: React.FC<{ d: Extract<ShotData, { type: "flow" }> }> = ({ d }) => {
   return (
     <>
       {d.nodes.map((nd, i) => (
-        <Sheet key={i} x={190} y={10 + i * step} w={700} h={h} stock="card" seed={`${id}n${i}`} at={i === 0 ? 0 : cue(i) - 5} fix={nd.highlight ? "pin" : null}>
+        <Sheet key={i} x={190} y={10 + i * step} w={700} h={h} stock="card" seed={`${id}n${i}`} at={i === 0 ? 0 : cue(i) - 5} lit={nd.highlight}>
           <div style={{ position: "absolute", inset: 14, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
             {nd.display ? <div style={{ fontFamily: serif, fontWeight: 600, fontSize: 130, lineHeight: 1, color: nd.highlight ? C.signal : C.ink }}>{nd.display}</div> : null}
             <div style={{ fontFamily: nd.display ? sans : serif, fontWeight: 600, fontSize: nd.display ? 52 : nd.label.length > 18 ? 66 : 84, lineHeight: 1.08, color: C.ink }}>{nd.label}</div>
@@ -258,7 +258,7 @@ const PBars: React.FC<{ bars: Bar[] }> = ({ bars }) => {
       <svg width={1000} height={1110} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
         {bars.map((b, i) => {
           const h = Math.max(2, (b.value / top) * 690 * ease(f, cue(i) - 2, cue(i) + 20));
-          return f >= cue(i) - 2 ? <Ink key={i} make={(r) => r.rectangle(50 + i * slot + (slot - bw) / 2, foot - h, bw, h, inkOpts(seedOf(id) + i * 7, { fill: b.highlight ? C.signal : "#7F8E9A", fillStyle: b.highlight ? "solid" : "hachure", hachureGap: 10, fillWeight: 2.8, strokeWidth: 3.4 }))} /> : null;
+          return f >= cue(i) - 2 ? <Ink key={i} make={(r) => r.rectangle(50 + i * slot + (slot - bw) / 2, foot - h, bw, h, inkOpts(seedOf(id) + i * 7, { fill: b.highlight ? C.signal : C.bar, fillStyle: b.highlight ? "solid" : "hachure", hachureGap: 10, fillWeight: 2.8, strokeWidth: 3.4 }))} /> : null;
         })}
         <Ink make={(g) => g.line(40, foot, 960, foot + 3, inkOpts(seedOf(id), { strokeWidth: 5 }))} />
       </svg>
@@ -303,16 +303,16 @@ const PTable: React.FC<{ d: Extract<ShotData, { type: "table" }> }> = ({ d }) =>
       {d.columns.map((c, k) => (
         <div key={k} style={{ position: "absolute", left: colX(k), width: colW - 16, top: 14, height: head - 26, display: "flex", alignItems: "center", fontFamily: sans, fontWeight: 600, fontSize: twoLines(c, 40, colW - 16, head - 26), lineHeight: 1.05, color: C.graphite }}>{c}</div>
       ))}
-      {ranking ? null : d.rows.map((r, i) => (r.highlight ? <div key={i} style={{ position: "absolute", left: 26, width: 948, top: head + i * rh + 3, height: rh - 6, background: "rgba(194,65,12,0.13)", opacity: ease(f, cue(i) - 3, cue(i) + 8) }} /> : null))}
+      {ranking ? null : d.rows.map((r, i) => (r.highlight ? <div key={i} style={{ position: "absolute", left: 26, width: 948, top: head + i * rh + 3, height: rh - 6, background: C.wash, opacity: ease(f, cue(i) - 3, cue(i) + 8) }} /> : null))}
       <svg width={1000} height={h} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
         {Array.from({ length: ranking ? 1 : n }, (_, i) => (
-          <Ink key={i} make={(g) => g.line(30, head + i * rh, 970, head + i * rh, inkOpts(seedOf(id) + i, { stroke: i ? "rgba(97,92,84,0.45)" : C.ink, strokeWidth: i ? 2 : 3.5, roughness: 0.7 }))} />
+          <Ink key={i} make={(g) => g.line(30, head + i * rh, 970, head + i * rh, inkOpts(seedOf(id) + i, { stroke: i ? C.rule : C.ink, strokeWidth: i ? 2 : 3.5, roughness: 0.7 }))} />
         ))}
         {ranking ? [...d.rows.keys()].sort((a, b) => Number(d.rows[a]!.highlight) - Number(d.rows[b]!.highlight)).map((i) => {
           const p = easeInOut(f, cue(i) - 14, cue(i) + 4);
           const [a, b] = [y(0, i) + rh / 2, y(1, i) + rh / 2];
           const on = d.rows[i]!.highlight;
-          return p > 0 ? <Ink key={`l${i}`} make={(g) => g.curve([[400, a], [440, a + (b - a) * 0.1], [520, b - (b - a) * 0.1], [560, b]], inkOpts(seedOf(id) + 20 + i, { stroke: on ? C.signal : "rgba(97,92,84,0.8)", strokeWidth: on ? 9 : 3.6, roughness: 0.6, disableMultiStroke: true }))} progress={p} /> : null;
+          return p > 0 ? <Ink key={`l${i}`} make={(g) => g.curve([[400, a], [440, a + (b - a) * 0.1], [520, b - (b - a) * 0.1], [560, b]], inkOpts(seedOf(id) + 20 + i, { stroke: on ? C.signal : C.graphite, strokeWidth: on ? 9 : 3.6, roughness: 0.6, disableMultiStroke: true }))} progress={p} /> : null;
         }) : null}
       </svg>
       {d.rows.map((r, i) => (

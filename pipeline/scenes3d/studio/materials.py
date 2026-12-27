@@ -5,6 +5,8 @@ roughness that varies (this is what a moving light shows), and history: worn edg
 corners, dust on what faces up. `photo()` starts from a scanned CC0 texture at its true size;
 the rest are built from noise. `finish()` adds the history to either.
 """
+import os
+
 import bpy
 
 from . import assets
@@ -355,23 +357,19 @@ def cloth(color="#2B3444", rough=0.9, weave=900.0, fold=0.25):
     return m
 
 
+PAGES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "library", "pages")
+
+
 @cached
-def paper(color="#EFE8DB", lines=False, age=0.3):
-    """Office paper; lines: grey bars where text would be, so nothing on it can be read."""
+def paper(color="#EFE8DB", lines=False, age=0.3, page=1):
+    """Office paper; lines: a typed page (scripts/make-pages.ts) that says nothing at any distance."""
     m, n, b = blank("paper")
     v = n.objvec()
     c = n.mix(n.ramp(n.noise(v, 5, 7, 0.6), 0.35, 0.8, 0, age), color, "#C9B998")
     if lines:
         uv = n.t.nodes.new("ShaderNodeTexCoord").outputs["Generated"]
-        sp = n.n("ShaderNodeSeparateXYZ", Vector=uv)
-        row = n.math("MULTIPLY", sp.outputs[1], 34)
-        ink = n.math("GREATER_THAN", n.math("FRACT", row), 0.55)
-        end = n.n("ShaderNodeTexWhiteNoise", {"noise_dimensions": "1D"}, W=n.math("FLOOR", row))
-        inside = n.math("MULTIPLY", n.math("GREATER_THAN", sp.outputs[0], 0.12), n.math("LESS_THAN", sp.outputs[0], n.math("ADD", 0.5, n.math("MULTIPLY", end.outputs[0], 0.38))))
-        block = n.math("MULTIPLY", n.math("LESS_THAN", sp.outputs[1], 0.86), n.math("GREATER_THAN", sp.outputs[1], 0.1))
-        words = n.math("GREATER_THAN", n.noise(n.n("ShaderNodeCombineXYZ", X=n.math("MULTIPLY", sp.outputs[0], 60), Y=n.math("FLOOR", row)), 1.0, 1), 0.42)
-        k = n.math("MULTIPLY", n.math("MULTIPLY", ink, inside), n.math("MULTIPLY", block, words))
-        c = n.mix(n.math("MULTIPLY", k, 0.72), c, "#2A2724")
+        typed = _img(n, os.path.join(PAGES, f"page-{(page - 1) % 4 + 1}.png"), uv, True)
+        c = n.mix(1.0, c, typed, "MULTIPLY")
     b.inputs["Subsurface Weight"].default_value = 0.05
     finish(n, b, c, 0.88, n.bump(n.noise(v, 300, 5), 0.06, 0.0005), 0.0, "#888888", 0.0, 0.0)
     return m
@@ -475,6 +473,19 @@ def assign(obj, mat, faces=None):
         if faces(p):
             p.material_index = i
     return obj
+
+
+@cached
+def clay(glow=False, color="#E9E4DA"):
+    """What an architect's model is cast in. glow: the one part that is lit from within, in the film's orange."""
+    m, n, b = blank("clay glow" if glow else "clay")
+    v = n.objvec()
+    if glow:
+        n.put(b.inputs["Emission Color"], "#FF8A12")
+        b.inputs["Emission Strength"].default_value = 0.32
+    b.inputs["Subsurface Weight"].default_value = 0.08
+    finish(n, b, "#D9700C" if glow else color, 0.72, n.bump(n.noise(v, 90, 4), 0.05, 0.002), 0.0, "#888888", 0.0 if glow else 0.35, 0.0)
+    return m
 
 
 SURFACES = {

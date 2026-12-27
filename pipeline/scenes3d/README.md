@@ -54,10 +54,11 @@ A pose (`POSES` in `studio/people.py`) is written in metres and says what each h
 
 | Field | Values |
 |---|---|
-| `place` | `studio` (black stage with mist and coloured light; a round `table` appears when something is put on it or somebody at it, and a chair under whoever sits), `open`, `air`, `city`, `land desert`, `land hills`, `land lake`, `land mountains`, `land sea`, or a furnished set: `street`, `office`, `interview`, `boardroom`, `warehouse`, `factory`, `shop`, `lab`, `archive`, `home`, `evidence`, `bank`, `hangar`, `apron`, `farm` |
+| `place` | `studio` (black stage with mist and coloured light; a round `table` appears when something is put on it or somebody at it, and a chair under whoever sits), `model` (a scale model in white clay on a dark table; the thing named in `glow` is lit in orange), `open`, `air`, `city`, `land desert`, `land hills`, `land lake`, `land mountains`, `land sea`, or a furnished set: `street`, `office`, `interview`, `boardroom`, `warehouse`, `factory`, `shop`, `lab`, `archive`, `home`, `evidence`, `bank`, `hangar`, `apron`, `farm` |
 | `room` | with `place` `room`: a room made for the film, in the words of `studio/plans.py` (size in metres, year, floor, walls, windows, lamps, the furniture in the middle, shelves) and `along`, models against its walls |
 | `people[].look`, `file` | how somebody looks, in the words of `studio/looks.py`; `file` is where they were built by `make_people.py`. Without a file the nearest of the standing cast plays them (`cast` names one) |
 | `mood` | `day`, `late sun`, `cold`, `lamp light`, `teal and amber`, `red`, `red and blue`: on the black stage, the two colours behind the people |
+| `people[].beside`, `faces` | a thing's id, or `person 1`, `person 2`: people stand by and turn to each other. Over the shoulder, the first two face each other by themselves |
 | `people[].pose`, `face` | `POSES` and `FACES` in `studio/people.py`; `stride` and `run` are a step caught halfway |
 | `things[].model` | a row found by `python scenes3d/studio/shelf.py search "cash register" -n 8`; `poly` takes a Poly Haven id instead |
 | `long` / `tall`, `front` | real size in metres; degrees that turn its front to the viewer (0, 90, 180, 270: read off the four-sided picture) |
@@ -65,9 +66,9 @@ A pose (`POSES` in `studio/people.py`) is written in metres and says what each h
 | `count`, `arrange`, `gap` | several of it: `row`, `grid`, `ring`, `scatter` |
 | `does`, `amount` | `apart` (exploded view), `fly` (in the air, only in `air`) |
 | `camera.shot` | how much of the frame the subject takes: `establishing`, `wide`, `full`, `hero`, `medium`, `close`, `macro`; or `over the shoulder`: past the second person into the face of the first |
-| `camera.move` | `static`, `push`, `pull`, `arc`, `slide`, `sink` (from above to eye level), `rise`, `overhead` (turning, looking down, as high as it takes to have the heads in the picture), `reveal` (from a detail to the whole) |
+| `camera.move` | the camera comes to rest on the picture that `shot`, `angle` and `eye` describe. `static`, `descend` (one long way in from high and far off, for an opening), `push`, `pull`, `arc`, `slide`, `sink` (from above to eye level), `rise`, `overhead` (turning, looking down, as high as it takes to have the heads in the picture), `reveal` (from a detail to the whole) |
 | `camera.on` | a thing's id, `person 1`, `people`, `all` |
-| `camera.light` | `steady`, or `comes up`: a dark shape first, then the face |
+| `camera.light` | `steady`; `comes up`: a dark shape first, then the face; `silhouette`: dark shapes before a glow (not in `air` or `model`) |
 | `camera.space` | `left` or `right`: room for words, on a thumbnail |
 | `profile` | `preview`, `development`, `standard`, `high`, `final` (samples, noise and texture size) |
 
@@ -78,6 +79,8 @@ A train goes on rails: add `{"id": "rails", "own": "railway", "exact": true}` an
 **The dark stage.** The keys reach the worn concrete so subjects cast shadows. Two coloured banks of mist behind the subject give parallax. A sloping layer blends the banks into the floor and a low wisp passes in front of the feet. The far bank has a stronger reflection on glossy surfaces. All four layers stay still. Views from above use two horizontal layers and a narrower spotlight. Rooms with windows or shafts keep volume scattering. At `standard`, furnished interiors use up to 36 samples with mist and 56 without it. Explicit sample counts still take priority.
 
 **Exploded assemblies.** In a landscape studio shot, `stage._lay_out` tilts a lone tall exploded assembly across the frame before the camera is fitted. It keeps the parts aligned and their spacing intact. People, supports, multiple objects, space for text, top views and reveals retain the original orientation. In predominantly metallic exploded models, `models._plain_steel` treats anonymous pure-white untextured material slots as steel. Inspect white plastic or ceramic components when using these models.
+
+**Paper.** A page is one of four pictures in `library/pages` (`npx tsx scripts/make-pages.ts` draws them). They look typed and signed, and their words mean nothing, so nobody can read a claim into them.
 
 The skin, eye, cloth and hair shaders and the hairline are built into the cast. Rebuild with `make_people.py` after changing `studio/flesh.py` or `studio/hair.py`. The pose, drape, lights and camera work with the existing cast.
 

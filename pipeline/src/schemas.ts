@@ -313,7 +313,7 @@ export const POSES = ["stand", "shrug", "point", "cheer", "slump", "run"] as con
 
 // ---------- Scenes built in Blender (scenes3d/studio/stage.py) ----------
 /** Where a staged scene can happen: a built place, a landscape, or a bare stage. */
-export const PLACES = ["studio", "open", "air", "city", "street", "land desert", "land hills", "land lake", "land mountains", "land sea", "farm", "apron", "hangar", "office", "boardroom", "interview", "evidence", "archive", "home", "lab", "shop", "warehouse", "factory", "bank", "room"] as const;
+export const PLACES = ["studio", "model", "open", "air", "city", "street", "land desert", "land hills", "land lake", "land mountains", "land sea", "farm", "apron", "hangar", "office", "boardroom", "interview", "evidence", "archive", "home", "lab", "shop", "warehouse", "factory", "bank", "room"] as const;
 export const STAGE_MOODS = ["day", "late sun", "cold", "lamp light", "teal and amber", "red", "red and blue"] as const;
 export const GROUNDS = ["asphalt", "concrete", "grass", "soil", "sand", "snow", "cobbles"] as const;
 // What somebody made for the film looks like. The same words as in scenes3d/studio/looks.py; a test compares them.
@@ -372,8 +372,8 @@ const StagedPerson = z.object({
   who: z.string().describe("Who this is in the story, in one to three plain words (founder, young cashier, investigator); never a name. The same person in another shot gets the same who and look"),
   look: LookLlm,
   pose: z.enum(STAGE_POSES),
-  beside: z.string().nullable().describe("A thing's id they stand by (in the studio also table), or null for a natural spot in the place"),
-  faces: z.string().nullable().describe("A thing's id they look at, or null"),
+  beside: z.string().nullable().describe("A thing's id they stand by (in the studio also table), person 1 (somebody listed before them), or null for a natural spot in the place"),
+  faces: z.string().nullable().describe("A thing's id or a person (person 1, person 2) they look at, or null. Two people in one moment nearly always face each other or the same thing"),
   face: z.enum(STAGE_FACES).describe("What their face says"),
 });
 const RoomPiece = StagedThing.pick({ id: true, find: true, looks: true, metres: true }).extend({
@@ -411,11 +411,12 @@ export const StagedLlm = z.object({
   ground: z.enum(GROUNDS).nullable().describe("open only: what the ground is; otherwise null"),
   things: z.array(StagedThing).describe("0 to 6 things, the one the shot is about first"),
   people: z.array(StagedPerson).describe("0 to 4 people. They look real and are nobody: never a likeness"),
+  glow: z.string().nullable().default(null).describe("place model only: the id of the one thing that is lit in orange, all the rest being white; otherwise null"),
   camera: z.object({
     on: z.string().describe("A thing's id, person 1 (the first person listed; person 2 and so on), people, or all"),
     shot: z.enum(["establishing", "wide", "full", "hero", "medium", "close", "macro", "over the shoulder"]).describe("How much of the frame the subject takes, from a little to more than all of it. over the shoulder: past the second person listed into the face of the first; needs two people facing each other"),
-    move: z.enum(["push", "pull", "arc", "slide", "sink", "rise", "overhead", "reveal", "static"]).describe("Only the camera moves. push: slowly closer. pull: slowly away. arc: round the subject. slide: sideways, so near and far come apart. sink: from above down to eye level. rise: up and over. overhead: looking down, slowly turning, as over a map. reveal: from a detail out to the whole"),
-    light: z.enum(["steady", "comes up"]).describe("comes up: it begins as a dark shape with a lit edge, and the light rises on it; for who or what a story turns out to be about, once or twice in a film"),
+    move: z.enum(["push", "pull", "arc", "slide", "sink", "rise", "overhead", "reveal", "descend", "static"]).describe("Only the camera moves. push: slowly closer. descend: one long way in, from high and far off down to the subject; for the first picture of a film, 6 to 9 seconds. pull: slowly away. arc: round the subject. slide: sideways, so near and far come apart. sink: from above down to eye level. rise: up and over. overhead: looking down, slowly turning, as over a map. reveal: from a detail out to the whole"),
+    light: z.enum(["steady", "comes up", "silhouette"]).describe("silhouette: the light is behind them, so they are dark shapes with a lit edge before a glow; for somebody nobody has seen yet, a secret, a power without a face. Not in air or model. comes up: it begins as a dark shape with a lit edge, and the light rises on it; for who or what a story turns out to be about, once or twice in a film"),
     angle: z.number().describe("Degrees round the subject from its front, -180 to 180: 0 straight on, 35 three-quarter, 90 its side"),
     eye: z.enum(["low", "eye", "high", "top"]).describe("How high the camera stands. top looks steeply down"),
     to: z.string().nullable().describe("A second thing's id the focus moves to halfway, or null"),

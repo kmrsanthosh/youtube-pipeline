@@ -148,6 +148,30 @@ describe("repairing a shot", () => {
     expect(shotFixes(store)).toEqual({});
   });
 
+  it("never puts something cheaper in the place of a built scene for a mere warning", async () => {
+    const { id } = chart();
+    const file = store.readJson<{ shots: Shot[] }>("shots.json");
+    const kept = structuredClone(file);
+    const staged: Shot["staged"] = { place: "studio", room: null, mood: "red", ground: null, glow: null, things: [], people: [], camera: { on: "all", shot: "full", move: "push", light: "steady", angle: 0, eye: "eye", to: null } };
+    Object.assign(file.shots.find((s) => s.id === id)!, { type: "staged", staged, heading: null, note: null });
+    store.writeJson("shots.json", file);
+    const files = ["scenes3d/scenes.json", "scenes3d/ledger.json"].map((f) => [f, store.has(f) ? fs.readFileSync(store.path(f)) : null] as const);
+    store.writeJson("scenes3d/scenes.json", { [id]: { frames: 999, label: "3D illustration", credit: "", score: 6.3, place: "studio" } });
+    fs.writeFileSync(store.path(`scenes3d/${id}.mp4`), "a clip");
+    store.writeJson("scenes3d/ledger.json", { entries: [{ ...pictureLedger(store)[0]!, id: `blender-${id}`, kind: "own_work", file: `scenes3d/${id}.mp4` }] });
+    try {
+      let asked = 0;
+      const c = answering({ shot_repairs: () => (asked++, { repairs: [] }) });
+      const before = JSON.stringify(shotFixes(store));
+      expect(visible(id)!.data.type).toBe("staged");
+      await repair(c, [problem(id, "warn")], clean);
+      expect([asked, JSON.stringify(shotFixes(store))]).toEqual([0, before]);
+    } finally {
+      store.writeJson("shots.json", kept);
+      for (const [f, was] of files) was ? fs.writeFileSync(store.path(f), was) : fs.rmSync(store.path(f));
+    }
+  });
+
   it("credits the picture in the film, not the one it replaced", () => {
     const planned = store.readJson<{ entries: object[] }>("assets/ledger.json");
     const shots = store.readJson<{ shots: Shot[] }>("shots.json");
@@ -166,6 +190,12 @@ describe("repairing a shot", () => {
       store.writeJson("assets/ledger.json", planned);
       store.writeJson("shots.json", shots);
     }
+  });
+
+  it("names a source once while the shots after it come from the same one", () => {
+    const { shots } = buildRenderProps(ctx).props;
+    expect(shots.some((s) => s.sourceTag)).toBe(true);
+    for (const [i, s] of shots.entries()) expect(s.sourceNew).toBe(s.sourceTag !== null && s.sourceTag !== (shots[i - 1]?.sourceTag ?? null));
   });
 
   it("tells a table that lost its columns from a sentence with figures in it", () => {

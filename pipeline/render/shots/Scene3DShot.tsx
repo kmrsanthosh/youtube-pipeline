@@ -8,6 +8,7 @@ import React from "react";
 import { AbsoluteFill, OffthreadVideo, staticFile } from "remotion";
 import { PerspectiveCamera, Vector3 } from "three";
 import { MarginNote, seedOf } from "../hand";
+import { TONES } from "../room";
 import { Cam, ease, useShot } from "../stage";
 import { C, sans, serif } from "../theme";
 import { GROW } from "../timing";
@@ -27,8 +28,8 @@ const Labels: React.FC<{ bars: Bar[]; at: [number, number][] }> = ({ bars, at })
         const o = ease(f, cue(i) - 2, cue(i) + 6);
         return (
           <div key={i} style={{ position: "absolute", left: at[i]![0] - w / 2, top: Math.min(776, at[i]![1] + 26), width: w, textAlign: "center", opacity: o, transform: `translateY(${(1 - o) * 14}px)` }}>
-            {/* One slip for both, so neither ever lies half on paper and half on the desk. */}
-            <div style={{ display: "inline-block", minWidth: 200, maxWidth: w, background: "#FFFDF8", boxShadow: "0 8px 22px rgba(58,42,20,0.28)", padding: "20px 24px 16px" }}>
+            {/* One plate for both: it reads the same over the clip's light table and over the dark. */}
+            <div style={{ display: "inline-block", minWidth: 200, maxWidth: w, borderRadius: 12, background: "rgba(14,12,10,0.84)", boxShadow: "inset 0 0 0 1.5px rgba(255,240,218,0.16), 0 12px 34px rgba(0,0,0,0.45)", padding: "20px 24px 16px" }}>
               <div style={{ fontFamily: serif, fontWeight: 600, fontSize: Math.min(94, (w - 50) / (b.display.length * 0.52)), lineHeight: 1, color: b.highlight ? C.signal : C.ink, fontVariantNumeric: "tabular-nums" }}>{b.display}</div>
               <div style={{ fontFamily: sans, fontWeight: 500, fontSize: w > 330 ? 42 : 34, lineHeight: 1.1, color: C.ink, marginTop: 6 }}>{b.label}</div>
             </div>
@@ -42,7 +43,7 @@ const Labels: React.FC<{ bars: Bar[]; at: [number, number][] }> = ({ bars, at })
 /** Dark ink on the Blender clip's light desk; `light` on our own dark one. */
 const Title: React.FC<{ text: string | null; light?: boolean }> = ({ text, light }) => {
   const { f } = useShot();
-  return text ? <div style={{ position: "absolute", left: 110, top: 84, width: 1500, fontFamily: serif, fontWeight: 600, fontSize: 72, lineHeight: 1.06, color: light ? WHITE : C.ink, opacity: ease(f, -4, 8) }}>{text}</div> : null;
+  return text ? <div style={{ position: "absolute", left: 110, top: 84, width: 1500, fontFamily: serif, fontWeight: 600, fontSize: 72, lineHeight: 1.06, color: light ? WHITE : "#1C1B19", opacity: ease(f, -4, 8) }}>{text}</div> : null;
 };
 
 const NoteToValue: React.FC<{ note: string; bars: Bar[]; at: [number, number][] }> = ({ note, bars, at }) => {
@@ -73,7 +74,7 @@ export const Scene3DShot: React.FC<{ data: S; heading: string | null; note: stri
 };
 
 const ThreeScene: React.FC<{ data: S; heading: string | null; note: string | null }> = ({ data, heading, note }) => {
-  const { f, dur, cue } = useShot();
+  const { f, dur, cue, tone } = useShot();
   const n = data.bars.length;
   const max = Math.max(...data.bars.map((b) => Math.abs(b.value)), 1e-9);
   const u = f / Math.max(1, dur);
@@ -95,18 +96,19 @@ const ThreeScene: React.FC<{ data: S; heading: string | null; note: string | nul
       <div style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080 }}>
         <ThreeCanvas width={1920} height={1080} camera={{ position: cam, fov: 36 }} shadows="percentage" flat>
           <Aim position={cam} at={aim} />
-          <ambientLight intensity={1.15} color="#FFF3E0" />
-          <directionalLight position={[-5, 9, 6]} intensity={2.1} color="#FFF1DA" castShadow shadow-mapSize-width={4096} shadow-mapSize-height={4096} shadow-radius={7} shadow-camera-left={-9} shadow-camera-right={9} shadow-camera-top={9} shadow-camera-bottom={-9} />
+          <ambientLight intensity={0.34} color="#FFF3E0" />
+          <directionalLight position={[6, 4, -7]} intensity={1.7} color={TONES[tone ?? "ember"].fill} />
+          <directionalLight position={[-5, 9, 6]} intensity={2.5} color="#FFE7C8" castShadow shadow-mapSize-width={4096} shadow-mapSize-height={4096} shadow-radius={7} shadow-camera-left={-9} shadow-camera-right={9} shadow-camera-top={9} shadow-camera-bottom={-9} />
           <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
             <planeGeometry args={[80, 80]} />
-            <shadowMaterial opacity={0.26} />
+            <shadowMaterial opacity={0.6} />
           </mesh>
           {data.bars.map((b, i) => {
             const h = Math.max(0.02, (Math.abs(b.value) / max) * 2.6 * ease(f, cue(i), cue(i) + GROW + 6));
             return f < cue(i) ? null : (
               <mesh key={i} position={[xOf(i), h / 2, 0]} rotation={[0, ((i % 2 ? 1 : -1) * Math.PI) / 70, 0]} castShadow receiveShadow>
                 <boxGeometry args={[1.05, h, 1.05]} />
-                <meshStandardMaterial color={b.highlight ? "#E2571C" : "#8796A3"} roughness={0.92} metalness={0} />
+                <meshStandardMaterial color={b.highlight ? "#E2571C" : "#75818B"} roughness={0.7} metalness={0} />
               </mesh>
             );
           })}

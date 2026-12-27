@@ -33,6 +33,7 @@ interface PropsShot {
   heading?: string | null;
   note?: string | null;
   sourceTag?: string | null;
+  sourceNew?: boolean;
   data: { type: string } & Record<string, unknown>;
 }
 interface Word {
@@ -146,7 +147,7 @@ function describe(n: number, it: { s: PropsShot; atMs: number; narration: string
     `Frame ${n} at ${mmss(it.atMs)}: a ${s.data.type} shot.`,
     s.heading ? `Heading: "${s.heading}".` : "",
     s.note ? `Handwritten margin note: "${s.note}".` : "",
-    s.sourceTag ? `Source tag: "${s.sourceTag}".` : "",
+    s.sourceTag && s.sourceNew !== false ? `Source line, in the first five seconds only: "${s.sourceTag}".` : "",
     `Shot data: ${data.length > 5000 ? `${data.slice(0, 5000)}…` : data}`,
     `Narration while it's on screen: "${it.narration || "(none)"}"`,
   ]

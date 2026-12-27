@@ -3,6 +3,7 @@
 // so a pencil is heard exactly while its line is drawn.
 import { displayDate } from "../render/shots/dates";
 import { LAND, SWEEP, cuesOf, elementCount, lead } from "../render/timing";
+import type { Tone } from "../render/room";
 import type { RenderShot, ShotData } from "../render/types";
 import type { SfxEvent } from "./audio/mix";
 import { WHOOSH_PEAK } from "./audio/sfx";
@@ -227,10 +228,17 @@ export function chapterCards(chapters: { title: string; beatIndex: number }[], p
   return out;
 }
 
-/** Stretches told by lamplight, in frames: the later middle chapters, never the first or the last. */
-export function eveningSpans(chapterStarts: number[], end: number): [number, number][] {
-  const n = chapterStarts.length;
-  return chapterStarts.flatMap((from, i): [number, number][] => (n >= 3 && i > 0 && i < n - 1 && i / (n - 1) >= 0.45 ? [[from, chapterStarts[i + 1] ?? end]] : []));
+/** The lights between the first and the last chapter, in the order they are used. The coldest and the hardest come late, where the story does. */
+const MIDDLE_TONES: Tone[] = ["steel", "brass", "verdigris", "oxblood"];
+
+/**
+ * The film's colour script: one light for each chapter. It opens and closes in the channel's own ember, so
+ * the end feels like coming back; every chapter between has a colour of its own, and never its neighbour's.
+ */
+export function chapterTones(n: number): Tone[] {
+  const mid = Math.max(0, n - 2);
+  // With few chapters, spread over the whole range rather than always stopping at the second colour.
+  return Array.from({ length: n }, (_, i): Tone => (i === 0 || i === n - 1 ? "ember" : MIDDLE_TONES[mid < MIDDLE_TONES.length ? Math.round(((i - 1) * (MIDDLE_TONES.length - 1)) / Math.max(1, mid - 1)) : (i - 1) % MIDDLE_TONES.length]!));
 }
 
 /**

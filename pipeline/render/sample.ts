@@ -23,7 +23,6 @@ const shots: S[] = [
   { data: { type: "scene3d", unit: "USD billions", bars: [{ label: "Membership fees", value: 3.3, display: "$3.3B", highlight: true }, { label: "Operating income", value: 4.9, display: "$4.9B", highlight: false }], clip: null }, heading: "Fees are two thirds of profit", note: "all margin", source: K, enter: { kind: "push", dir: [0, 0], frames: 14 } },
 ];
 
-const seen = new Set<string>();
 export const sampleProps: RenderProps = {
   fps,
   width: 1920,
@@ -35,8 +34,7 @@ export const sampleProps: RenderProps = {
   captions: null,
   shots: shots.map((s, i): RenderShot => {
     const src = s.source ?? null;
-    const sourceNew = src !== null && !seen.has(src);
-    if (src) seen.add(src);
-    return { id: `v${i + 1}`, startFrame: i * SECONDS * fps, durationInFrames: SECONDS * fps, heading: s.heading ?? null, note: s.note ?? null, sourceTag: src, sourceNew, enter: s.enter, cues: s.cues, data: s.data };
+    const sourceNew = src !== null && src !== shots[i - 1]?.source;
+    return { id: `v${i + 1}`, startFrame: i * SECONDS * fps, durationInFrames: SECONDS * fps, heading: s.heading ?? null, note: s.note ?? null, sourceTag: src, sourceNew, enter: s.enter, cues: s.cues, tone: (["ember", "steel", "brass", "verdigris", "oxblood"] as const)[Math.floor(i / 3) % 5], data: s.data };
   }),
 };

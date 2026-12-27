@@ -1,10 +1,11 @@
 import React from "react";
-import { AbsoluteFill, Audio, Sequence, staticFile, useCurrentFrame } from "remotion";
+import { AbsoluteFill, Audio, Sequence, staticFile } from "remotion";
 import { ShotFrame } from "./shots/Frame";
+import { BLACK } from "./room";
 import { Finish } from "./stage";
 import { C, sans, WRAP_CSS } from "./theme";
 import { lead } from "./timing";
-import type { RenderProps, RenderShot } from "./types";
+import type { RenderProps } from "./types";
 
 const Captions: React.FC<{ text: string }> = ({ text }) => (
   <div style={{ position: "absolute", bottom: 70, width: "100%", display: "flex", justifyContent: "center" }}>
@@ -12,23 +13,8 @@ const Captions: React.FC<{ text: string }> = ({ text }) => (
   </div>
 );
 
-/** The window's light falls on the desk, not on photographs and film: those have light of their own. */
-const Room: React.FC<{ shots: RenderShot[] }> = ({ shots }) => {
-  const f = useCurrentFrame();
-  const lit = (s: RenderShot | undefined) => {
-    const d = s?.data;
-    return !d || !(d.type === "photo" || d.type === "footage" || d.type === "staged" || d.type === "scene" || d.type === "zoom" || ("photo" in d && d.photo) || ("backdrop" in d && d.backdrop)) ? 1 : 0;
-  };
-  const from = (s: RenderShot) => s.startFrame - Math.min(lead(s.enter), s.startFrame);
-  const i = Math.max(0, shots.findLastIndex((s) => from(s) <= f));
-  const s = shots[i];
-  // The light changes with the picture: at once on a cut, over the length of a dissolve.
-  const t = s?.enter?.kind === "fade" && s.enter.frames > 0 ? Math.min(1, (f - from(s) + 1) / (s.enter.frames + 1)) : 1;
-  return <Finish light={lit(s) * t + lit(shots[i - 1] ?? s) * (1 - t)} />;
-};
-
 export const Documentary: React.FC<RenderProps> = (props) => (
-  <AbsoluteFill style={{ background: C.desktop }}>
+  <AbsoluteFill style={{ background: BLACK }}>
     <style>{WRAP_CSS}</style>
     {props.shots.map((s, i) => {
       const next = props.shots[i + 1]?.enter ?? null;
@@ -42,7 +28,7 @@ export const Documentary: React.FC<RenderProps> = (props) => (
         </Sequence>
       );
     })}
-    <Room shots={props.shots} />
+    <Finish />
     {props.captions?.map((c, i) => (
       <Sequence key={`cap${i}`} from={c.startFrame} durationInFrames={Math.max(1, c.endFrame - c.startFrame)} name="caption">
         <Captions text={c.text} />

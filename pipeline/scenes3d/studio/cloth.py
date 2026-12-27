@@ -16,6 +16,7 @@ FINE = 60000         # a garment with fewer points than this is made finer first
 GAP = 0.0025         # metres between a garment and what it lies on
 ROOM = {"knit": 0.008, "trousers": 0.009}  # metres: a jumper and the plain trousers are modelled skin-tight, so they are let out by this much
 SLOPE = 0.05         # metres from its edge until it has all of that room
+SLIM = 0.18          # how much of its width a jacket's sleeve loses at the upper arm: they are modelled wider than a tailor cuts them
 RELIEF = 0.1         # what is left of the wrinkles in the pictures of the fabrics
 
 
@@ -244,6 +245,35 @@ def _let_out(w):
     return w["start"] + (room * k * k * (3 - 2 * k))[:, None] * no
 
 
+def _tailor(w, names, rig):
+    """Takes in the sleeves of a jacket towards the arm: most at the upper arm, nothing at the shoulder seam and the
+    cuff. Without folds a sleeve that is cut too wide looks like a balloon."""
+    x = w["now"].astype(np.float64)
+    if w["kind"] not in ("suit", "work"):
+        return x
+    groups = {i: n.split(":")[-1] for i, n in names.items()}
+    held = {}
+    for v in w["me"].vertices:
+        for g in v.groups:
+            if groups.get(g.group, "").endswith(("LeftArm", "RightArm", "LeftForeArm", "RightForeArm")):
+                held.setdefault(groups[g.group], []).append((v.index, g.weight))
+    move = np.zeros_like(x)
+    for name, of in held.items():
+        b = rig.pose.bones.get("mixamorig:" + name)
+        if not b:
+            continue
+        i, k = np.array([q[0] for q in of]), np.array([q[1] for q in of])
+        h, t = np.array(b.head), np.array(b.tail)
+        long = np.linalg.norm(t - h)
+        d = (t - h) / long
+        along = (x[i] - h) @ d
+        u = np.clip(along / long, 0, 1)
+        out = x[i] - h - np.outer(along, d)
+        take = np.interp(u, [0.0, 0.3, 0.8, 1.0], [0.0, SLIM, 0.8 * SLIM, 0.6 * SLIM] if "Fore" not in name else [0.6 * SLIM, 0.5 * SLIM, 0.15 * SLIM, 0.0])
+        move[i] -= (take * np.clip(k, 0, 1))[:, None] * out
+    return x + _spread(move, w["edges"], len(x), 6)
+
+
 def drape(person, log=core.log):
     """Replaces the clothes of a posed person with the same clothes, stiff and in the right order."""
     t0 = time.time()
@@ -269,6 +299,7 @@ def drape(person, log=core.log):
         bpy.data.meshes.remove(cut)
         n = len(w["start"])
         w["now"], w["lab"] = _let_out(w).copy(), _islands(n, w["edges"])
+        w["now"] = _tailor(w, {g.index: g.name for g in o.vertex_groups}, person.rig)
         w["free"], w["gone"] = np.zeros(n, bool), np.zeros(n, np.float32)
         clothes.append(w)
         for i in np.unique(w["lab"]):

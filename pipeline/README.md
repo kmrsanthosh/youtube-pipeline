@@ -180,27 +180,30 @@ The policy check also flags risky jokes (`humor_risk`).
 - **Ink:** charts, timelines and underlines are drawn with rough.js ink. Each stroke uses a fixed seed, so it stays the same from frame to frame instead of shimmering. The key value gets circled by hand.
 - **Margin notes:** the visual planner adds a handwritten note in Caveat to about one shot in four. Notes are 7 words at most, carry no new facts, and any number in them is checked against the shot's claims.
 - **Direction** (`src/direct.ts`): one place decides when each thing appears (on the word that names it), how one shot becomes the next, and what is heard at that moment. Picture and sound read the same decisions.
-- **Desk:** every shot is paper on one desk, seen by a camera that moves to what is being said. Shadows, tape, clips, window light and a fine moving grain are shared by all shots.
+- **One dark room** (`render/room.tsx`, `render/stage.tsx`): the whole film happens in one dark space lit by one lamp. Type, charts, maps and cards are drawn in light and stand in it as planes; photographs and film are graded into it; only a real page is paper, on a table in a pool of light. A camera moves to what is being said. The study behind it is in `../research_notes/visual-direction-study.md`.
+- **Sources** are named at the lower left in small quiet type for five seconds, and not again while the shots after it use the same one. The description lists them all.
+- **Chapter colours** (`chapterTones` in `src/direct.ts`): amber, steel, brass, verdigris and dark red take turns, and the last chapter comes back to the amber of the first.
 - **Cuts** (`src/cuts.ts`): each cut has a reason, and the reason decides how it is made. The study behind it is in `../research_notes/editing-craft-study.md`.
   - Inside a thought: a hard cut on the word, the picture 2 to 6 frames ahead of the voice.
   - Where the narration breathes: a dissolve, longer at a new part of the story and longest at a chapter. Never more than a quarter of the shorter shot, and none in the opening half minute.
-  - Between two papers on the desk: the first fades away before the second comes, so words never lie over words.
-  - Between a black stage and white paper: six frames of dissolve, so it doesn't flash.
+  - Between two shots of type: the first fades away before the second comes, so words never lie over words.
+  - Between a dark shot and a pale page: six frames of dissolve, so it doesn't flash.
   - A list of quick pictures cuts hard at an even beat; the planner is asked to let the last one hold.
   - The planner may ask for a `match` (two subjects in the same place at the same size), one `flash`, or a return to an earlier photograph, which starts as close as it was left and pulls out.
   - Photographs are framed so the subject starts near where the eye already is, and all move at one speed and in one direction until the story breathes. When a shot has said everything it has to say, the camera leans in slowly instead of stopping.
-- **Chapters** get a card in a longer pause.
+- **Chapters** get a card in a longer pause, and the picture dips through black on either side of it.
 
 ### Scenes built in Blender
 
 - **Any scene:** a shot of type `staged` describes one moment held still: a place, the things and people in it, the light, and a camera that moves through it. Nothing in the scene itself moves. `scenes3d/` builds it. How to describe one, and how the engine works: [scenes3d/README.md](scenes3d/README.md).
 - **People and rooms:** made new for each film from the planner's description, checked in test pictures, and kept the same to the end of the film. When one doesn't come out well, a ready-made person or place takes over.
 - **Models:** looked for online as they are needed (CC BY and CC0 only, no account), pictured from four sides, chosen by the model that writes the film, and deleted again when the film's scenes are done. Whoever made them is credited on screen and in the description.
-- **Judged before it is rendered:** three quick pictures of every scene are scored on eight points plus the engine's own technical checks (`src/checks/staged.ts`: light 20, modelling, materials, camera and storytelling 14 each, environment 10, rendering 7, compositing 5, technical 2). Below `goodScore` the description is improved, up to `reviewRounds` times; below `leastScore` the scene is not used, and the photograph found in case takes its place. The scores are a language model's judgement, not a measurement: look at the storyboard yourself.
-- **Labelled:** every scene carries "Reconstruction" (people in it) or "3D illustration" on screen. A film with a scene that has people in it, or is set anywhere but the bare studio, is uploaded with YouTube's altered-content label, because the scene looks real and didn't happen in front of a camera. `publish.containsSyntheticMedia` overrides it.
+- **Judged before it is rendered:** three quick pictures of every scene are scored on eight points plus the engine's own technical checks (`src/checks/staged.ts`: light 20, modelling, materials, camera and storytelling 14 each, environment 10, rendering 7, compositing 5, technical 2). Below `goodScore` the description is improved, up to `reviewRounds` times. A scene that stays below `leastScore` gets one more try with another idea altogether (`prompts/scene-again.md`); if that fails too, it is not used, and the photograph found in case takes its place. The scores are a language model's judgement, not a measurement: look at the storyboard yourself.
+- **Labelled:** every scene carries "Reconstruction" (people in it) or "3D illustration" on screen. A film with a scene that has people in it, or is set anywhere but the bare studio or the white scale model, is uploaded with YouTube's altered-content label, because the scene looks real and didn't happen in front of a camera. `publish.containsSyntheticMedia` overrides it.
 - **Thumbnails:** up to `blender.maxThumbnails` of the ten ideas can be a scene of their own (style `render`).
 - **Time:** at 1080p `standard` on the RTX 4050, 2 to 4 seconds a frame outdoors, about 9 with people on the dark stage (the mist is half of it), about 12 indoors: a 6-second shot takes 6 to 40 minutes. Frames are kept, so an interrupted scene carries on.
-- **How many, and where:** `maxScenes` is for a film of 15 minutes; other lengths get their share, 3 at least and one and a half times the number at most. The planner is told to aim for five in six of them (about 10 of 12), because some don't pass the check: two or three short ones in the first 40 seconds, one at each turn, one or two at the end, in three or four places that come back. `spreadProblems` in `src/checks/staged.ts` asks for a better plan when they are few, late, bunched or scattered over too many places; it never refuses one. Each takes about half an hour, so 12 are a night's work.
+- **How many, and where:** `maxScenes` is for a film of 15 minutes; other lengths get their share, 3 at least and one and a half times the number at most. The planner is told to aim for five in six of them (about 15 of 18), because some don't pass the check: an unbroken way in at the start and one or two short ones after it, one at each turn, one or two at the end, in three or four places that come back. `spreadProblems` in `src/checks/staged.ts` asks for a better plan when they are few, late, bunched or scattered over too many places; it never refuses one. Each takes about a quarter of an hour, so 15 are about four hours.
+- **Kept once made:** the picture check may take a finished scene out only for something that misleads or is broken, never because it could be better.
 - **Settings:** `maxScenes`, `sceneProfile`, `sceneHeight`, `sceneTimeoutMinutes`, `goodScore`, `leastScore`, `reviewRounds`, `newPeople`, `maxThumbnails` under `blender:` in `config.yaml`.
 
 ### Blender charts (tier-2 3D)
@@ -352,15 +355,15 @@ Tokens stay in `data/secrets/`, which git ignores. Custom thumbnails need a phon
 - **Shot types:**
   - scene: animated 3D on a black stage, drawn from claims (`render/shots/SceneShots.tsx`): a dollar split into a hundred pennies, stacks of coins to scale, one amount lifted out of another, a crowd of a hundred, people paying at a gate, a warehouse aisle, and a model of the business itself (`ModelScene.tsx`: a restaurant, store, warehouse or factory on its land) that opens up and lights each piece as it is named, up to three times in a film;
   - proof: chart, document, insight (the film's own sum; one amount over another is drawn to scale with the answer marked on it), share (a hundred squares), change (a price or rate that stood still, then moved), timeline (spaced by real dates), 3D scene, number;
-  - things: cutout, one to three paper objects laid on the desk as they are named, crossed out or circled when the story calls for it (38 objects in `render/shots/things.tsx`);
+  - things: cutout, one to three objects that light up as they are named, crossed out or circled when the story calls for it (38 objects in `render/shots/things.tsx`);
   - side by side: table, two to six companies with up to three figures each, or a ranking then and now with a line from each old place to the new one. A claim that names another row's company is refused in that row;
-  - price tag: one to three figures hung by cords from a photograph of the product (on the desk when no photograph fits);
+  - price tag: one to three figures hung by cords from a photograph of the product (on their own when no photograph fits);
   - place and people: photo, footage, map, zoom (from the country to the town to one site, from the air; two per film at most), quote (with a portrait of a well-known speaker when a verified one is found);
   - doodle: one pen drawing with a dry line under it, once per film at most and often not at all. Never in the opening or as the last image, and never naming a real person;
   - built in 3D: staged, any place, thing, machine or moment, built in Blender from a description (`blender.maxScenes` in a 15-minute film, in proportion for other lengths);
   - explanation and emphasis: flow, statement (a line of the script set in type as it is spoken).
   - AI-generated clips aren't built.
-  - The Paper desk style lives in `render/theme.ts` and `render/shots/`.
+  - The look lives in `render/theme.ts`, `render/room.tsx`, `render/stage.tsx` and `render/shots/`.
   - `npm run studio` previews the shots in Remotion Studio, and `npm run stills -- <folder>` renders sample frames.
 - **Mix rules, checked in code at plan time and again on the real timings:**
   - at least 40% animated visuals (scenes, charts, maps, diagrams), and at most 25% still photographs filling the frame;
@@ -379,7 +382,7 @@ Tokens stay in `data/secrets/`, which git ignores. Custom thumbnails need a phon
   - Answers are kept in `data/archive-searches/` (a week for archives, a day for stock), so re-runs don't ask again. If a large picture is refused, a smaller size is used.
   - Only public-domain, CC0, CC BY and CC BY-SA files are accepted; NC, ND and fair-use files never are. A picture used in an earlier video isn't used again.
   - The model looks at the candidates and picks one, or none (`assets.pickByEye`). If nothing fits, the shot switches to the source document. A shot that found nothing while an archive wasn't answering is tried once more at the end.
-  - A picture of at least 1800 pixels fills the frame; a smaller one is shown as a print on the desk.
+  - A picture of at least 1800 pixels fills the frame; a smaller one is shown as a print standing in the dark.
 - **Film:** the plan asks for film before photographs. Sources, all searched together:
   - Wikimedia Commons and the Prelinger collection (old public-domain film), with no key;
   - [Pixabay](https://pixabay.com/api/docs/), [Coverr](https://coverr.co/developers) and [Pexels](https://www.pexels.com/api/) for modern stock clips, with a free key in `PIXABAY_API_KEY`, `COVERR_API_KEY` or `PEXELS_API_KEY` (put keys in `.env`, copied from `.env.example`; git ignores it);

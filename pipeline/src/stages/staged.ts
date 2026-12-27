@@ -16,7 +16,7 @@ import { loadPrompt } from "../core/prompts";
 import type { StageContext } from "../core/runner";
 import { sha256 } from "../core/store";
 import type { ContentPart } from "../ports/llm";
-import type { LedgerEntry, Look, Room, Staged } from "../schemas";
+import { StagedLlm, type LedgerEntry, type Look, type Room, type Staged } from "../schemas";
 
 const CASTING = "scenes3d/casting.json";
 /** Models pictured for each thing, and things shown in one question. */
@@ -230,8 +230,42 @@ export function sceneMaker(ctx: StageContext, bin: Bin, given?: Studio) {
 
   const spec = (staged: Staged, known: Map<string, Cast>, o: SceneOpts) => stageSpec(staged, known, o, files());
 
-  /** The scene, tested. When a room made for it doesn't come out well, the furnished place nearest to it is tried. */
+  /** Why a scene was given up, for whoever thinks of another. */
+  const gaveUp = new Map<string, string>();
+
+  /** The scene, tested. One that stays poor was often the wrong picture for the line, and no change of light or lens
+   * saves it: then another idea is asked for, once. A thumbnail has other ideas beside it already. */
   const test = async (item: SceneItem, known: Map<string, Cast>): Promise<TestedScene | null> => {
+    const first = await testIdea(item, known);
+    if (first || item.opts.frames <= 1) return first;
+    let other: Staged;
+    try {
+      other = settled(
+        await ctx.llm.json({
+          role: "visual_planner",
+          label: `scenes3d.again ${item.id}`,
+          system: loadPrompt(ctx.root, "scene-again").text,
+          input: [{ type: "text", text: `${item.about}\n\nThe idea that failed:\n${JSON.stringify(settled(item.staged))}\n\nWhy it failed: ${gaveUp.get(item.id) ?? "it could not be built"}` }],
+          output: { name: "scene_again", schema: StagedLlm },
+        }),
+      );
+    } catch (e) {
+      if (stopsTheRun(e)) throw e;
+      log.warn(`scenes3d: ${item.id}: no other idea came (${(e as Error).message.slice(0, 160)})`);
+      return null;
+    }
+    const why = stagedProblem(other);
+    if (why) {
+      log.info(`scenes3d: ${item.id}: the other idea can't be built: ${why}`);
+      return null;
+    }
+    log.info(`scenes3d: ${item.id}: another idea is tried`);
+    await people([other]);
+    return testIdea({ ...item, id: `${item.id}-again`, staged: other }, await cast([other])).then((t) => t && { ...t, item });
+  };
+
+  /** One idea. When a room made for it doesn't come out well, the furnished place nearest to it is tried. */
+  const testIdea = async (item: SceneItem, known: Map<string, Cast>): Promise<TestedScene | null> => {
     const staged = settled(item.staged);
     const first = await tryOut({ ...item, staged }, known);
     if (first?.staged.place === "room" && first.staged.room) store.writeJson(ROOMS, { [roomKey(first.staged.room)]: first.staged.room, ...rooms() });
@@ -256,6 +290,7 @@ export function sceneMaker(ctx: StageContext, bin: Bin, given?: Studio) {
       const s = spec(staged, known, item.opts);
       if (!s) {
         log.warn(`scenes3d: ${item.id}: there is no model of what the shot is about`);
+        gaveUp.set(item.id, "the library has no model of what the shot is about: choose something else to show");
         break;
       }
       const dir = store.path(`scenes3d/tests/${item.id}-${round + 1}`);
@@ -301,6 +336,7 @@ export function sceneMaker(ctx: StageContext, bin: Bin, given?: Studio) {
       else if (modelled(staged).some((t) => !known.has(thingKey(t)) && !nowhere.has(thingKey(t)))) known = await cast([staged]);
     }
     if (best && best.score !== null && best.score < config.blender.leastScore) {
+      gaveUp.set(item.id.replace(/-ready$/, ""), `an art director gave it ${best.score.toFixed(1)} of 10: ${best.judge?.problems.map((p) => p.problem).join(" ")}`);
       log.warn(`scenes3d: ${item.id} scores ${best.score.toFixed(1)} of 10 at best, below ${config.blender.leastScore}: ${best.judge?.problems.map((p) => p.problem).join(" ").slice(0, 300)}`);
       return null;
     }
@@ -375,5 +411,5 @@ export function modelCredits(used: UsedAsset[], today: string): LedgerEntry[] {
 export function sceneLabel(staged: Staged, used: UsedAsset[]): { label: string; credit: string } {
   const names = [...new Set(used.filter((u) => u.kind === "model" && !/^CC0/i.test(u.license ?? "")).flatMap((u) => u.authors))];
   const shown = names.slice(0, 3).join(", ") + (names.length > 3 ? ` and ${names.length - 3} more` : "");
-  return { label: staged.people.length ? "Reconstruction" : "3D illustration", credit: names.length ? `Models: ${shown} / CC BY` : "" };
+  return { label: staged.people.length && staged.place !== "model" ? "Reconstruction" : "3D illustration", credit: names.length ? `Models: ${shown} / CC BY` : "" };
 }

@@ -83,10 +83,10 @@ function levels(n: number, links: Link[]): number[] | null {
 export function flowLayout(n: number, links: Link[], heading: boolean): Box[] {
   const down = heading ? 40 : 0;
   const row = (): Box[] => {
-    const w = n <= 3 ? 390 : 320;
-    const h = n <= 3 ? 290 : 250;
-    const span = 1920 - 330 - w;
-    return Array.from({ length: n }, (_, i) => ({ x: 165 + (n === 1 ? span / 2 : (i * span) / (n - 1)), y: 390 + down + (i % 2 ? 84 : -54), w, h }));
+    const w = n <= 3 ? 450 : 350;
+    const h = n <= 3 ? 330 : 280;
+    const span = 1920 - 200 - w;
+    return Array.from({ length: n }, (_, i) => ({ x: 100 + (n === 1 ? span / 2 : (i * span) / (n - 1)), y: 352 + down + (i % 2 ? 84 : -54), w, h }));
   };
   const ring = (): Box[] => {
     const cols = Math.ceil(n / 2);
@@ -100,8 +100,8 @@ export function flowLayout(n: number, links: Link[], heading: boolean): Box[] {
     const at = levels(n, links);
     if (!at) return null;
     const steps = Math.max(...at) + 1;
-    const w = steps <= 3 ? 400 : 320;
-    const inset = steps === 2 ? 290 : 165;
+    const w = steps <= 3 ? 450 : 330;
+    const inset = steps === 2 ? 250 : 110;
     const [top, foot] = [heading ? 225 : 100, FLOOR - 25];
     return at.map((s, i) => {
       const mates = at.flatMap((x, k) => (x === s ? [k] : []));

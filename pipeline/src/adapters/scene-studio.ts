@@ -77,7 +77,7 @@ function fileHash(f: string): string {
 export function studioHash(): string {
   const h = createHash("sha256");
   const all = (dir: string, ending: string) => fs.readdirSync(dir).filter((x) => x.endsWith(ending)).sort().map((x) => path.join(dir, x));
-  for (const f of [path.join(HOME, "make_scene.py"), path.join(HOME, "library", "known.json"), ...all(path.join(HOME, "studio"), ".py"), ...all(path.join(HOME, "library", "people"), ".blend")]) h.update(fileHash(f));
+  for (const f of [path.join(HOME, "make_scene.py"), path.join(HOME, "library", "known.json"), ...all(path.join(HOME, "studio"), ".py"), ...all(path.join(HOME, "library", "pages"), ".png"), ...all(path.join(HOME, "library", "people"), ".blend")]) h.update(fileHash(f));
   return h.digest("hex");
 }
 

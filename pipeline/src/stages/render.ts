@@ -12,7 +12,7 @@ import { evenCents, formatInsight, formatValue, locateQuote } from "../checks/fo
 import { parseUnit, toBase } from "../checks/units";
 import { locate } from "../data/gazetteer";
 import { planJoins, planMoves, type CutWish } from "../cuts";
-import { chapterCards, eveningSpans, planCues } from "../direct";
+import { chapterCards, chapterTones, planCues } from "../direct";
 import { findNumbers, signed } from "../checks/numbers";
 import { timeShots } from "../checks/visual";
 import { CHROMIUM_OPTIONS, prepareRenderBrowser } from "../core/gpu";
@@ -446,7 +446,6 @@ export function buildRenderProps(ctx: StageContext, opts: { planned?: boolean } 
   // The finished mix when the sound stage has made one; the bare narration before that.
   const mixed = store.has("sound/mix.wav");
   const publicFiles: { from: string; to: string }[] = [{ from: store.path(mixed ? "sound/mix.wav" : timings.audioFile), to: "narration.wav" }];
-  const seenSources = new Set<string>();
   const credit = screenCredit;
 
   let renderShots: RenderShot[] = timed.map((t) => {
@@ -549,13 +548,17 @@ export function buildRenderProps(ctx: StageContext, opts: { planned?: boolean } 
     return backdrop ? { ...s, data: { ...s.data, backdrop } } : s;
   });
 
-  // The light follows the story: the middle, where things get harder, is told in the evening.
-  const evening = eveningSpans(outline.chapters.flatMap((c) => {
+  // The light follows the story: every chapter has its own, and a chapter's title already stands in it.
+  const tones = chapterTones(outline.chapters.length);
+  const lights = outline.chapters.flatMap((c, i) => {
     const w = script.paragraphs.find((p) => p.beat === c.beatIndex);
     const at = w && timings.paragraphs.find((p) => p.id === w.id);
-    return at ? [toFrame(at.startMs)] : [];
-  }), toFrame(totalMs));
-  renderShots = renderShots.map((s) => ({ ...s, evening: s.data.type === "chapter" || evening.some(([a, b]) => s.startFrame + 2 >= a && s.startFrame < b - 2) }));
+    return at ? [{ from: toFrame(at.startMs), tone: tones[i]! }] : [];
+  });
+  renderShots = renderShots.map((s) => {
+    const reach = s.startFrame + (s.data.type === "chapter" ? s.durationInFrames + 2 : 2);
+    return { ...s, tone: lights.filter((l) => l.from <= reach).at(-1)?.tone ?? "ember" };
+  });
 
   // Direction: when each element appears, how each shot arrives, which source is new.
   const beatOf = new Map(script.paragraphs.map((p) => [p.id, p.beat]));
@@ -565,8 +568,7 @@ export function buildRenderProps(ctx: StageContext, opts: { planned?: boolean } 
   renderShots = renderShots.map((s, i) => {
     const enter = s.startFrame >= lead(enters[i]) ? enters[i]! : CUT;
     const spoken = timings.words.filter((w) => toFrame(w.startMs) >= s.startFrame - 6 && toFrame(w.startMs) < s.startFrame + s.durationInFrames).map((w) => ({ text: w.text, frame: Math.max(0, toFrame(w.startMs) - s.startFrame) }));
-    const sourceNew = s.sourceTag !== null && !seenSources.has(s.sourceTag);
-    if (s.sourceTag) seenSources.add(s.sourceTag);
+    const sourceNew = s.sourceTag !== null && s.sourceTag !== renderShots[i - 1]?.sourceTag;
     let data = s.data;
     let cues = planCues(data, spoken, s.durationInFrames);
     // No time left to underline the key words after the last one is read: better no line than half of one.

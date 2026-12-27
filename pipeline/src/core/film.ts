@@ -42,8 +42,8 @@ export interface MadeScene {
   score: number | null;
   place: string;
 }
-/** Looks like something that happened: lifelike people, or a real kind of place. A lone object on a dark stage doesn't. */
-export const looksReal = (s: MadeScene) => s.place !== "studio" || s.label === "Reconstruction";
+/** Looks like something that happened: lifelike people, or a real kind of place. A lone object on a dark stage and a model in white clay don't. */
+export const looksReal = (s: MadeScene) => !["studio", "model"].includes(s.place) || s.label === "Reconstruction";
 export const SCENES = "scenes3d/scenes.json";
 export const madeScenes = (store: VideoStore): Record<string, MadeScene> => (store.has(SCENES) ? store.readJson<Record<string, MadeScene>>(SCENES) : {});
 

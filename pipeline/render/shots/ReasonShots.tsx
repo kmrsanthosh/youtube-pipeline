@@ -33,7 +33,7 @@ export const ShareShot: React.FC<{ data: Extract<ShotData, { type: "share" }>; h
             const on = Math.max(0, Math.min(1, filled - i));
             return (
               <g key={i}>
-                <rect x={x} y={y} width={S} height={S} fill="rgba(255,255,255,0.5)" stroke={C.graphite} strokeWidth={2} opacity={ease(f, -8 + (i % 10), 2 + (i % 10))} />
+                <rect x={x} y={y} width={S} height={S} fill={C.cell} stroke={C.graphite} strokeWidth={2} opacity={ease(f, -8 + (i % 10), 2 + (i % 10))} />
                 {on > 0 ? <Ink opacity={on} make={(g) => g.rectangle(x + 2, y + 2, S - 4, S - 4, inkOpts(seed + i, { fill: C.signal, fillStyle: "solid", stroke: C.signal, roughness: 1.3, strokeWidth: 2 }))} /> : null}
               </g>
             );
@@ -75,7 +75,7 @@ const Measured: React.FC<{ data: Extract<ShotData, { type: "insight" }>; parts: 
         <svg width={1500} height={950} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
           {[0, 1].map((i) => {
             const g = ease(f, cue(i) - 2, cue(i) + 20);
-            return g > 0 ? <Ink key={i} make={(r) => r.rectangle(x0, rowY[i]!, Math.max(2, wide[i]! * g), H, inkOpts(seed + i * 7, { fill: i ? "#7F8E9A" : C.signal, fillStyle: i ? "hachure" : "solid", hachureGap: 10, fillWeight: 2.8, strokeWidth: 3.4 }))} /> : null;
+            return g > 0 ? <Ink key={i} make={(r) => r.rectangle(x0, rowY[i]!, Math.max(2, wide[i]! * g), H, inkOpts(seed + i * 7, { fill: i ? C.bar : C.signal, fillStyle: i ? "hachure" : "solid", hachureGap: 10, fillWeight: 2.8, strokeWidth: 3.4 }))} /> : null;
           })}
           <line x1={x1} x2={x1} y1={rowY[0]! - 8} y2={rowY[0]! - 8 + (foot + 26 - rowY[0]!) * guide} stroke={C.ink} strokeWidth={5} strokeDasharray="4 12" strokeLinecap="round" opacity={guide > 0 ? 1 : 0} />
           <Ink make={(g) => g.curve([[x0 + 2, foot + 20], [x0 + 14, foot + 48], [(x0 + x1) / 2 - 22, foot + 48], [(x0 + x1) / 2, foot + 74], [(x0 + x1) / 2 + 22, foot + 48], [x1 - 14, foot + 48], [x1 - 2, foot + 20]], inkOpts(seed + 5, { stroke: C.signal, strokeWidth: 7 }))} progress={easeInOut(f, res - 12, res + 2)} />
@@ -119,7 +119,7 @@ const Worked: React.FC<{ data: Extract<ShotData, { type: "insight" }>; heading: 
           return (
             <div key={i} style={{ position: "absolute", left: 110, right: 120, top: top + i * rowH, height: rowH, display: "flex", alignItems: "center", justifyContent: "space-between", opacity: o, transform: `translateX(${(1 - o) * -30}px)` }}>
               <span style={{ fontFamily: sans, fontWeight: 500, fontSize: 46, color: C.ink }}>{inp.label}</span>
-              <span style={{ flex: 1, margin: "14px 26px 0", borderBottom: "4px dotted rgba(97,92,84,0.45)" }} />
+              <span style={{ flex: 1, margin: "14px 26px 0", borderBottom: "4px dotted " + C.rule }} />
               <span style={{ fontFamily: serif, fontWeight: 600, fontSize: 80, color: C.ink, fontVariantNumeric: "tabular-nums" }}>{inp.display}</span>
             </div>
           );
@@ -144,27 +144,25 @@ export const FlowShot: React.FC<{ data: Extract<ShotData, { type: "flow" }>; hea
   const box = flowLayout(n, data.links, Boolean(heading));
   const c = (i: number) => ({ x: box[i]!.x + box[i]!.w / 2, y: box[i]!.y + box[i]!.h / 2 });
   // Every figure at one size: a smaller amount in larger type would say the opposite of the number.
-  const figure = Math.min(...data.nodes.map((x, i) => (x.display ? fit(x.display, Math.min(116, box[i]!.h * 0.42), box[i]!.w - 60) : 116)));
+  const figure = Math.min(...data.nodes.map((x, i) => (x.display ? fit(x.display, Math.min(136, box[i]!.h * 0.44), box[i]!.w - 60) : 136)));
   const on = data.nodes.findIndex((x) => x.highlight);
-  const deskInk = "#F3E6CC"; // drawn on the desk itself, which is dark at any hour
+  const deskInk = "#F3E6CC"; // drawn in the room itself
   return (
     <Cam keys={[{ at: 0, x: 960, y: 540, z: 1 }, ...(on >= 0 ? [{ at: cue(on), x: 960 + (c(on).x - 960) * 0.06, y: 540, z: 1.04, over: 50 }] : [])]}>
       {heading ? (
-        <Sheet x={960 - Math.min(1500, heading.length * 31 + 120) / 2} y={70} w={Math.min(1500, heading.length * 31 + 120)} h={112} stock="card" seed={`${id}h`} tilt={-0.5}>
-          <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: serif, fontWeight: 600, fontSize: 56, color: C.ink, whiteSpace: "nowrap" }}>{heading}</div>
-        </Sheet>
+        <div style={{ position: "absolute", left: 160, right: 160, top: 74, textAlign: "center", fontFamily: serif, fontWeight: 600, fontSize: heading.length > 44 ? 56 : 66, lineHeight: 1.08, color: C.ink }}>{heading}</div>
       ) : null}
-      {/* Where each card will go, chalked on the desk: the shape of the idea is there before its parts are, and the frame is never empty. */}
+      {/* Where each card will go, a faint outline: the shape of the idea is there before its parts are, and the frame is never empty. */}
       <svg width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
         {box.map((b, i) => (
-          <rect key={i} x={b.x + 8} y={b.y + 8} width={b.w - 16} height={b.h - 16} rx={12} fill="rgba(243,230,204,0.035)" stroke={deskInk} strokeWidth={3} strokeDasharray="4 13" strokeLinecap="round" opacity={0.5 * ease(f, -4 + i * 3, 10 + i * 3) * (1 - ease(f, cue(i) - 5, cue(i) + 6))} />
+          <rect key={i} x={b.x + 8} y={b.y + 8} width={b.w - 16} height={b.h - 16} rx={14} fill="rgba(243,230,204,0.02)" stroke={deskInk} strokeWidth={2} opacity={0.2 * ease(f, -4 + i * 3, 10 + i * 3) * (1 - ease(f, cue(i) - 5, cue(i) + 6))} />
         ))}
       </svg>
       {data.nodes.map((nd, i) => (
-        <Sheet key={i} x={box[i]!.x} y={box[i]!.y} w={box[i]!.w} h={box[i]!.h} stock="card" seed={`${id}n${i}`} at={cue(i) - 5} fix={i === on ? "pin" : null}>
+        <Sheet key={i} x={box[i]!.x} y={box[i]!.y} w={box[i]!.w} h={box[i]!.h} stock="card" seed={`${id}n${i}`} at={cue(i) - 5} lit={i === on}>
           <div style={{ position: "absolute", inset: 18, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center", gap: box[i]!.h < 180 ? 4 : 10 }}>
             {nd.display ? <div style={{ fontFamily: serif, fontWeight: 600, fontSize: figure, lineHeight: 1, color: nd.highlight ? C.signal : C.ink }}>{nd.display}</div> : null}
-            <div style={{ fontFamily: nd.display ? sans : serif, fontWeight: nd.display ? 500 : 600, fontSize: nd.display ? (box[i]!.h < 180 ? 32 : 40) : box[i]!.h < 180 ? 40 : nd.label.length > 22 ? 44 : 56, lineHeight: 1.12, color: nd.highlight && !nd.display ? C.signal : C.ink }}>{nd.label}</div>
+            <div style={{ fontFamily: nd.display ? sans : serif, fontWeight: nd.display ? 500 : 600, fontSize: nd.display ? (box[i]!.h < 180 ? 34 : 44) : Math.min(box[i]!.h < 180 ? 46 : nd.label.length > 22 ? 52 : 68, (box[i]!.w - 48) / (Math.max(...nd.label.split(/\s+/).map((w) => w.length)) * 0.53)), lineHeight: 1.1, color: nd.highlight && !nd.display ? C.signal : C.ink }}>{nd.label}</div>
           </div>
         </Sheet>
       ))}

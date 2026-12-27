@@ -72,7 +72,7 @@ KINDS["scene"] = stage.scene
 # ---- people in places ----------------------------------------------------------------------------
 @kind("reconstruction")
 def reconstruction(s, spec):
-    """People at marks in a set. Faces stay blank: it is a reconstruction, never a likeness."""
+    """People at marks in a set. They look real and are nobody: it is a reconstruction, never a likeness."""
     mood = spec.get("mood", "lamp light")
     if mood not in sets.MOODS:
         raise ValueError(f"no mood '{mood}'; known: {', '.join(sets.MOODS)}")

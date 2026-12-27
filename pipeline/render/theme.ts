@@ -1,4 +1,5 @@
-// Paper desk house style (see the style mockups): one warm tabletop, ink, one signal-orange accent.
+// The house type and colours. Ink colours are variables: the same words are ink on real paper and light in the
+// dark room (render/room.tsx), and what they lie on decides which. Used on their own they are ink.
 import { loadFont as loadNewsreader } from "@remotion/google-fonts/Newsreader";
 import { loadFont as loadPlexSans } from "@remotion/google-fonts/IBMPlexSans";
 import { loadFont as loadPlexMono } from "@remotion/google-fonts/IBMPlexMono";
@@ -20,16 +21,20 @@ export const C = {
   night: "#1B1510",
   desk: "#E2D8C6",
   sheet: "#FBF8F2",
-  ink: "#1C1B19",
-  graphite: "#615C54",
-  signal: "#C2410C",
-  slate: "#64819A",
+  ink: "var(--ink, #1C1B19)",
+  graphite: "var(--graphite, #615C54)",
+  signal: "var(--signal, #C2410C)",
+  slate: "var(--slate, #64819A)",
+  /** The edge kept clear round words that cross a line, the rule between rows, a plain bar, the inside of a ring. */
+  halo: "var(--halo, #FCFAF3)",
+  rule: "var(--rule, rgba(97,92,84,0.45))",
+  bar: "var(--bar, #7F8E9A)",
+  dot: "var(--dot, #FDFAF4)",
+  wash: "var(--wash, rgba(194,65,12,0.13))",
+  cell: "var(--cell, rgba(255,255,255,0.5))",
   peach: "#F6C7A3",
   stamp: "#4A5A68",
 };
-
-/** The sea on printed maps. */
-export const TEX_PAPER_SEA = "linear-gradient(160deg, #D3DEDF 0%, #C6D4D8 55%, #BCCCD2 100%)";
 
 /** Minimum on-screen label size at 1080p, so text reads on a TV across the room. */
 export const MIN_LABEL_PX = 28;

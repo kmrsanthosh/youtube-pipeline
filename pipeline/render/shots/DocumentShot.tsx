@@ -12,7 +12,7 @@ const W = 1240;
 const H = 1330;
 
 /**
- * The saved source as a page on the desk. The camera starts on its title, so viewers see what they
+ * The saved source as a page on the table, under the lamp. The camera starts on its title, so viewers see what they
  * are looking at, then moves in on the passage as the highlighter crosses it.
  */
 const PAGE = 1500;
@@ -38,8 +38,8 @@ const ScannedPage: React.FC<{ scan: NonNullable<Extract<ShotData, { type: "docum
   const sweep = easeInOut(f, start, start + Math.min(SWEEP + L.length * 12, dur * 0.4)) * total;
   let before = 0;
   return (
-    <Cam keys={[{ at: 0, x: 960, y: 540, z: 1.04 }, { at: Math.max(6, start - 26), x: cx, y: cy, z, over: 34 }]} push={0.8}>
-      <Sheet x={x0} y={y0} w={PAGE} h={scan.height * s} seed={id} tilt={(rand(`${id}tilt`) - 0.5) * 1.2} under={2}>
+    <Cam keys={[{ at: 0, x: 960, y: 540, z: 1.04 }, { at: Math.max(6, start - 26), x: cx, y: cy, z, over: 34 }]} push={0.8} table={{ lean: Math.max(6, start - 26) }}>
+      <Sheet real x={x0} y={y0} w={PAGE} h={scan.height * s} seed={id} tilt={(rand(`${id}tilt`) - 0.5) * 1.2} under={2}>
         <Img src={staticFile(scan.src)} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />
         {L.map((l, i) => {
           const w = Math.max(0, Math.min(l.w, sweep - before));
@@ -89,11 +89,12 @@ const TypedPage: React.FC<{ data: Extract<ShotData, { type: "document" }>; note:
     <Cam
       keys={[
         { at: 0, x: 960, y: Math.min(520, py - 40), z: 1.0 },
-        { at: move, x: note ? 1010 : 960, y: py + 24, z: 1.3, over: 32 },
+        { at: move, x: note ? 1100 : 960, y: py + 24, z: 1.3, over: 32 },
       ]}
       push={0.8}
+      table={{ lean: move }}
     >
-      <Sheet x={X} y={Y} w={W} h={H} seed={id} tilt={tilt} under={3} fix={rand(`${id}f`) > 0.5 ? "clip" : null}>
+      <Sheet real x={X} y={Y} w={W} h={H} seed={id} tilt={tilt} under={3} fix={rand(`${id}f`) > 0.5 ? "clip" : null}>
         <div ref={page} style={{ position: "absolute", inset: 0, padding: "74px 96px", overflow: "hidden" }}>
           <div style={{ fontFamily: mono, fontWeight: 500, fontSize: 25, color: C.graphite, letterSpacing: "0.05em", textTransform: "uppercase", marginBottom: 14 }}>{data.publisher}</div>
           <div style={{ fontFamily: serif, fontWeight: 600, fontSize: data.title.length > 70 ? 42 : 50, color: C.ink, borderBottom: `3px solid ${C.ink}`, paddingBottom: 22, marginBottom: 32, lineHeight: 1.12 }}>{data.title}</div>
@@ -121,7 +122,8 @@ const TypedPage: React.FC<{ data: Extract<ShotData, { type: "document" }>; note:
           <Ink make={(g) => g.curve([[78, box.y - box.h / 2 - 2], [58, box.y - box.h / 2 + 10], [58, box.y + box.h / 2 - 10], [78, box.y + box.h / 2 + 2]], inkOpts(seedOf(id), { stroke: C.signal, strokeWidth: 5 }))} progress={interpolate(sweep, [0.85, 1], [0, 1], { extrapolateLeft: "clamp" })} />
         </svg>
       </Sheet>
-      {note ? <MarginNote text={note} seed={seedOf(id) + 4} x={1588} y={py - 150 - box.h / 2} tx={Math.min(X + W - 60, X + box.right + 8)} ty={py - box.h / 2 + 8} w={215} /> : null}
+      {/* On the bare table beside the page, where only a light pen can be read. */}
+      {note ? <div style={{ "--signal": "#FFC08F" } as React.CSSProperties}><MarginNote text={note} seed={seedOf(id) + 4} x={1712} y={py - 120 - box.h / 2} tx={Math.min(X + W + 8, X + box.right + 8)} ty={py - box.h / 2 + 8} w={215} /></div> : null}
     </Cam>
   );
 };
