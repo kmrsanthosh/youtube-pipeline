@@ -1,6 +1,6 @@
 // Titles and thumbnails: which pairs are kept, what the judge may correct, and where things land in the frame.
 import { describe, expect, it } from "vitest";
-import { framePicture, tagCorner } from "../render/Thumbnail";
+import { framePicture, headlineRows, tagCorner } from "../render/Thumbnail";
 import { choosePairs, corrected, echoes, type ThumbSpec } from "../src/stages/thumbnails";
 import { discoveryScore, testTrio } from "../src/stages/package";
 
@@ -41,7 +41,7 @@ describe("choosing title and thumbnail pairs", () => {
 
 describe("the judge's corrections", () => {
   const spec: ThumbSpec = { words: "MISSING", display: "$151M", style: "photo", label: "HERE", mark: "none", spotlight: false, photos: [{ file: "a.jpg", width: 2000, height: 1500, focus: { x: 0.5, y: 0.5 }, subject: 0.5 }] };
-  const none = { words: null, dropFigure: false, dropLabel: false, mark: null, spotlight: null, subject: null };
+  const none = { words: null, dropFigure: false, dropLabel: false, mark: null, type: null, spotlight: null, subject: null };
   it("takes what is allowed and leaves new facts out", () => {
     expect(corrected(spec, { ...none, words: "GONE", dropLabel: true, mark: "arrow" as const }, [])).toMatchObject({ words: "GONE", label: null, mark: "arrow", display: "$151M" });
     expect(corrected(spec, { ...none, words: "900 STORES GONE" }, [])).toBeNull(); // a figure from nowhere
@@ -51,6 +51,16 @@ describe("the judge's corrections", () => {
   });
   it("moves the crop, inside the picture", () => {
     expect(corrected(spec, { ...none, subject: { x: 1.4, y: 0.2, height: 0.3, width: 0.5 } }, [])!.photos![0]).toMatchObject({ focus: { x: 0.95, y: 0.2 }, subject: 0.3 });
+  });
+});
+
+describe("the headline", () => {
+  it("fits the frame, and takes a second line only when the type gets clearly larger", () => {
+    expect(headlineRows("FRAUD?").rows).toEqual(["FRAUD?"]);
+    expect(headlineRows("They priced us out").rows.length).toBeLessThanOrEqual(2);
+    expect(headlineRows("Customers had finally had enough").rows).toHaveLength(2);
+    expect(headlineRows("").rows).toEqual([]);
+    for (const w of ["GONE", "NOBODY NOTICED", "SHE TOOK $53 MILLION HOME"]) expect(headlineRows(w).size).toBeGreaterThan(110);
   });
 });
 

@@ -1,5 +1,5 @@
 // Stage 11: package. Titles (checked in code for templates, alarm words and untraced numbers),
-// six thumbnail ideas drawn and looked at (thumbnails.ts), the three best pairs, a description with real chapter timestamps,
+// title and thumbnail pairs ranked among real videos (contest.ts), the three best pairs, a description with real chapter timestamps,
 // sources and credits, the upload flags, and the Studio checklist for what has no API.
 import { DVIDS_NOTE } from "../adapters/dvids";
 import { COVERR_CREDIT } from "../adapters/stock-video";
@@ -21,33 +21,41 @@ import {
   LedgerSchema,
   OutlineSchema,
   PackageLlm,
+  RepackageLlm,
   ScriptSchema,
   TimingsSchema,
   SponsorSchema,
   type Package,
 } from "../schemas";
 import { FINAL_FILES } from "./qa";
-import { buildThumbScenes, choosePairs, corrected, judgeThumbnails, MAX_IDEAS, renderThumbnails, showPhotos, thumbnailPhotos, unit, type DrawnThumb, type ThumbSpec } from "./thumbnails";
+import { buildThumbScenes, MAX_IDEAS, renderThumbnails, showPhotos, small, thumbnailPhotos, unit, type DrawnThumb, type ThumbSpec } from "./thumbnails";
+import { runContest } from "./contest";
+import { panel } from "./scout";
+import type { Rivals } from "../adapters/rivals";
+import type { ContentPart } from "../ports/llm";
 import { demandFor, subjects, type SearchSuggest } from "../adapters/search-demand";
 import { describeField, type SearchField } from "../adapters/search-gap";
 import { LocalizationLlm } from "../schemas";
 
-export function makePackageStage(suggest: SearchSuggest | null, field: SearchField | null = null): Stage {
-  return { ...packageStage, run: (ctx) => runPackage(ctx, suggest, field) };
+/** Real videos to rank against; null in the demo and tests. */
+export type RivalSource = (dataRoot: string) => Promise<Rivals | null>;
+
+export function makePackageStage(suggest: SearchSuggest | null, field: SearchField | null = null, rivals: RivalSource | null = null): Stage {
+  return { ...packageStage, run: (ctx) => runPackage(ctx, suggest, field, rivals) };
 }
 
 export const packageStage: Stage = {
   name: "package",
   inputs: () => ["dossier.json", "outline.json", "script.json", "voice/timings.json", "assets/ledger.json", ...FINAL_FILES],
   outputs: ["package/package.json", "package/description.txt", "package/studio-checklist.md"],
-  prompts: ["package", "thumbnail-judge", "scene-casting", "scene-judge", "people-judge"],
+  prompts: ["package", "package-again", "package-panel", "scout-panel", "thumbnail-judge", "scene-casting", "scene-judge", "people-judge"],
   configKeys: ["links"],
   // When and whether it uploads says nothing about the package: changing a slot must not rewrite titles.
   extraHash: (ctx) => JSON.stringify([{ ...ctx.config.publish, auto: undefined, schedule: undefined }, ctx.store.state().approvals.C ?? null, ...(ctx.store.has("sponsor.json") ? [ctx.store.readText("sponsor.json")] : [])]),
-  run: (ctx) => runPackage(ctx, null, null),
+  run: (ctx) => runPackage(ctx, null, null, null),
 };
 
-async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, field: SearchField | null): Promise<StageOutcome> {
+async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, field: SearchField | null, findRivals: RivalSource | null): Promise<StageOutcome> {
     const { store, config, bible } = ctx;
     // Once it's on YouTube, a new title or description here would only disagree with the one there.
     // `rerun --from package` clears the step's record first, so asking for a new package still works.
@@ -65,7 +73,11 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, fiel
     const demand = await demandFor(store, suggest, dossier.topic, field);
 
     const photos = thumbnailPhotos(ctx);
+    const rivals = bible.kind === "tutorial" || !findRivals ? null : await findRivals(ctx.dataRoot);
+    if (findRivals && !rivals && bible.kind !== "tutorial") log.warn("package: no real videos to compare with: sign in to YouTube or run the scout once");
+    const pictures = bible.kind === "tutorial" ? [] : await showPhotos(ctx, photos);
     const prompt = loadPrompt(ctx.root, "package", {
+      hits: rivals?.hits.length ? "Real videos from channels like this one that got many times their channel's usual views in the last months follow as pictures. Work out what each one makes a stranger want to know. Learn from that; never copy a title, a phrase or a claim." : "",
       titleShapes: bible.title_shapes.join("; "),
       series: bible.series.join("; "),
       lastShape: history.at(-1)?.titleShape ?? "(none yet)",
@@ -82,77 +94,96 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, fiel
       firstPages: demand?.field?.length ? describeField(demand.field) : "(not available)",
       searchPhrases: demand?.phrases.length ? demand.phrases.map((p) => `- ${p}`).join("\n") : "(not available: write the phrase a curious viewer would type)",
     });
+    const system = channelBrief(bible) + "\n\n" + prompt.text;
     const out = await ctx.llm.json({
       role: "packager",
       label: "package",
-      system: channelBrief(bible) + "\n\n" + prompt.text,
-      input: [{ type: "text", text: `Opening of the script:\n${script.paragraphs.slice(0, 3).map((p) => p.text).join("\n\n")}` }, ...(bible.kind === "tutorial" ? [] : await showPhotos(ctx, photos)), { type: "text", text: "Package the video." }],
+      system,
+      input: [{ type: "text", text: `Opening of the script:\n${script.paragraphs.slice(0, 3).map((p) => p.text).join("\n\n")}` }, ...(await showHits(rivals)), ...pictures, { type: "text", text: "Package the video." }],
       output: { name: "package", schema: PackageLlm },
     });
 
-    // Titles: code checks; the model's order breaks ties; the best eight clean ones go to the judge with the thumbnails.
+    // Titles: checked in code, then ranked blind among real ones, as the scout does with topics.
     const own = [...dossier.claims, ...insightClaims(outline.computedInsight)];
     const names = subjects(dossier.topic);
     const tutorialRun = bible.kind === "tutorial";
     const opening = script.paragraphs.map((p) => p.text).join(" ").split(/\s+/).slice(0, 120).join(" "); // about the first 45 seconds
-    const titles = out.titles.map((t, i) => {
-      const problems = titleProblems(t.title, { recentTitles, alarmWords: bible.alarm_words, claims: own, extraNumbers: [] });
-      if (history.at(-1) && t.shape === history.at(-1)!.titleShape) problems.push(SAME_SHAPE);
-      const early = !tutorialRun && opening.length > 0 && !keepsPromise(t.keptBy, opening);
-      if (early) log.warn(`title "${t.title}": the opening doesn't show where its promise is kept`);
-      return { title: t.title, shape: t.shape, thumbnail: t.thumbnail, score: 10 - i - problems.length * 5 - (early ? 3 : 0) + discoveryScore(t.title, names, out.searchPhrase), problems };
-    });
+    const checkTitles = async (list: typeof out.titles) => {
+      const checked = list.map((t, i) => {
+        const problems = titleProblems(t.title, { recentTitles, alarmWords: bible.alarm_words, claims: own, extraNumbers: [] });
+        if (history.at(-1) && t.shape === history.at(-1)!.titleShape) problems.push(SAME_SHAPE);
+        const early = !tutorialRun && opening.length > 0 && !keepsPromise(t.keptBy, opening);
+        if (early) log.warn(`title "${t.title}": the opening doesn't show where its promise is kept`);
+        return { title: t.title, shape: t.shape, thumbnail: t.thumbnail, score: 10 - i - problems.length * 5 - (early ? 3 : 0) + discoveryScore(t.title, names, out.searchPhrase), problems };
+      });
+      const fine = checked.filter((t) => !t.problems.length);
+      if (tutorialRun || fine.length < 2) return checked;
+      const places = await panel(ctx.llm, loadPrompt(ctx.root, "scout-panel").text, [...fine.map((t) => t.title), ...(rivals?.ordinary ?? []).map((r) => r.title)], 7, "packager");
+      // Being clicked counts for most; search words and a promise kept early settle what is close.
+      fine.forEach((t, i) => { if (places[i] !== null) t.score = Math.round((places[i]! * 20 + discoveryScore(t.title, names, out.searchPhrase) * 0.4 - (keepsPromise(list[checked.indexOf(t)]!.keptBy, opening) ? 0 : 2)) * 10) / 10; });
+      return checked;
+    };
+    const titles = await checkTitles(out.titles);
     const clean = usableTitles(titles);
     if (clean[0]?.problems.length) log.warn("package: every clean title has the same shape as the last video's; consider rewriting one");
     if (!clean.length) throw new Error(`every title candidate failed the checks:\n${titles.map((t) => `- ${t.title}: ${t.problems.join("; ")}`).join("\n")}`);
 
-    // Thumbnails: every idea drawn, looked at beside the titles, put right once, and the best three pairs kept.
+    // Thumbnails: every idea drawn, and the pairs ranked among real videos (contest.ts).
     const shots = tutorialRun ? ["record/final.png", ...(store.has("record/recording.json") ? store.readJson<{ steps: { screenshot: string }[] }>("record/recording.json").steps.map((s) => s.screenshot).reverse() : [])] : [];
-    const kept = out.thumbnails.map((t, i) => ({ t, n: i + 1 })).filter(({ t }) => {
+    const usableIdeas = (list: typeof out.thumbnails) => list.map((t, i) => ({ t, n: i + 1 })).filter(({ t }) => {
       const loose = tutorialRun ? [] : untracedNumbers([t.words, t.label ?? "", ...t.labels].join(" "), own);
       if (loose.length) log.warn(`thumbnail "${t.words}" left out: ${loose.join(", ")} is in no claim`);
       return !loose.length;
     }).slice(0, tutorialRun ? 3 : MAX_IDEAS);
+    const kept = usableIdeas(out.thumbnails);
     const built = await buildThumbScenes(ctx, tutorialRun ? [] : kept.flatMap(({ t, n }) => (t.style === "render" && t.staged ? [{ n, idea: t.idea, staged: t.staged }] : [])));
-    const specs = kept.map(({ t, n }, i): ThumbSpec => {
+    const specOf = (t: (typeof out.thumbnails)[number], scene?: NonNullable<ThumbSpec["photos"]>[number]): ThumbSpec => {
       const c = t.claim ? dossier.claims.find((x) => x.id === t.claim && x.value !== null) : undefined;
-      const words = t.words.split(/\s+/).slice(0, 4).join(" ");
-      if (tutorialRun) return { words, display: null, style: "screen", image: shots[i] ?? shots[0] ?? null, tool: store.has("request.json") ? store.readJson<{ tool: string }>("request.json").tool : "" };
+      const words = t.words.split(/\s+/).slice(0, 5).join(" ");
       const pics: NonNullable<ThumbSpec["photos"]> = t.photos.flatMap((p) => {
         const f = photos.get(p.id);
         return f ? [{ file: f.file, width: f.width, height: f.height, focus: { x: unit(p.x), y: unit(p.y) }, subject: unit(p.height), wide: unit(p.width) }] : [];
       });
-      const scene = built.pictures.get(n);
       if (scene) pics.unshift(scene);
       // A layout short of a photograph falls back to the next one that can be drawn.
       const style = t.style === "render" ? "photo" : t.style === "split" && pics.length < 2 ? "photo" : t.style === "board" && pics.length < 2 ? "photo" : t.style;
-      return { words, display: c ? formatValue(c.value!, c.unit) : null, claim: c?.id ?? null, style: style !== "object" && !pics.length ? "object" : style, photos: style === "object" ? [] : pics.slice(0, style === "photo" ? 1 : style === "split" ? 2 : 4), spotlight: t.spotlight, label: t.label, labels: t.labels.slice(0, 2), thing: t.thing, mark: t.mark };
-    });
+      return { words, display: c ? formatValue(c.value!, c.unit) : null, claim: c?.id ?? null, style: style !== "object" && !pics.length ? "object" : style, photos: style === "object" ? [] : pics.slice(0, style === "photo" ? 1 : style === "split" ? 2 : 4), spotlight: t.spotlight, label: t.label, labels: t.labels.slice(0, 2), thing: t.thing, mark: t.mark, type: t.type, accent: t.accent };
+    };
     // Drawings from an earlier packaging would sit beside the new ones and look chosen.
     fs.rmSync(store.path("package/thumbnail-ideas"), { recursive: true, force: true });
-    for (const f of ["thumbnail-1.png", "thumbnail-2.png", "thumbnail-3.png", "thumbnail-judge.json"]) fs.rmSync(store.path(`package/${f}`), { force: true });
-    let pairs: { title: string; thumb: number }[] = [];
+    for (const f of ["thumbnail-1.png", "thumbnail-2.png", "thumbnail-3.png", "thumbnail-judge.json", "contest.json"]) fs.rmSync(store.path(`package/${f}`), { force: true });
+    let pairs: { title: string; thumb: number; beats: number | null }[] = [];
     let thumbs: DrawnThumb[];
-    if (tutorialRun) thumbs = await renderThumbnails(ctx, specs, "package/thumbnail-ideas");
-    else {
-      thumbs = await renderThumbnails(ctx, specs, "package/thumbnail-ideas");
-      const ranked = testTrio(clean, 8).map((t) => ({ title: t.title, thumbnail: kept.findIndex((k) => k.n === t.thumbnail) + 1 }));
-      const about = (drawn: ThumbSpec[]) => `${angle?.thesis ?? ""}\n\nThe film opens: ${opening}\n\nThe figures drawn: ${drawn.map((s, i) => (s.claim ? `thumbnail ${i + 1}: ${s.display} = ${dossier.claims.find((c) => c.id === s.claim)?.text}` : "")).filter(Boolean).join("; ") || "none"}`;
-      let judge = thumbs.length ? await judgeThumbnails(ctx, ranked.map((t) => t.title), thumbs, about(specs), "") : null;
-      // One round of corrections. The old drawings stay in the running: a correction isn't always better.
-      const better = (judge?.looks ?? []).flatMap((l) => {
-        const spec = specs[l.thumbnail - 1];
-        const next = spec && corrected(spec, l.fix, own);
-        return next ? [next] : [];
+    if (tutorialRun) {
+      const tool = store.has("request.json") ? store.readJson<{ tool: string }>("request.json").tool : "";
+      thumbs = await renderThumbnails(ctx, kept.map(({ t }, i) => ({ words: t.words.split(/\s+/).slice(0, 4).join(" "), display: null, style: "screen", image: shots[i] ?? shots[0] ?? null, tool })), "package/thumbnail-ideas");
+    } else {
+      const about = (drawn: ThumbSpec[]) => `${angle?.thesis ?? ""}\n\nThe film opens: ${opening}\n\nThe film's facts:\n${dossier.claims.map((c) => `- ${c.text}`).join("\n")}\n\nThe figures drawn: ${drawn.map((s, i) => (s.claim ? `thumbnail ${i + 1}: ${s.display} = ${dossier.claims.find((c) => c.id === s.claim)?.text}` : "")).filter(Boolean).join("; ") || "none"}`;
+      const contest = await runContest(ctx, {
+        ideas: kept.map(({ t, n }) => ({ key: `a${n}`, spec: specOf(t, built.pictures.get(n)) })),
+        titles: testTrio(clean, 12).map((t) => ({ title: t.title, key: `a${t.thumbnail}` })),
+        rivals,
+        dir: "package/thumbnail-ideas",
+        about,
+        claims: own,
+        again: async (report) => {
+          const more = await ctx.llm.json({
+            role: "packager",
+            label: "package (second round)",
+            system: `${system}\n\n${loadPrompt(ctx.root, "package-again").text}\n\nThe render style is not available in this round.`,
+            input: [{ type: "text", text: `Opening of the script:\n${script.paragraphs.slice(0, 3).map((p) => p.text).join("\n\n")}` }, ...pictures, { type: "text", text: `The titles of your first round:\n${titles.map((t) => `- ${t.title}`).join("\n")}` }, ...report, { type: "text", text: "Write the second round." }],
+            output: { name: "repackage", schema: RepackageLlm },
+          });
+          const fresh = await checkTitles(more.titles.filter((t) => !titles.some((o) => o.title === t.title)));
+          titles.push(...fresh);
+          const good = usableTitles(fresh).filter((t) => !t.problems.length);
+          return { ideas: usableIdeas(more.thumbnails.filter((t) => t.style !== "render")).map(({ t, n }) => ({ key: `b${n}`, spec: specOf(t) })), titles: testTrio(good, 10).map((t) => ({ title: t.title, key: `b${t.thumbnail}` })) };
+        },
       });
-      if (better.length) {
-        const again = await renderThumbnails(ctx, better, "package/thumbnail-ideas", thumbs.length);
-        const second = await judgeThumbnails(ctx, ranked.map((t) => t.title), [...thumbs, ...again], about([...specs, ...better]), " (after fixes)");
-        if (second) [thumbs, judge] = [[...thumbs, ...again], second];
-      }
-      if (judge) store.writeJson("package/thumbnail-judge.json", { titles: ranked.map((t) => t.title), thumbnails: thumbs, ...judge });
-      pairs = choosePairs(ranked, thumbs, judge);
-      if (!pairs.length) throw new Error("no thumbnail can be used: every idea was left out or misleads (see package/thumbnail-judge.json)");
+      thumbs = contest.thumbs;
+      pairs = contest.pairs;
+      store.writeJson("package/contest.json", { realVideos: rivals?.ordinary.length ?? 0, chosen: pairs.map((p) => ({ title: p.title, thumbnail: thumbs[p.thumb]!.file, beats: p.beats })), pairs: contest.results.map((r) => ({ title: r.title, thumbnail: thumbs[r.thumb]!.file, words: thumbs[r.thumb]!.words, place: Math.round(r.place * 100) / 100, beats: r.beats })), leftOut: { titles: contest.untrue, thumbnails: contest.looks.filter((l) => l.misleads).map((l) => ({ file: l.file, why: l.misleads })) }, looks: contest.looks });
+      if (!pairs.length) throw new Error("no thumbnail can be used: every idea was left out or misleads (see package/contest.json)");
     }
     const final = (tutorialRun ? thumbs : pairs.map((p) => thumbs[p.thumb]!)).map((t, i) => {
       const file = `package/thumbnail-${i + 1}.png`;
@@ -251,9 +282,18 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, fiel
     store.writeJson("package/package.json", pkg);
     store.writeText("package/description.txt", description + "\n");
     fs.copyFileSync(store.path("voice/captions.srt"), store.path("package/captions.srt"));
-    store.writeText("package/studio-checklist.md", studioChecklist(store.id, pkg));
+    store.writeText("package/studio-checklist.md", studioChecklist(store.id, pkg, pairs.map((p) => p.beats)));
     const langs = Object.keys(pkg.localizations);
-    return { status: "done", message: `title: "${chosen[0]}"; search phrase "${out.searchPhrase}"; ${final.length} thumbnails${tutorial ? "" : ` from ${thumbs.length} drawn`}; ${chapters.length} chapters${langs.length ? `; translated into ${langs.join(", ")}` : ""}` };
+    return { status: "done", message: `title: "${chosen[0]}"${pairs[0]?.beats != null ? ` (put above ${pairs[0].beats}% of real videos)` : ""}; search phrase "${out.searchPhrase}"; ${final.length} thumbnails${tutorial ? "" : ` from ${thumbs.length} drawn`}; ${chapters.length} chapters${langs.length ? `; translated into ${langs.join(", ")}` : ""}` };
+}
+
+/** Real hits as pictures with their titles and views. */
+async function showHits(rivals: Rivals | null): Promise<ContentPart[]> {
+  const parts = await Promise.all((rivals?.hits ?? []).map(async (h): Promise<ContentPart[]> => {
+    const base64 = await small(h.file, 336).catch(() => null);
+    return base64 ? [{ type: "text", text: `A real hit: "${h.title}" (${h.views.toLocaleString("en-US")} views${h.times ? `, ${h.times} times its channel's usual` : ""})` }, { type: "image", mediaType: "image/jpeg", base64 }] : [];
+  }));
+  return parts.flat();
 }
 
 /** YouTube counts bytes, not letters: Hindi takes three for each. A longer one makes the whole upload fail. */
@@ -380,14 +420,14 @@ async function localize(ctx: StageContext, title: string, summaryLine: string, h
 
 export { sceneFits, thumbnailPhotos, thumbnailProps } from "./thumbnails";
 
-function studioChecklist(id: string, p: Package): string {
+function studioChecklist(id: string, p: Package, beats: (number | null)[] = []): string {
   return [
     `# Studio checklist: ${id}`,
     "",
     "These settings have no API. About 5–7 minutes.",
     "",
     `- [ ] **Title and thumbnail test**, once the video is public (YouTube can't test private or scheduled videos). On a computer: Content → the video → A/B Testing → Title and thumbnail. Enter these pairs:`,
-    ...p.chosen.map((t, i) => `  - ${t}${p.thumbnails[i] ? ` + ${path.basename((p.thumbnails[(p.pairs[i] ?? i + 1) - 1] ?? p.thumbnails[i]!).file)}` : ""}`),
+    ...p.chosen.map((t, i) => `  - ${t}${p.thumbnails[i] ? ` + ${path.basename((p.thumbnails[(p.pairs[i] ?? i + 1) - 1] ?? p.thumbnails[i]!).file)}` : ""}${beats[i] != null ? ` (the blind panel put it above ${beats[i]}% of real videos)` : ""}`),
     "  YouTube picks the winner by watch time, not clicks, within two weeks. Don't change the title or thumbnail meanwhile: that stops the test.",
     ...(p.pinnedComment ? [`- [ ] **Pin a comment** once it's public (comments are where discussion starts):`, `  > ${p.pinnedComment}`] : []),
     "- [ ] **End screen**: import it from your last video, pointing at the next video in the series.",

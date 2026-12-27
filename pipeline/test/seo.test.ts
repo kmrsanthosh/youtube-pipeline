@@ -117,7 +117,7 @@ describe("titles for the test", () => {
   it("keeps titles short enough to be read whole", () => {
     const o = { recentTitles: [], alarmWords: [], claims: [], extraNumbers: [] };
     expect(titleProblems("Why Fast Food Got So Expensive", o)).toEqual([]);
-    expect(titleProblems("Why Fast Food Got So Expensive and What It Says About All of Us Today", o).join()).toMatch(/keep it to 60/);
+    expect(titleProblems("Why Fast Food Got So Expensive and What It Says About Nearly All of Us Today", o).join()).toMatch(/keep it to 70/);
   });
 });
 

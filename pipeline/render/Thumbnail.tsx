@@ -33,7 +33,9 @@ export interface ThumbnailProps {
   spotlight?: boolean; // photo: everything but the subject goes dark and grey
   tool?: string;
   thing?: Thing | null; // the object the video turns on
-  mark?: "none" | "cross" | "circle" | "arrow";
+  mark?: "none" | "cross" | "circle" | "arrow" | "fall";
+  type?: "boxes" | "headline"; // photo and split: words on small cards, or right across the picture
+  accent?: string | null; // headline: the one word in orange
   image: string | null; // a still from the video's 3D scene
   seed: string;
 }
@@ -105,6 +107,35 @@ const Tag: React.FC<{ words: string; display?: string | null; max: number; width
   );
 };
 
+/** One or two lines right across the picture, as large as they go: read before the picture is, even on a phone. */
+export function headlineRows(words: string, width = W - 76, most = 250): { rows: string[]; size: number } {
+  const all = words.toUpperCase().split(/\s+/).filter(Boolean);
+  const ways = all.length ? [[all.join(" ")], ...all.slice(1).map((_, i) => [all.slice(0, i + 1).join(" "), all.slice(i + 1).join(" ")])] : [];
+  const size = (rows: string[]) => Math.min(rows.length === 1 ? most : most * 0.56, width / Math.max(...rows.map(caps)));
+  // A second line costs picture, so it has to make the type clearly larger.
+  const rows = ways.reduce<string[]>((a, b) => (!a.length || size(b) > size(a) * 1.15 || (b.length === a.length && size(b) > size(a)) ? b : a), []);
+  return { rows, size: rows.length ? size(rows) : 0 };
+}
+
+const Headline: React.FC<{ words: string; display: string | null; accent: string | null; top: boolean }> = ({ words, display, accent, top }) => {
+  // The figure is part of the sentence here, and the word in colour unless another was chosen.
+  const { rows, size } = headlineRows([display, words].filter(Boolean).join(" "));
+  const lit = (accent || display || "").toUpperCase().split(/\s+/).filter(Boolean);
+  return (
+    <>
+      <div style={{ position: "absolute", left: 0, right: 0, [top ? "top" : "bottom"]: 0, height: rows.length * size + 120, background: `linear-gradient(to ${top ? "bottom" : "top"}, rgba(6,5,4,0.82) 0%, rgba(6,5,4,0.5) 55%, transparent 100%)` }} />
+      {/* The bottom right corner is YouTube's: the last line stands clear of the length printed there. */}
+      <div style={{ position: "absolute", left: 38, right: 38, [top ? "top" : "bottom"]: top ? 26 : 58, display: "flex", flexDirection: "column", alignItems: "center" }}>
+        {rows.map((r, i) => (
+          <div key={i} style={{ fontFamily: caption, fontWeight: 800, fontSize: size, lineHeight: 0.94, whiteSpace: "pre", color: "#FFFFFF", WebkitTextStroke: `${size * 0.09}px #0A0806`, paintOrder: "stroke fill", textShadow: "0 8px 24px rgba(0,0,0,0.7)" }}>
+            {r.split(" ").map((w, k) => <span key={k} style={{ color: lit.includes(w) ? "#FF8A3D" : "#FFFFFF" }}>{k ? ` ${w}` : w}</span>)}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+};
+
 /** A small tag on the thing itself, with a line to it. */
 const Callout: React.FC<{ text: string; x: number; y: number; toX: number; toY: number; seed: string }> = ({ text, x, y, toX, toY, seed }) => {
   const size = Math.min(104, 400 / caps(text.toUpperCase()));
@@ -144,11 +175,28 @@ export function tagCorner(cx: number, cy: number, wide = 200, tall = 200): "bott
   return spots.reduce((a, b) => (hides(b[1], b[2]) < hides(a[1], a[2]) * 0.8 ? b : a))[0];
 }
 
+/** A line that steps down and off the picture. For something that really fell: sales, a share price, a chain of shops. */
+const Fall: React.FC<{ from: number }> = ({ from }) => {
+  // It starts beside the subject, so that it never crosses the name people should read.
+  const at = (x: number, y: number) => `${from + (x / 1190) * (1190 - from)} ${y}`;
+  const path = `M ${at(0, 70)} L ${at(230, 50)} L ${at(430, 180)} L ${at(610, 150)} L ${at(820, 330)} L ${at(960, 290)} L 1190 540`;
+  return (
+    <svg width={W} height={H} style={{ position: "absolute", inset: 0, filter: "drop-shadow(0 10px 14px rgba(0,0,0,0.6))" }}>
+      <path d={path} fill="none" stroke="#FFFFFF" strokeWidth={42} strokeLinejoin="round" />
+      <path d={path} fill="none" stroke={RED} strokeWidth={28} strokeLinejoin="round" />
+      <path d="M 1256 612 L 1112 560 L 1218 462 Z" fill={RED} stroke="#FFFFFF" strokeWidth={8} strokeLinejoin="round" />
+    </svg>
+  );
+};
+
 /** A real photograph with one large subject, a few boxed words, and at most one thing pointing at it. */
-const PhotoThumb: React.FC<{ pic: ThumbPic; words: string; display: string | null; label: string | null; mark: NonNullable<ThumbnailProps["mark"]>; spotlight: boolean; seed: string }> = ({ pic, words, display, label, mark, spotlight, seed }) => {
+const PhotoThumb: React.FC<{ pic: ThumbPic; words: string; display: string | null; label: string | null; mark: NonNullable<ThumbnailProps["mark"]>; spotlight: boolean; headline: boolean; accent: string | null; seed: string }> = ({ pic, words, display, label, mark, spotlight, headline, accent, seed }) => {
   const type = Boolean(words.trim() || display);
+  const across = headline && type;
   // A ring needs air around the subject, and a wide subject has no side to stand on.
-  const f = framePicture(pic, W, H, mark === "circle" ? 0.56 : type ? 0.68 : 0.8, type && (pic.wide ?? 0) < 0.6 ? (pic.focus.x < 0.4 ? 0.38 : 0.64) : 0.5, type ? ((pic.wide ?? 0) < 0.6 ? 0.44 : 0.34) : 0.5);
+  const lines = across ? headlineRows([display, words].filter(Boolean).join(" ")) : null;
+  const room = lines ? 1 - (lines.rows.length * lines.size * 0.94 + 70) / H : 1; // what the headline leaves of the height
+  const f = across ? framePicture(pic, W, H, Math.max(0.42, (mark === "circle" ? 0.72 : 0.92) * room), 0.5, room * 0.5 + 0.02) : framePicture(pic, W, H, mark === "circle" ? 0.56 : type ? 0.68 : 0.8, type && (pic.wide ?? 0) < 0.6 ? (pic.focus.x < 0.4 ? 0.38 : 0.64) : 0.5, type ? ((pic.wide ?? 0) < 0.6 ? 0.44 : 0.34) : 0.5);
   const corner = tagCorner(f.cx, f.cy, f.wide, f.tall);
   const right = corner === "top-right";
   const s = seedOf(seed);
@@ -163,7 +211,8 @@ const PhotoThumb: React.FC<{ pic: ThumbPic; words: string; display: string | nul
     <AbsoluteFill style={{ background: "#0B0907", overflow: "hidden" }}>
       {spotlight ? img("grayscale(0.92) brightness(0.5) contrast(1.1)") : null}
       {spotlight ? img("contrast(1.14) saturate(1.35) brightness(1.08)", `radial-gradient(ellipse ${rx * 1.25}px ${ry * 1.25}px at ${mx}px ${my}px, black 62%, transparent 100%)`) : img("contrast(1.14) saturate(1.3) brightness(1.05)")}
-      <AbsoluteFill style={{ boxShadow: "inset 0 0 170px rgba(8,6,4,0.55)" }} />
+      <AbsoluteFill style={{ boxShadow: `inset 0 0 ${across ? 90 : 170}px rgba(8,6,4,${across ? 0.35 : 0.55})` }} />
+      {mark === "fall" ? <Fall from={clamp(f.cx + f.wide / 2 + 24, 24, W - 460)} /> : null}
       <svg width={W} height={H} style={{ position: "absolute", inset: 0 }}>
         {mark === "circle" ? <Ink make={(g) => g.ellipse(f.cx, f.cy, rx * 2, ry * 2, inkOpts(s, { stroke: RED, strokeWidth: 18, roughness: 1.6 }))} /> : null}
         {mark === "cross" ? <Ink make={(g) => g.line(f.cx - rx, f.cy - ry, f.cx + rx, f.cy + ry, inkOpts(s, { stroke: RED, strokeWidth: 28, roughness: 1.8 }))} /> : null}
@@ -171,7 +220,7 @@ const PhotoThumb: React.FC<{ pic: ThumbPic; words: string; display: string | nul
         {mark === "arrow" ? <Arrow x1={f.cx + (f.cx < W / 2 ? 400 : -400)} y1={clamp(f.cy - 190, 70, 420)} x2={f.cx + (f.cx < W / 2 ? 1 : -1) * Math.min(rx * 0.75, 190)} y2={f.cy - 20} seed={s} progress={1} bow={f.cx < W / 2 ? 70 : -70} color={RED} width={22} head={74} /> : null}
       </svg>
       {label ? <Callout text={label} x={lx} y={ly} toX={f.cx + (lx - f.cx) * 0.3} toY={f.cy + (ly - f.cy) * 0.3} seed={seed} /> : null}
-      {type ? (
+      {across ? <Headline words={words} display={display} accent={accent} top={false} /> : type ? (
         <div style={{ position: "absolute", [right ? "right" : "left"]: 38, [corner === "bottom-left" ? "bottom" : "top"]: 38 }}>
           <Tag words={words} display={display} max={display ? 140 : 168} width={760} align={right ? "right" : "left"} />
         </div>
@@ -181,7 +230,7 @@ const PhotoThumb: React.FC<{ pic: ThumbPic; words: string; display: string | nul
 };
 
 /** Two pictures that contradict each other: then and now, what was said and what was so. */
-const SplitThumb: React.FC<{ pics: ThumbPic[]; words: string; display: string | null; labels: string[]; seed: string }> = ({ pics, words, display, labels }) => (
+const SplitThumb: React.FC<{ pics: ThumbPic[]; words: string; display: string | null; labels: string[]; headline: boolean; accent: string | null; seed: string }> = ({ pics, words, display, labels, headline, accent }) => (
   <AbsoluteFill style={{ background: "#0B0907", overflow: "hidden" }}>
     {pics.slice(0, 2).map((pic, i) => {
       const f = framePicture(pic, 634, H, 0.62, 0.5, 0.52);
@@ -193,7 +242,7 @@ const SplitThumb: React.FC<{ pics: ThumbPic[]; words: string; display: string | 
       );
     })}
     <div style={{ position: "absolute", left: 634, top: 0, width: 12, height: H, background: CREAM }} />
-    {words.trim() || display ? <div style={{ position: "absolute", left: 38, bottom: 34 }}><Tag words={words} display={display} max={112} width={660} /></div> : null}
+    {!(words.trim() || display) ? null : headline ? <Headline words={words} display={display} accent={accent} top={false} /> : <div style={{ position: "absolute", left: 38, bottom: 34 }}><Tag words={words} display={display} max={112} width={660} /></div>}
   </AbsoluteFill>
 );
 
@@ -255,9 +304,9 @@ const ObjectThumb: React.FC<{ words: string; display: string | null; thing: Thin
   );
 };
 
-export const Thumbnail: React.FC<ThumbnailProps> = ({ words, display, style, image, seed, tool, thing, mark, pics, label, labels, spotlight }) => {
-  if (style === "photo" && pics?.[0]) return <PhotoThumb pic={pics[0]} words={words} display={display} label={label ?? null} mark={mark ?? "none"} spotlight={spotlight ?? false} seed={seed} />;
-  if (style === "split" && pics?.[1]) return <SplitThumb pics={pics} words={words} display={display} labels={labels ?? []} seed={seed} />;
+export const Thumbnail: React.FC<ThumbnailProps> = ({ words, display, style, image, seed, tool, thing, mark, pics, label, labels, spotlight, type, accent }) => {
+  if (style === "photo" && pics?.[0]) return <PhotoThumb pic={pics[0]} words={words} display={display} label={label ?? null} mark={mark ?? "none"} spotlight={spotlight ?? false} headline={type === "headline"} accent={accent ?? null} seed={seed} />;
+  if (style === "split" && pics?.[1]) return <SplitThumb pics={pics} words={words} display={display} labels={labels ?? []} headline={type === "headline"} accent={accent ?? null} seed={seed} />;
   if (style === "board" && pics?.[0]) return <BoardThumb pics={pics} words={words} display={display} seed={seed} />;
   if (style === "screen") return <ScreenThumb words={words} image={image} seed={seed} tool={tool ?? ""} />;
   if (style === "object" && thing) return <ObjectThumb words={words} display={display} thing={thing} mark={mark === "cross" || mark === "circle" ? mark : "none"} seed={seed} />;

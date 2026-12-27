@@ -424,6 +424,12 @@ export class FakeLlm implements LlmClient {
           financeTopic: false,
           series: "How X Makes Money",
         });
+      // Blind rankings: the order things came in.
+      case "title_order":
+      case "package_order":
+        return done({ order: [...all.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1])) });
+      case "repackage":
+        return done({ why: "demo", thumbnails: [{ words: "You pay to enter", claim: null, style: "object", thing: "door", mark: "circle" }], titles: [{ title: "The Store That Charges You to Walk In", shape: "Hidden mechanism", why: "the odd thing, said plainly", thumbnail: 1 }] });
       case "thumbnail_judge": {
         const count = new Set(all.match(/Thumbnail \d+, small/g)).size;
         return done({

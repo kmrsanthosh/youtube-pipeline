@@ -25,7 +25,7 @@ import { forgetModels, modelCredits, sceneMaker } from "./staged";
 const ENTRY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "render", "index.ts");
 
 /** The most ideas drawn for one film. */
-export const MAX_IDEAS = 6;
+export const MAX_IDEAS = 10;
 /** The width of a suggested video beside the player on a computer: the smallest place a thumbnail has to work. */
 const SIDEBAR_PX = 246;
 /** Photographs shown to the packager. */
@@ -70,7 +70,7 @@ export async function showPhotos(ctx: StageContext, photos: Map<string, FilmPhot
 }
 
 let n = 0;
-async function small(file: string, width: number): Promise<string> {
+export async function small(file: string, width: number): Promise<string> {
   const out = path.join(os.tmpdir(), `thumb-${process.pid}-${n++}.jpg`);
   try {
     await ffmpeg(["-i", file, "-vf", `scale=${width}:-2`, "-frames:v", "1", "-q:v", "3", out]);
@@ -94,6 +94,9 @@ export interface ThumbSpec {
   tool?: string;
   thing?: string | null;
   mark?: string | null;
+  /** Words on small cards, or right across the picture. */
+  type?: "boxes" | "headline";
+  accent?: string | null;
 }
 
 /** An "object" thumbnail shows its cut-out, or the video's 3D scene; with neither, the number. */
@@ -104,6 +107,8 @@ export const thumbnailProps = (s: ThumbSpec, image: string | null, seed: string,
   style: s.style === "object" && !image && !s.thing ? "number" : s.style,
   thing: s.thing ?? null,
   mark: s.mark ?? "none",
+  type: s.type ?? "boxes",
+  accent: s.accent ?? null,
   label: s.label ?? null,
   labels: s.labels ?? [],
   spotlight: s.spotlight ?? false,
@@ -257,10 +262,11 @@ export function choosePairs(ranked: { title: string; thumbnail: number }[], thum
 export function corrected(spec: ThumbSpec, fix: ThumbnailJudge["looks"][number]["fix"], claims: Parameters<typeof untracedNumbers>[1]): ThumbSpec | null {
   if (!fix) return null;
   const next: ThumbSpec = { ...spec };
-  if (fix.words !== null && fix.words.split(/\s+/).filter(Boolean).length <= 4 && !untracedNumbers(fix.words, claims).length) next.words = fix.words.trim();
+  if (fix.words !== null && fix.words.split(/\s+/).filter(Boolean).length <= 5 && !untracedNumbers(fix.words, claims).length) next.words = fix.words.trim();
   if (fix.dropFigure) next.display = null;
   if (fix.dropLabel) next.label = null;
   if (fix.mark) next.mark = fix.mark;
+  if (fix.type) next.type = fix.type;
   if (fix.spotlight !== null) next.spotlight = fix.spotlight;
   const main = spec.photos?.[0];
   if (main && fix.subject) next.photos = [{ ...main, focus: { x: unit(fix.subject.x), y: unit(fix.subject.y) }, subject: unit(fix.subject.height), wide: unit(fix.subject.width) }, ...spec.photos!.slice(1)];

@@ -189,7 +189,7 @@ The policy check also flags risky jokes (`humor_risk`).
 - **Models:** looked for online as they are needed (CC BY and CC0 only, no account), pictured from four sides, chosen by the model that writes the film, and deleted again when the film's scenes are done. Whoever made them is credited on screen and in the description.
 - **Judged before it is rendered:** three quick pictures of every scene are scored on eight points plus the engine's own technical checks (`src/checks/staged.ts`: light 20, modelling, materials, camera and storytelling 14 each, environment 10, rendering 7, compositing 5, technical 2). Below `goodScore` the description is improved, up to `reviewRounds` times; below `leastScore` the scene is not used, and the photograph found in case takes its place. The scores are a language model's judgement, not a measurement: look at the storyboard yourself.
 - **Labelled:** every scene carries "Reconstruction" (people in it) or "3D illustration" on screen. A film with a scene that has people in it, or is set anywhere but the bare studio, is uploaded with YouTube's altered-content label, because the scene looks real and didn't happen in front of a camera. `publish.containsSyntheticMedia` overrides it.
-- **Thumbnails:** up to `blender.maxThumbnails` of the six ideas can be a scene of their own (style `render`).
+- **Thumbnails:** up to `blender.maxThumbnails` of the ten ideas can be a scene of their own (style `render`).
 - **Time:** at 1080p `standard` on the RTX 4050, 2 to 4 seconds a frame outdoors, about 9 with people on the dark stage (the mist is half of it), about 12 indoors: a 6-second shot takes 6 to 40 minutes. Frames are kept, so an interrupted scene carries on.
 - **How many, and where:** `maxScenes` is for a film of 15 minutes; other lengths get their share, 3 at least and one and a half times the number at most. The planner is told to aim for five in six of them (about 10 of 12), because some don't pass the check: two or three short ones in the first 40 seconds, one at each turn, one or two at the end, in three or four places that come back. `spreadProblems` in `src/checks/staged.ts` asks for a better plan when they are few, late, bunched or scattered over too many places; it never refuses one. Each takes about half an hour, so 12 are a night's work.
 - **Settings:** `maxScenes`, `sceneProfile`, `sceneHeight`, `sceneTimeoutMinutes`, `goodScore`, `leastScore`, `reviewRounds`, `newPeople`, `maxThumbnails` under `blender:` in `config.yaml`.
@@ -259,18 +259,21 @@ The demo docs say "Save" but the app's button is "Save note". The explorer hits 
 ### After checkpoint C, the rest runs by itself
 
 **package** writes everything the upload needs into `package/`:
-- **Titles:** twelve candidates, checked in code. A title is rejected for:
+- **Titles:** twenty candidates, checked in code, then ranked blind among real titles. A title is rejected for:
   - a repeated template (one of the last 30 titles with only the names swapped);
   - the same opening words as a recent title;
   - the same title shape as the last video;
   - alarm words, shouting capitals or exclamation marks;
   - any number that isn't in the research.
 
-  The best eight clean titles go to the judge below.
-- **Thumbnails:** six ideas are drawn from the film's own photographs (`package/thumbnail-ideas/`), then:
-  - a judge (`prompts/thumbnail-judge.md`, same model) sees them at sidebar size before it learns what the film is about, scores them, and may ask for one round of corrections;
-  - it picks the three best title and thumbnail pairs. Code refuses a picture that misleads or only repeats its title;
-  - `thumbnail-1.png` always belongs to the first title, which is the one uploaded. The verdicts are in `package/thumbnail-judge.json`.
+  The best twelve clean titles go to the contest below.
+- **Thumbnails:** ten ideas are drawn from the film's own photographs (`package/thumbnail-ideas/`), then (`src/stages/contest.ts`):
+  - a judge (`prompts/thumbnail-judge.md`, same model) sees them at sidebar size before it learns what the film is about, may ask for corrections, and names every picture and title that misleads: those can't win;
+  - each picture is paired with a title or two, and the pairs are ranked blind among 24 real videos from channels like this one, four times in different company;
+  - the packager sees its best, its worst and the real videos that beat them, and tries once more;
+  - the finalists are ranked again in new company, because the best of many is partly the luckiest;
+  - the best three pairs that are different ideas are kept. `thumbnail-1.png` always belongs to the first title, which is the one uploaded. All results are in `package/contest.json`.
+- **Real videos** come from the scout's newest look at YouTube (or a new look, about 1,400 lookups, when there is none from the last 45 days). Their thumbnails are kept in `data/rivals/`, only to be looked at. Without any, the pairs are ranked against each other.
 - **Description:** a hook, chapters timed from the narration (they follow YouTube's rules: first at 0:00, at least three, 10 seconds apart), sources, credits from the license ledger, links, the AI disclosure line, and "not financial advice" on finance topics.
 - **Also:** tags, the caption file, the upload flags, and `studio-checklist.md` for the settings that have no API.
 
@@ -479,11 +482,11 @@ The rules follow [the research note](../research_notes/YouTube%20discovery/how_v
 - **Search demand:** before the outline, the pipeline reads YouTube's own search suggestions for the topic, i.e. what people actually type (`package/search-demand.json`). The film answers one of those questions, and the packager targets the same one.
 - **Who ranks now (optional):** with a free YouTube Data API key in `YOUTUBE_API_KEY`, the pipeline also reads the first page for the six best phrases (views, age, and how many small channels rank), and prefers phrases a new channel can win.
 - **The promise:** each title must point to the exact words in the opening that start to keep it. Titles that can't are ranked lower.
-- **Thumbnails:** one large, real subject and at most four boxed words, in one of four layouts: photo (with a spotlight, ring, arrow or tag), split, board, object. The rules come from [1,298 videos of fern, Mustard, Half as Interesting and MKBHD](../research_notes/YouTube%20discovery/title_thumbnail_study_2026-12.md), where the subject decided far more than the look.
+- **Thumbnails:** one large, real subject and at most five words, as a headline across the picture or on small cards. Layouts: photo (with a spotlight, ring, arrow, tag or falling line), split, board, object. In [our study of 816 thumbnails and 13,000 titles](../research_notes/YouTube%20discovery/click_study_2026-12.md) no design feature separated hits from flops, but a blind judge did better than chance, so the pipeline makes many and lets them compete.
 - **Packaged first:** the scout gives every topic a title tested against real ones and a thumbnail idea, which go along with `--from-slate`; the outline settles both before the story is planned, and the visual plan fetches the photographs for them.
 - **Title tests:** three titles that differ in idea, each paired with its own thumbnail. YouTube picks the winner by watch time, once the video is public.
 - **After publishing:** `analytics` lists the searches that brought viewers, and which of their words the description never uses.
-- **Titles:** 60 characters at most, ideally 30 to 55. At least half the candidates use the search phrase's words early. Titles that name the subject rank higher among those that pass the checks.
+- **Titles:** 70 characters at most, ideally 30 to 60. At least half the candidates use the search phrase's words early. Titles that name the subject rank higher among those that pass the checks.
 - **Trouble and figures:** a title says plainly when something is in trouble, if the film shows it, and may use a figure when the figure is the surprise. "X vs. Y" is only for films that give both sides real time.
 - **Description:** it opens with a plain summary line containing the search phrase (search results show the first ~150 characters), then the narrator's hook, the chapters and the sources. Three specific hashtags go at the end.
 - **Tags:** the search phrase, its variants and the names involved, kept under YouTube's 500-character limit.

@@ -39,7 +39,8 @@ import { finalStage, makeQaStage } from "./stages/qa";
 import { ownedStage } from "./stages/owned";
 import { makeUploadStage } from "./stages/upload";
 import { authedClient, keyedApi, signedIn, signedInApi, YouTubePublisher, type Publisher } from "./adapters/youtube";
-import { makePackageStage } from "./stages/package";
+import { makePackageStage, type RivalSource } from "./stages/package";
+import { findRivals } from "./adapters/rivals";
 import { YouTubeSearchField, type SearchField } from "./adapters/search-gap";
 import { YouTubeRadar, type TopicRadar } from "./adapters/topic-radar";
 import { YouTubeSuggest, type SearchSuggest } from "./adapters/search-demand";
@@ -84,7 +85,7 @@ export function documentaryStages(adapters: Adapters): Stage[] {
     renderStage,
     makeQaStage(sources),
     finalStage,
-    makePackageStage(adapters.suggest ?? null, adapters.field ?? null),
+    makePackageStage(adapters.suggest ?? null, adapters.field ?? null, adapters.rivals ?? null),
     ownedStage,
     makeShortsStage(adapters.tts),
     makeUploadStage(adapters.youtube),
@@ -114,7 +115,7 @@ export function tutorialStages(adapters: Adapters, config: Config): Stage[] {
     tutorialRenderStage,
     makeQaStage(),
     finalStage,
-    makePackageStage(adapters.suggest ?? null, adapters.field ?? null),
+    makePackageStage(adapters.suggest ?? null, adapters.field ?? null, adapters.rivals ?? null),
     ownedStage,
     makeUploadStage(adapters.youtube),
   ];
@@ -145,6 +146,8 @@ export interface Adapters {
   field?: SearchField | null;
   /** What people watch now, for the topic scout: null without a YouTube sign-in or key. */
   radar?: (dataRoot: string) => TopicRadar | null;
+  /** Real videos, with their thumbnails, that a new title and thumbnail are ranked against. */
+  rivals?: RivalSource;
 }
 
 export function ttsFor(config: Config): TtsClient {
@@ -237,14 +240,17 @@ export function realAdapters(config: Config): Adapters {
     youtube: (dataRoot) => (signedIn(dataRoot) ? new YouTubePublisher(authedClient(dataRoot)) : null),
     field: process.env.YOUTUBE_API_KEY ? new YouTubeSearchField(process.env.YOUTUBE_API_KEY, { language: config.publish.defaultLanguage }) : null,
     suggest: new YouTubeSuggest({ language: config.publish.defaultLanguage }),
-    radar: (dataRoot) => {
-      const own = signedIn(dataRoot);
-      const key = process.env.YOUTUBE_API_KEY;
-      if (!own && !key) return null;
-      const { watch, discover, maxUnits } = config.scout;
-      return new YouTubeRadar(own ? signedInApi(dataRoot) : keyedApi(key!), { watch, discover, maxUnits, own, file: path.join(dataRoot, "data", "scout", "channels.json") });
-    },
+    rivals: (dataRoot) => findRivals(dataRoot, radarFor(config, dataRoot)),
+    radar: (dataRoot) => radarFor(config, dataRoot),
   };
+}
+
+function radarFor(config: Config, dataRoot: string): TopicRadar | null {
+  const own = signedIn(dataRoot);
+  const key = process.env.YOUTUBE_API_KEY;
+  if (!own && !key) return null;
+  const { watch, discover, maxUnits } = config.scout;
+  return new YouTubeRadar(own ? signedInApi(dataRoot) : keyedApi(key!), { watch, discover, maxUnits, own, file: path.join(dataRoot, "data", "scout", "channels.json") });
 }
 
 export type RunContext = StageContext & { stages: Stage[] };

@@ -618,10 +618,10 @@ export const PackageLlm = z.object({
         shape: z.string(),
         why: z.string(),
         keptBy: z.string().describe("5 to 15 words copied exactly from the opening of the script that begin to keep this title's promise").default(""),
-        thumbnail: z.number().int().describe("Which thumbnail idea (1 to 6) this title belongs with").default(1),
+        thumbnail: z.number().int().describe("The number of the thumbnail idea this title belongs with").default(1),
       }),
     )
-    .describe("Twelve candidates, best first"),
+    .describe("Twenty candidates, best first"),
   hook: z.string().describe("The description's opening paragraph: two or three sentences that make someone want to watch"),
   thumbnails: z
     .array(
@@ -629,7 +629,7 @@ export const PackageLlm = z.object({
         idea: z.string().describe("What a stranger sees, and the question it puts in their head").default(""),
         style: z.enum(["photo", "split", "board", "object", "render"]),
         staged: StagedLlm.nullable().describe("render: the scene to build in 3D for this picture; otherwise null").default(null),
-        words: z.string().describe("One to four words, large on the thumbnail; empty when the picture says it alone"),
+        words: z.string().describe("One to five words, large on the thumbnail; empty when the picture says it alone"),
         claim: z.string().nullable().describe("Number claim id for a big figure above the words, or null"),
         photos: z
           .array(
@@ -644,13 +644,15 @@ export const PackageLlm = z.object({
           .describe("photo: one; split: two, left then right; board: the main one first, then two or three others; object: none")
           .default([]),
         spotlight: z.boolean().describe("photo: everything but the subject goes dark and grey, for a busy picture").default(false),
-        mark: z.enum(["none", "circle", "arrow", "cross"]).describe("photo and object: at most one thing pointing at the subject").default("none"),
+        mark: z.enum(["none", "circle", "arrow", "cross", "fall"]).describe("photo and object: at most one thing pointing at the subject; fall (photo only): a red line falling off the picture").default("none"),
+        type: z.enum(["headline", "boxes"]).describe("photo and split: words right across the bottom, or on small cards beside the subject").default("headline"),
+        accent: z.string().nullable().describe("headline: the one of its words to put in colour, or null").default(null),
         label: z.string().nullable().describe("photo: one or two words on a small tag tied to the subject, or null").default(null),
         labels: z.array(z.string()).describe("split: one or two words for each side, or empty").default([]),
         thing: z.enum(THINGS).nullable().describe("object: the drawn object, or null for the video's 3D scene").default(null),
       }),
     )
-    .describe("Six thumbnail ideas, different from each other"),
+    .describe("Ten thumbnail ideas, different from each other"),
   searchPhrase: z.string().describe("The one search phrase this video should be found for, from the search list when one fits honestly"),
   summaryLine: z.string().describe("The description's first sentence, under 150 characters: plainly what the video is about, containing the search phrase or its key words"),
   tags: z.array(z.string()),
@@ -676,16 +678,25 @@ export const ThumbnailJudgeLlm = z.object({
           words: z.string().nullable().describe("New words, an empty string for none, or null to keep them"),
           dropFigure: z.boolean(),
           dropLabel: z.boolean(),
-          mark: z.enum(["none", "circle", "arrow", "cross"]).nullable(),
+          mark: z.enum(["none", "circle", "arrow", "cross", "fall"]).nullable(),
+          type: z.enum(["headline", "boxes"]).nullable().default(null),
           spotlight: z.boolean().nullable(),
           subject: z.object({ x: z.number(), y: z.number(), height: z.number(), width: z.number() }).nullable(),
         })
         .nullable(),
     }),
   ),
+  titles: z.array(z.object({ title: z.number().int().describe("The title's number"), misleads: z.string().nullable() })).describe("Every title: what it makes a viewer believe wrongly, or null").default([]),
   pairs: z.array(z.object({ title: z.number().int().describe("The title's number"), thumbnail: z.number().int(), why: z.string() })).describe("The three best pairs, best first"),
 });
 export type ThumbnailJudge = z.infer<typeof ThumbnailJudgeLlm>;
+
+/** The packager's second round: new ideas, once the first have been ranked among real videos. */
+export const RepackageLlm = z.object({
+  why: z.string().describe("In two sentences: why the best real ones beat yours"),
+  thumbnails: PackageLlm.shape.thumbnails.describe("Six new thumbnail ideas"),
+  titles: PackageLlm.shape.titles.describe("Ten new titles; each names one of the six new ideas by its number, 1 to 6"),
+});
 
 /** videos/<id>/sponsor.json, written by you when a brand paid for the video. */
 export const SponsorSchema = z.object({

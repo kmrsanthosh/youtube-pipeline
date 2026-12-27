@@ -11,6 +11,7 @@ import { z } from "zod";
 import { filmLine, SMALL_CHANNEL, type Radar, type RadarFilm, type SubjectField, type TopicRadar } from "../adapters/topic-radar";
 import type { Bible, Config } from "../core/config";
 import type { Llm } from "../core/llm-call";
+import { beatsShare, blindRank } from "../core/blind-rank";
 import { log } from "../core/log";
 import { channelBrief, loadPrompt } from "../core/prompts";
 import type { HistoryRow } from "../core/runner";
@@ -59,52 +60,26 @@ export function audienceOf(field: SubjectField): number {
 
 const PANEL_ROUNDS = 3;
 const PANEL_GROUP = 24;
-const OrderLlm = z.object({ order: z.array(z.number().int()).describe("Every number once, the most clicked first") });
+export const OrderLlm = z.object({ order: z.array(z.number().int()).describe("Every number once, the most clicked first") });
 
 /**
  * Ranks titles by who would click, without saying which are ours. Each gets its average place, from 0 (last) to 1
  * (first), over several rounds in different company. Null where the model gave no usable answer.
  */
-export async function panel(llm: Llm, system: string, titles: string[], seed = 7): Promise<(number | null)[]> {
-  let state = seed;
-  const random = () => (state = (state * 48271) % 2147483647) / 2147483647;
-  const places = titles.map((): number[] => []);
-  const groups: number[][] = [];
-  for (let round = 0; round < PANEL_ROUNDS; round++) {
-    const order = titles.map((_, i) => i);
-    for (let i = order.length - 1; i > 0; i--) {
-      const j = Math.floor(random() * (i + 1));
-      [order[i], order[j]] = [order[j]!, order[i]!];
-    }
-    const n = Math.max(1, Math.round(order.length / PANEL_GROUP));
-    // Dealt out like cards, so that no group is much smaller than the others.
-    groups.push(...Array.from({ length: n }, (_, g) => order.filter((_, i) => i % n === g)).filter((g) => g.length > 1));
-  }
-  await Promise.all(
-    groups.map(async (g, i) => {
-      try {
-        const { order } = await llm.json({ role: "scout", effort: "medium", label: `scout.panel ${i + 1}`, system, input: [{ type: "text", text: g.map((t, k) => `${k + 1}. ${titles[t]}`).join("\n") }], output: { name: "title_order", schema: OrderLlm } });
-        const valid = [...new Set(order)].filter((k) => k >= 1 && k <= g.length);
-        if (valid.length < g.length * 0.9) return;
-        valid.forEach((k, at) => places[g[k - 1]!]!.push(1 - at / (valid.length - 1)));
-      } catch (e) {
-        log.warn(`scout: a panel round was lost (${(e as Error).message.slice(0, 120)})`);
-      }
-    }),
-  );
-  return places.map((p) => (p.length ? p.reduce((a, b) => a + b, 0) / p.length : null));
+export async function panel(llm: Llm, system: string, titles: string[], seed = 7, role: "scout" | "packager" = "scout"): Promise<(number | null)[]> {
+  return blindRank(titles.length, async (g, i) => (await llm.json({ role, effort: "medium", label: `${role === "scout" ? "scout.panel" : "package.titles"} ${i}`, system, input: [{ type: "text", text: g.map((t, k) => `${k + 1}. ${titles[t]}`).join("\n") }], output: { name: "title_order", schema: OrderLlm } })).order, { rounds: PANEL_ROUNDS, group: PANEL_GROUP, seed, what: "scout" });
 }
 
 /** The best title of each candidate, how the panel placed it, and how many real titles that beats (in per cent). */
 export async function judgeTitles(llm: Llm, system: string, topics: { titles: string[] }[], real: string[]): Promise<{ title: string; click: number | null; beats: number | null }[]> {
   const ours = topics.flatMap((t, topic) => t.titles.map((title) => ({ topic, title })));
   const places = await panel(llm, system, [...ours.map((o) => o.title), ...real]);
-  const field = places.slice(ours.length).filter((p): p is number => p !== null);
+  const field = places.slice(ours.length);
   return topics.map((t, topic) => {
     const mine = ours.flatMap((o, i) => (o.topic === topic && places[i] !== null ? [{ title: o.title, place: places[i]! }] : [])).sort((a, b) => b.place - a.place);
     const best = mine[0];
     if (!best) return { title: t.titles[0] ?? "", click: null, beats: null };
-    return { title: best.title, click: Math.round(best.place * 100) / 10, beats: field.length >= 10 ? Math.round((100 * field.filter((p) => p < best.place).length) / field.length) : null };
+    return { title: best.title, click: Math.round(best.place * 100) / 10, beats: beatsShare(best.place, field) };
   });
 }
 

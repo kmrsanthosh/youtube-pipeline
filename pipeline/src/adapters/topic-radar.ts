@@ -57,6 +57,7 @@ const MAX_FOUND = 150;
 const ON_TOPIC = /compan|brand|business|empire|[$£€]|billion|million|collapse|bankrupt|fraud|scam|stor(e|es)\b|restaurant|price|rent\b|industry|economy|decline|downfall|lost everything|killed|owns?\b|apple|google|microsoft|amazon|nike|walmart|mcdonald|tesla/i;
 /** Read-aloud stories of revenge and riches use the same words as business films. */
 const FICTION = /\breborn\b|(hours|minutes|days) later|\buntil (he|she|they)\b|\b(my|his|her) (boss|wife|husband|ex|bonus|son|daughter|father|mother|family)\b|\bthe ceo\b|\bbillionaire('s)? (wife|husband|son|daughter|ceo)\b|\b(he|she) (quit|regretted|froze|begged)\b/i;
+export const looksLikeFiction = (title: string) => FICTION.test(title);
 const latin = (s: string) => (s.match(/[^\u0000-\u024f\u2000-\u20cf\u2100-\u214f]/g) ?? []).length <= 2;
 
 const VideoList = z.object({
@@ -180,7 +181,7 @@ export class YouTubeRadar implements TopicRadar {
       if (!followed.has(c)) {
         // The search also turns up fiction, music and craft: only channels that mostly make films like ours stay.
         if (settled.length < 3 || settled.filter((v) => ON_TOPIC.test(v.snippet.title)).length < settled.length * 0.4) return;
-        if (settled.filter((v) => FICTION.test(v.snippet.title)).length > settled.length * 0.15) return;
+        if (settled.filter((v) => looksLikeFiction(v.snippet.title)).length > settled.length * 0.15) return;
         kept.push(c);
       }
       const views = (v: Raw) => Number(v.statistics.viewCount ?? 0);
