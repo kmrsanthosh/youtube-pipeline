@@ -10,6 +10,7 @@ import { CHROMIUM_OPTIONS, prepareRenderBrowser } from "../core/gpu";
 import { log } from "../core/log";
 import { progress } from "../core/progress";
 import type { Stage, StageContext } from "../core/runner";
+import { replaceFile } from "../core/store";
 import { DossierSchema, TimingsSchema } from "../schemas";
 import { DemoSpecLlm, RecordingSchema, TutorialRequestSchema } from "./schemas";
 
@@ -112,7 +113,7 @@ export const tutorialRenderStage: Stage = {
         }
       },
     });
-    fs.renameSync(out, store.path("final.mp4"));
+    replaceFile(out, store.path("final.mp4"));
     fs.rmSync(pub, { recursive: true, force: true });
     return { status: "done", message: `final.mp4 (${(props.durationInFrames / props.fps / 60).toFixed(1)} min), ${props.clicks.length} zooms` };
   },

@@ -19,7 +19,7 @@ import { CHROMIUM_OPTIONS, prepareRenderBrowser } from "../core/gpu";
 import { log } from "../core/log";
 import { progress } from "../core/progress";
 import type { Stage, StageContext } from "../core/runner";
-import { sha256 } from "../core/store";
+import { replaceFile, sha256 } from "../core/store";
 import { DossierSchema, LedgerSchema, OutlineSchema, ScriptSchema, TimingsSchema, type Dossier, type LedgerEntry, type Outline, type Shot } from "../schemas";
 import { shareOf, splitParts } from "./visualplan";
 import { filmShots, madeScenes, pictureLedger, shotFixes, ShotsFile } from "../core/film";
@@ -678,7 +678,7 @@ export const renderStage: Stage = {
         }
       },
     });
-    fs.renameSync(out, ctx.store.path("final.mp4"));
+    replaceFile(out, ctx.store.path("final.mp4"));
     fs.rmSync(pub, { recursive: true, force: true });
     const mins = ((Date.now() - started) / 60000).toFixed(1);
     return { status: "done", message: `final.mp4 (${(props.durationInFrames / props.fps / 60).toFixed(1)} min) rendered in ${mins} min` };

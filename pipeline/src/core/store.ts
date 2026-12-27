@@ -187,6 +187,35 @@ function updateFromFile(h: crypto.Hash, file: string): void {
   }
 }
 
+/**
+ * Puts a finished file in the place of an earlier one. Windows refuses to rename over a file that is
+ * open, and the panel's player keeps the film open, but it does let an open file be moved aside.
+ */
+export function replaceFile(from: string, to: string): void {
+  const dir = path.dirname(to);
+  const old = `${path.basename(to)}.old-`;
+  const aside = path.join(dir, `${old}${Date.now()}`);
+  const had = fs.existsSync(to);
+  try {
+    if (had) fs.renameSync(to, aside);
+  } catch (e) {
+    throw new Error(`${path.basename(to)} is open in another program (a video player?): close it and try again. The new one is ready as ${path.basename(from)}`, { cause: e });
+  }
+  try {
+    fs.renameSync(from, to);
+  } catch (e) {
+    if (had) fs.renameSync(aside, to);
+    throw e;
+  }
+  // One that can't be deleted yet goes the next time.
+  for (const f of fs.readdirSync(dir)) {
+    if (!f.startsWith(old)) continue;
+    try {
+      fs.rmSync(path.join(dir, f), { force: true });
+    } catch {}
+  }
+}
+
 export function sha256File(file: string): string {
   const h = crypto.createHash("sha256");
   updateFromFile(h, file);

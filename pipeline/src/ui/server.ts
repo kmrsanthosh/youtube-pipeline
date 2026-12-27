@@ -10,6 +10,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { pipeline } from "node:stream";
 import { loadBible, loadConfig, pipelineRoot } from "../core/config";
 import { keyStatus, saveKey } from "../core/env";
 import { MARK, WORD } from "../../render/brand";
@@ -389,6 +390,9 @@ function safeFile(rel: string): string | null {
   return fs.existsSync(abs) && fs.statSync(abs).isFile() ? abs : null;
 }
 
+/** Unlike pipe(), closes the file when the browser stops loading it part way, as it does with every video. */
+const stream = (file: fs.ReadStream, res: http.ServerResponse) => pipeline(file, res, () => {});
+
 function sendFile(req: http.IncomingMessage, res: http.ServerResponse, abs: string) {
   const size = fs.statSync(abs).size;
   const type = TYPES[path.extname(abs).toLowerCase()] ?? "application/octet-stream";
@@ -401,11 +405,11 @@ function sendFile(req: http.IncomingMessage, res: http.ServerResponse, abs: stri
       return;
     }
     res.writeHead(206, { "Content-Type": type, "Content-Length": end - start + 1, "Content-Range": `bytes ${start}-${end}/${size}`, "Accept-Ranges": "bytes", "Cache-Control": "no-store" });
-    fs.createReadStream(abs, { start, end }).pipe(res);
+    stream(fs.createReadStream(abs, { start, end }), res);
     return;
   }
   res.writeHead(200, { "Content-Type": type, "Content-Length": size, "Accept-Ranges": "bytes", "Cache-Control": "no-store" });
-  fs.createReadStream(abs).pipe(res);
+  stream(fs.createReadStream(abs), res);
 }
 
 const json = (res: http.ServerResponse, status: number, body: unknown) => {
