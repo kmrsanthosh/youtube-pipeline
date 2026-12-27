@@ -41,7 +41,6 @@ describe("script length", () => {
     const asked: string[] = [];
     const answers: Record<string, unknown> = {
       editor: { paragraphs: [p("p1", say(90)), p("p2", say(90))] },
-      "editor.table-read": { notes: [] },
       "editor.trim r1": { paragraphs: [p("p1", say(60)), p("p2", say(10, " and 777 more")), p("p3", say(30))] },
       "editor.trim r2": { paragraphs: [p("p2", say(35))] },
     };
@@ -49,12 +48,12 @@ describe("script length", () => {
     const ctx = {
       root,
       bible: loadBible(root, "documentary"),
-      config: { ...config, script: { ...config.script, minWords: 50, maxWords: 120 } },
+      config: { ...config, script: { ...config.script, minWords: 50, maxWords: 120, holdRounds: 0 } },
       store: { read: (f: string) => files[f], writeJson: (f: string, v: unknown) => void (files[f] = v) },
       llm: { json: async (r: { label: string }) => (asked.push(r.label), answers[r.label]) },
     };
     await editorStage.run(ctx as never);
-    expect(asked).toEqual(["editor", "editor.table-read", "editor.trim r1", "editor.trim r2"]);
+    expect(asked).toEqual(["editor", "editor.trim r1", "editor.trim r2"]);
     const out = files["script.voiced.json"] as { wordCount: number; paragraphs: { text: string }[] };
     expect(out.paragraphs.map((x) => x.text.split(" ").length)).toEqual([60, 35, 20]);
     expect(out.wordCount).toBe(115);

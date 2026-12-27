@@ -35,6 +35,7 @@ data/panel/
 data/scout/
 data/rivals/
 data/topic-study/
+data/script-study/
 # Your own pictures and clips: many free licences do not allow passing the files on
 library/photos/*
 library/footage/*

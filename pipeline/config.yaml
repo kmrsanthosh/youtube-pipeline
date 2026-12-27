@@ -85,6 +85,9 @@ script:
   minWords: 1600           # 10 to 14 minutes. Longer only when the story has earned it
   maxWords: 2200
   repairRounds: 2
+  plans: 3                 # whole outlines from different ways in; a blind panel picks one
+  drafts: 2                # whole scripts, told differently; a blind panel picks one
+  holdRounds: 2            # score as a viewer, rewrite what sags; kept only when it wins blind
 
 similarity:
   window: 30               # compare against the last 30 approved scripts
@@ -109,7 +112,7 @@ visuals:
   # The first half minute decides who stays, so it is cut faster (measured on fern, one of the best
   # documentary channels: about 1.4 s a shot at the start, about 6 s later on).
   opening: { seconds: 30, average: 3.5, shortest: 1.4 }
-  wordsPerMinute: 155      # for estimating timing before the voice exists
+  wordsPerMinute: 160      # for estimating timing before the voice exists
 
 assets:
   # Wikimedia allows 10 searches a minute, or 200 if this text includes a contact: a web address or an
@@ -156,9 +159,12 @@ voice:
   alignModel: base.en      # whisper.cpp model for word alignment (downloads once, about 150 MB)
   checkTranscript: true    # transcribe synthetic narration back and flag skipped or garbled lines
   # Pauses are part of the edit: short inside a beat, a breath between beats, and room for a chapter card.
-  paragraphGapMs: 450
-  beatGapMs: 750
-  chapterGapMs: 2700
+  # pace: the finished reading a little quicker, at the same pitch. The first film ran at 142 words a
+  # minute with its pauses; half of 126 watched documentaries run above 170.
+  pace: 1.08
+  paragraphGapMs: 320
+  beatGapMs: 600
+  chapterGapMs: 2200
   holdGapMs: 1500          # silence after a paragraph marked "hold": the few lines that have to land
   autoRetakes: 1           # fresh readings of a paragraph that can't be heard back clearly (a few cents each)
   targetLufs: -14

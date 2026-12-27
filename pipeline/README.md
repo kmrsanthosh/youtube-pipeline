@@ -112,7 +112,7 @@ Other commands:
 |---|---|
 | `sources/S*.txt`, `sources.json` | Private text copies of every source, for fact-checking and appeals |
 | `dossier.json`, `dossier.md` | Claims with word-for-word quotes, all checked in code; also the timeline, people and companies, and data series |
-| `outline.json`, `outline.md` | Angles, structure, beats and the computed insight (calculated in code, not by the model) |
+| `outline.json`, `outline.md` | Angles, structure, the question that carries the film, beats and the computed insight (calculated in code, not by the model). `outline-plans.json` has every plan that competed |
 | `script.draft.json` → `script.json` | The writer's draft, then the fact-checked version |
 | `factcheck.json` | Every check result and flag |
 | `review.html`, `script.md` | Checkpoint B |
@@ -149,9 +149,18 @@ Other commands:
 
 The **editor** stage rewrites the researcher's accurate but flat draft in that voice:
 - It varies the rhythm, adds contractions, reactions and a callback to the opening.
-- It adds a light moment roughly every 60–90 seconds.
-- Then comes a **table read**: the same model, as a viewer who hasn't seen the research, says which paragraphs would lose them, and only those are revised.
-- If the script is over `script.maxWords` after that, it is trimmed (`prompts/script-trim.md`, at most two rounds). The fact check's corrections are told how many words they have left.
+- A light line stays or goes in only where the facts are absurd by themselves.
+
+**Keeping people watching.** What to aim for was measured on 126 films from 21 documentary channels, each channel's hits against its own flops (`research_notes/YouTube discovery/script_study_2026-12.md`). The hits had one question pulling through the whole film, something definite in somebody's way, stakes that grow, and parts that make the next one necessary. The amount of facts, the jokes and the cutting speed made no clear difference.
+- **Plans:** three whole outlines from different ways into the same facts (`script.plans`). A panel reads them blind, in changing order, and picks one; all of them stay in `outline-plans.json`.
+- **Drafts:** two whole scripts of that plan, told differently (`script.drafts`), picked the same way.
+- **The viewer check** (`src/stages/hold.ts`): after the editor, the script is scored on those qualities and on what it asks of the ear, and the stretches where a viewer would leave are named. The editor cuts and rewrites them. The new version is kept only when it wins five of six blind comparisons with the old one; at most `script.holdRounds` rounds.
+- **Openings:** five other openings, each a different way in, compete blind with the one there is.
+- **Counted in code** (`src/checks/pace.ts`): figures, dates, caveats and turns per hundred words, against the same films.
+- The panel is good at telling a channel's hits from its flops, but much of that is the subject, so its choice between versions of one film is a judgement and not a forecast. `editor-report.json` holds the scores, the reasons and every opening that competed.
+
+Then:
+- If the script is over `script.maxWords`, it is trimmed (`prompts/script-trim.md`, at most two rounds). The fact check's corrections are told how many words they have left.
 - It can't change facts. A paragraph whose rewrite adds a number no cited claim supports goes back to the draft, and the fact check runs after the editor anyway.
 
 The code linter (`src/checks/style.ts`) flags machine writing as warnings at checkpoint B:
@@ -457,6 +466,7 @@ The pipeline is tuned for the best video, not the fastest.
 
 **Sound**
 - The narrator gets a channel strip (rumble out, presence up, harsh "s" tamed, levels evened) before the mix.
+- `voice.pace` plays the finished reading a little quicker at the same pitch (Eleven v4 has no speed setting of its own). Changing it never pays for a new reading.
 - A new paragraph gets a short pause and a new chapter a longer one (`voice.beatGapMs`, `voice.chapterGapMs`). A paragraph that fails the transcribe-back check is re-voiced once by itself (`voice.autoRetakes`).
 - ElevenLabs narration is requested at 192 kbps (Creator plan), falling back to 128 kbps on Starter. `pcm_44100` (Pro) is uncompressed.
 

@@ -4,7 +4,9 @@ import { computeInsight } from "../checks/insight";
 import { allowedStructures } from "../checks/lint";
 import { demandFor, type SearchSuggest } from "../adapters/search-demand";
 import { describeField, type SearchField } from "../adapters/search-gap";
+import { stopsTheRun } from "../core/llm-call";
 import { channelBrief, loadPrompt } from "../core/prompts";
+import { bestOf, storyPanel } from "../core/story-panel";
 import type { Stage, StageContext } from "../core/runner";
 import { DossierSchema, OutlineLlm, type Dossier, type Outline, type OutlineLlmT } from "../schemas";
 
@@ -12,7 +14,7 @@ export const makeOutlineStage = (suggest: SearchSuggest | null = null, field: Se
   name: "outline",
   inputs: () => ["dossier.json"],
   outputs: ["outline.json"],
-  prompts: ["outline"],
+  prompts: ["outline", "story-panel"],
   configKeys: ["script"],
   // Channel history is read but deliberately not hashed: the rotation is fixed when the outline is
   // written, so approving another video never re-opens this one.
@@ -23,6 +25,7 @@ export const makeOutlineStage = (suggest: SearchSuggest | null = null, field: Se
     const allIds = ctx.bible.structures.map((s) => s.id);
     const allowed = allowedStructures(allIds, history.map((h) => h.structure), ctx.bible.rotation);
     const notes = ctx.notesFor("outline");
+    const plans = ctx.bible.kind === "documentary" ? ctx.config.script.plans : 1;
     const demand = await demandFor(ctx.store, suggest, state.topic, field);
 
     const prompt = loadPrompt(ctx.root, "outline", {
@@ -33,8 +36,8 @@ export const makeOutlineStage = (suggest: SearchSuggest | null = null, field: Se
         .join("\n"),
       titleShapes: ctx.bible.title_shapes.join("; "),
       recentShapes: history.slice(-3).map((h) => h.titleShape).join("; ") || "(none yet)",
-      minMinutes: Math.round(ctx.config.script.minWords / 155),
-      maxMinutes: Math.round(ctx.config.script.maxWords / 155),
+      minMinutes: Math.round(ctx.config.script.minWords / ctx.config.visuals.wordsPerMinute),
+      maxMinutes: Math.round(ctx.config.script.maxWords / ctx.config.visuals.wordsPerMinute),
       topic: state.topic,
       searches: demand?.phrases.length ? demand.phrases.slice(0, 40).map((p) => `- ${p}`).join("\n") : "(not available)",
       firstPages: demand?.field?.length ? describeField(demand.field) : "(not available)",
@@ -42,33 +45,44 @@ export const makeOutlineStage = (suggest: SearchSuggest | null = null, field: Se
       notes: notes.length ? `Editor's notes:\n${notes.map((n) => `- ${n}`).join("\n")}` : "",
     });
 
-    const input = [
-      { type: "text" as const, text: `Dossier:\n${dossierForPrompt(dossier)}` },
-      { type: "text" as const, text: "Plan the documentary." },
-    ];
-    let draft = await ctx.llm.json({
-      role: "writer",
-      label: "outline",
-      system: channelBrief(ctx.bible) + "\n\n" + prompt.text,
-      input,
-      output: { name: "outline", schema: OutlineLlm },
-    });
-
-    let problems = validateOutline(draft, dossier, allowed);
-    if (problems.length) {
-      draft = await ctx.llm.json({
+    // Whole plans from different ways in, side by side; which film people would stay with is judged blind.
+    const plan = async (way: number): Promise<OutlineLlmT> => {
+      const input = [
+        { type: "text" as const, text: `Dossier:\n${dossierForPrompt(dossier)}` },
+        { type: "text" as const, text: `Plan the documentary.${plans > 1 ? ` ${WAYS[way]}` : ""}` },
+      ];
+      let draft = await ctx.llm.json({
         role: "writer",
-        label: "outline (fix)",
+        label: way ? `outline (plan ${way + 1})` : "outline",
         system: channelBrief(ctx.bible) + "\n\n" + prompt.text,
-        input: [
-          ...input,
-          { type: "text", text: `Your outline:\n${JSON.stringify(draft)}\n\nFix these problems and return the whole outline:\n${problems.map((p) => `- ${p}`).join("\n")}` },
-        ],
+        input,
         output: { name: "outline", schema: OutlineLlm },
       });
-      problems = validateOutline(draft, dossier, allowed);
-      if (problems.length) throw new Error(`Outline still invalid after one fix: ${problems.join("; ")}`);
-    }
+
+      let problems = validateOutline(draft, dossier, allowed);
+      if (problems.length) {
+        draft = await ctx.llm.json({
+          role: "writer",
+          label: way ? `outline (plan ${way + 1}, fix)` : "outline (fix)",
+          system: channelBrief(ctx.bible) + "\n\n" + prompt.text,
+          input: [
+            ...input,
+            { type: "text", text: `Your outline:\n${JSON.stringify(draft)}\n\nFix these problems and return the whole outline:\n${problems.map((p) => `- ${p}`).join("\n")}` },
+          ],
+          output: { name: "outline", schema: OutlineLlm },
+        });
+        problems = validateOutline(draft, dossier, allowed);
+        if (problems.length) throw new Error(`Outline still invalid after one fix: ${problems.join("; ")}`);
+      }
+      return draft;
+    };
+    const made = await Promise.allSettled(Array.from({ length: plans }, (_, i) => plan(i)));
+    const usage = made.find((m) => m.status === "rejected" && stopsTheRun(m.reason));
+    const good = made.flatMap((m) => (m.status === "fulfilled" ? [m.value] : []));
+    if (usage || !good.length) throw ((usage ?? made[0]) as PromiseRejectedResult).reason;
+    const places = good.length > 1 ? await storyPanel(ctx.llm, ctx.root, "plans", good.map(planSheet)) : [1];
+    const draft = good[bestOf(places)]!;
+    if (good.length > 1) ctx.store.writeJson("outline-plans.json", good.map((g, i) => ({ place: places[i], ...g })));
 
     const { result } = computeInsight(draft.computedInsight, dossier);
     const outline: Outline = { ...draft, computedInsight: { ...draft.computedInsight, result } };
@@ -76,12 +90,33 @@ export const makeOutlineStage = (suggest: SearchSuggest | null = null, field: Se
     ctx.store.writeText("outline.md", outlineMarkdown(outline));
     return {
       status: "done",
-      message: `structure ${outline.structure}; insight = ${formatNumber(result)} ${outline.computedInsight.resultUnit}`,
+      message: `structure ${outline.structure}; insight = ${formatNumber(result)} ${outline.computedInsight.resultUnit}${good.length > 1 ? `; best of ${good.length} plans` : ""}`,
     };
   },
 });
 
 export const outlineStage = makeOutlineStage();
+
+/** Ways into the same facts, one for each plan. */
+const WAYS = [
+  "Choose whatever way in makes the strongest film.",
+  "Look at it as a hunt: what was noticed first, what it seemed to be, what was wrong with that, and what it was. Order the beats by what the viewer finds out, not by date. If the facts don't carry that, take the nearest thing they do carry.",
+  "Look at it from whoever paid for it or was fooled by it, customers and workers included, and climb from them to whoever decided. If the facts don't carry that, take the nearest thing they do carry.",
+];
+
+/** A plan as a viewer would live through it, without ids, sources or arithmetic. */
+export function planSheet(o: OutlineLlmT): string {
+  const angle = o.angles[o.chosenAngle];
+  return [
+    `Title: ${o.workingTitle}`,
+    `Opens with: ${angle?.hook ?? ""}`,
+    `The question: ${o.spine.question}`,
+    `Who wants what, and what is in the way: ${o.spine.wants} ${o.spine.obstacle}`,
+    `At stake: ${o.spine.stake}`,
+    ...o.beats.map((b, i) => `${i + 1}. ${b.title} (${Math.round(b.approxSeconds)} s): ${b.purpose}${b.turn ? ` Turn: ${b.turn}` : ""}${b.opensNext ? ` Leaves open: ${b.opensNext}` : ""}`),
+    `What it comes to: ${angle?.thesis ?? ""}`,
+  ].join("\n");
+}
 
 /** Checks the model's outline against the dossier and the rotation rule. Returns problems. */
 export function validateOutline(o: OutlineLlmT, d: Dossier, allowedStructureIds: string[]): string[] {
@@ -165,6 +200,7 @@ function outlineMarkdown(o: Outline): string {
     ...(o.thumbnail ? [`**Thumbnail:** ${o.thumbnail}`, ``] : []),
     `**Thesis:** ${angle?.thesis ?? ""}`,
     `**Hook:** ${angle?.hook ?? ""}`,
+    ...(o.spine.question ? [`**The question:** ${o.spine.question}`, `**Wants:** ${o.spine.wants}`, `**In the way:** ${o.spine.obstacle}`, `**At stake:** ${o.spine.stake}`] : []),
     `**Strongest evidence against it:** ${angle?.against || "(none given)"}`,
     ``,
     `## Computed insight`,

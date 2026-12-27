@@ -287,10 +287,11 @@ export const codifyStage: Stage = {
         limits: "",
         result: actions,
       },
+      spine: { question: "", wants: "", obstacle: "", stake: "", answerAtBeat: 0 },
       beats: [
-        { title: "What you'll build", purpose: "intro", claims: [], approxSeconds: 20 },
-        ...steps.map((s) => ({ title: s.title, purpose: "step", claims: [], approxSeconds: 20 })),
-        { title: "The result, and what the docs don't say", purpose: "outro", claims: runClaims.map((c) => c.id), approxSeconds: 25 },
+        { title: "What you'll build", purpose: "intro", turn: "", opensNext: "", claims: [], approxSeconds: 20 },
+        ...steps.map((s) => ({ title: s.title, purpose: "step", turn: "", opensNext: "", claims: [], approxSeconds: 20 })),
+        { title: "The result, and what the docs don't say", purpose: "outro", turn: "", opensNext: "", claims: runClaims.map((c) => c.id), approxSeconds: 25 },
       ],
       chapters: [
         { title: "What you'll build", beatIndex: 0 },

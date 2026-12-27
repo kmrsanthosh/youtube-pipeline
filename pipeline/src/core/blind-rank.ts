@@ -6,14 +6,15 @@ import { stopsTheRun } from "./llm-call";
 
 /**
  * Each item's average place, from 0 (last) to 1 (first); null where no usable answer came. `ask` gets the
- * indexes of one group and returns their order as numbers from 1.
+ * indexes of one group and returns their order as numbers from 1. With `orders`, those are the groups, as given.
  */
-export async function blindRank(count: number, ask: (group: number[], call: number) => Promise<number[]>, opts: { rounds: number; group: number; seed?: number; what: string }): Promise<(number | null)[]> {
+export async function blindRank(count: number, ask: (group: number[], call: number) => Promise<number[]>, opts: { rounds: number; group: number; seed?: number; what: string; orders?: number[][] }): Promise<(number | null)[]> {
   let state = opts.seed ?? 7;
   const random = () => (state = (state * 48271) % 2147483647) / 2147483647;
   const places = Array.from({ length: count }, (): number[] => []);
   const groups: number[][] = [];
-  for (let round = 0; round < opts.rounds; round++) {
+  if (opts.orders) groups.push(...opts.orders);
+  for (let round = 0; !opts.orders && round < opts.rounds; round++) {
     const order = places.map((_, i) => i);
     for (let i = order.length - 1; i > 0; i--) {
       const j = Math.floor(random() * (i + 1));

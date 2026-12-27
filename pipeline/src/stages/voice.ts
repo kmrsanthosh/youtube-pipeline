@@ -238,8 +238,19 @@ export async function voicePieces(ctx: StageContext, client: TtsClient, items: {
       }
       fs.writeFileSync(metaFile, JSON.stringify(meta));
     }
-    const dur = await durationMs(`${base}.48k.wav`);
-    parts.push({ id: p.id, text: p.text, file48k: `${base}.48k.wav`, durationMs: dur, words: spansToWordTimes(p.text, meta.spans, dur), voice: meta.voice, coverage: meta.coverage ?? null, gaps: meta.gaps ?? [], suspects: meta.suspects ?? [] });
+    // The pace changes a copy, so trying another one never pays for a new reading.
+    let file48k = `${base}.48k.wav`;
+    const dur = await durationMs(file48k);
+    let words = spansToWordTimes(p.text, meta.spans, dur);
+    let length = dur;
+    if (vc.pace !== 1) {
+      const quick = `${base}.x${vc.pace}.48k.wav`;
+      if (!fs.existsSync(quick)) await ffmpeg(["-i", file48k, "-filter:a", `atempo=${vc.pace}`, "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", quick]);
+      file48k = quick;
+      length = await durationMs(quick);
+      words = words.map((w) => ({ startMs: (w.startMs * length) / dur, endMs: (w.endMs * length) / dur }));
+    }
+    parts.push({ id: p.id, text: p.text, file48k, durationMs: length, words, voice: meta.voice, coverage: meta.coverage ?? null, gaps: meta.gaps ?? [], suspects: meta.suspects ?? [] });
   }
   return parts;
 }

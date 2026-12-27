@@ -152,10 +152,21 @@ export const OutlineLlm = z.object({
     chartIdea: z.string(),
     limits: z.string().describe("What the calculation does not show, in one sentence"),
   }),
+  spine: z
+    .object({
+      question: z.string().describe("The one question that pulls through the whole film, as a viewer would ask it"),
+      wants: z.string().describe("Who wants what: a person, a company or the people on its trail"),
+      obstacle: z.string().describe("The definite thing in the way, from the claims"),
+      stake: z.string().describe("Who pays if it goes wrong, and what an ordinary viewer has to do with it"),
+      answerAtBeat: z.number().int().describe("Index of the beat in which the main answer lands"),
+    })
+    .default({ question: "", wants: "", obstacle: "", stake: "", answerAtBeat: 0 }),
   beats: z.array(
     z.object({
       title: z.string(),
       purpose: z.string(),
+      turn: z.string().describe("What the viewer believed before this beat, and what gets in the way of it here").default(""),
+      opensNext: z.string().describe("What is unsettled at its end and makes the next beat necessary").default(""),
       claims: z.array(z.string()),
       approxSeconds: z.number(),
     }),
@@ -194,9 +205,29 @@ export const ScriptLlm = z.object({
 export const ScriptSchema = ScriptLlm.extend({ paragraphs: z.array(ParagraphSchema), wordCount: z.number(), revision: z.number().int() });
 export type Script = z.infer<typeof ScriptSchema>;
 
-export const TableReadLlm = z.object({
-  notes: z.array(z.object({ paragraph: z.string(), problem: z.enum(["lost", "flat", "repeat", "tangle", "promise", "landing"]), note: z.string() })),
+const Mark = (d: string) => z.number().describe(`0 to 10: ${d}`);
+export const ViewerCheckLlm = z.object({
+  scores: z.object({
+    openGrip: Mark("how badly you want to keep listening after the first 30 seconds"),
+    openClear: Mark("how easily a stranger follows the first 30 seconds"),
+    openContradiction: Mark("how strongly the first 60 seconds set two things against each other that shouldn't both be true"),
+    throughLine: Mark("how much one question pulls through the whole film"),
+    obstacle: Mark("how clearly something stands in the way of somebody who wants something"),
+    escalation: Mark("how much the stakes or the surprise grow as it goes"),
+    tension: Mark("how much unease or suspense there is"),
+    causal: Mark("how much each part follows from the one before by but or therefore, not by and then"),
+    handoffs: Mark("how often a section ends by making the next one needed"),
+    concrete: Mark("concrete things, places and moments rather than general statements"),
+    figures: Mark("how heavy the load of figures and dates is to follow by ear"),
+    hedging: Mark("how much caveats and qualifications slow it down"),
+    repeats: Mark("how much it says again what is already known"),
+  }),
+  drags: z.array(z.object({ paragraphs: z.array(z.string()), why: z.string(), cure: z.string() })),
 });
+export type ViewerCheckT = z.infer<typeof ViewerCheckLlm>;
+
+export const HoldFixLlm = z.object({ cut: z.array(z.string()).describe("Ids of paragraphs to take out whole"), paragraphs: z.array(ParagraphLlm).describe("Only the paragraphs you changed") });
+export const OpeningsLlm = z.object({ openings: z.array(z.object({ approach: z.string().describe("The way in, in a few words"), paragraphs: z.array(ParagraphLlm) })) });
 
 export const RevisedParagraphsLlm = z.object({ paragraphs: z.array(ParagraphLlm) });
 

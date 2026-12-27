@@ -487,8 +487,15 @@ export class FakeLlm implements LlmClient {
       }
       case "localizations":
         return done({ languages: [] });
-      case "table_read":
-        return done({ notes: [] });
+      case "viewer_check":
+        return done({ scores: { openGrip: 9, openClear: 9, openContradiction: 9, throughLine: 9, obstacle: 9, escalation: 9, tension: 9, causal: 9, handoffs: 9, concrete: 9, figures: 2, hedging: 2, repeats: 2 }, drags: [] });
+      case "hold_fix":
+        return done({ cut: [], paragraphs: [] });
+      case "openings":
+        return done({ openings: [] });
+      // The first version always wins, whatever its number this round.
+      case "story_order":
+        return done({ order: [...all.matchAll(/^Version (\d+):/gm)].map((m) => Number(m[1])) });
       case "frame_review":
         return done({ frames: [...(/Review frames ([\d, ]+)/.exec(all)?.[1] ?? "").matchAll(/\d+/g)].map((m) => ({ frame: Number(m[0]), problems: [] })) });
       case "vision_check":

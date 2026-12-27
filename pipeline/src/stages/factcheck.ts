@@ -270,7 +270,7 @@ async function repair(ctx: StageContext, script: Script, dossier: Dossier, issue
     output: { name: "revised_paragraphs", schema: RevisedParagraphsLlm },
   });
   const revised = new Map(out.paragraphs.filter((p) => ids.has(p.id)).map((p) => [p.id, p]));
-  const paragraphs = script.paragraphs.map((p) => (revised.has(p.id) ? { ...revised.get(p.id)!, hold: p.hold } : p)); // where the silences fall is the editor's business
+  const paragraphs = script.paragraphs.map((p) => (revised.has(p.id) ? { ...revised.get(p.id)!, text: revised.get(p.id)!.text.replace(/\s+/g, " ").trim(), hold: p.hold } : p)); // where the silences fall is the editor's business
   return {
     ...script,
     paragraphs,

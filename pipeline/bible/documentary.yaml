@@ -23,9 +23,9 @@ voice:
     as opinions. Never claims credentials or expertise.
   rules:
     - Vary sentence length a lot. A long, winding sentence, then a short one. Sometimes a fragment.
-    - Give the visuals something concrete to show in every paragraph (a number, a document, a place, a date).
+    - Give the visuals something concrete to show in every paragraph (a thing, a place, a person, a document).
     - Prefer the specific, odd detail over the general statement (the 1,204-page filing, the fee that hadn't moved since 2017).
-    - Attribute opinions and allegations ("according to the SEC complaint").
+    - Attribute opinions and allegations; say once whose account it is, then tell it.
     - Use spoken signposts so a half-watching TV viewer can follow ("Here's the problem.").
     - Use contractions. People say "didn't", not "did not".
     - Let the narrator react now and then ("Which is a lot of mayonnaise.") instead of only reporting.
@@ -137,7 +137,7 @@ title_shapes:
   - "Rivalry: X vs. Y (only when the film gives both sides real time)"
 
 policy_rules:
-  - No investment advice and no stock tips; add "not financial advice" on finance topics.
+  - No investment advice and no stock tips; the description carries the "not financial advice" line on finance topics, so the narrator doesn't say it.
   - Never claim credentials, and never present an AI persona as a human expert.
   - Allegations against named people need an attributed source.
   - No invented quotes; quoted words must come from a saved source.

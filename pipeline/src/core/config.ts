@@ -86,6 +86,11 @@ export const ConfigSchema = z.object({
     minWords: z.number().int(),
     maxWords: z.number().int(),
     repairRounds: z.number().int(),
+    /** Whole plans and drafts made side by side; a blind panel picks the one to go on with. */
+    plans: z.number().int().min(1).max(3).default(3),
+    drafts: z.number().int().min(1).max(2).default(2),
+    /** Times the script is scored as a viewer and rewritten where it sags; a rewrite has to win blind to be kept. */
+    holdRounds: z.number().int().min(0).max(4).default(2),
   }),
   similarity: z.object({ window: z.number().int(), maxShingleOverlap: z.number() }),
   visuals: z.object({
@@ -138,6 +143,8 @@ export const ConfigSchema = z.object({
     fish: z.object({ voiceId: z.string(), model: z.string(), directions: z.boolean() }).default({ voiceId: "", model: "drama-3", directions: true }),
     alignModel: z.string().default("base.en"),
     checkTranscript: z.boolean().default(true),
+    /** How fast the finished reading plays, at the same pitch: 1 = as the voice came. */
+    pace: z.number().min(0.85).max(1.25).default(1),
     /** Pauses between paragraphs: inside a beat, between beats, and under a chapter card. */
     paragraphGapMs: z.number(),
     beatGapMs: z.number().default(750),
