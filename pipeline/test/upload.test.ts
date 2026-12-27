@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Publisher, RemoteStatus, UploadRequest } from "../src/adapters/youtube";
+import { YouTubePublisher, type Publisher, type RemoteStatus, type UploadRequest } from "../src/adapters/youtube";
 import { loadBible, loadConfig, type Config } from "../src/core/config";
 import type { StageContext } from "../src/core/runner";
 import { nextSlot, videoSlots } from "../src/core/schedule";
@@ -297,6 +297,25 @@ describe("after the upload", () => {
     await checkPublished(root, [s.id], yt);
     expect(rec(s)).toMatchObject({ public: true, problem: null, publishAt: "2027-06-06T14:00:00.000Z" });
     expect(rec(s, "shorts/publish.json").problem).toMatch(/isn't on YouTube/);
+  });
+
+  it("saves when a film published early in Studio really went public, which frees the week it was planned for", async () => {
+    const items = [
+      { id: "vid1", status: { privacyStatus: "public" }, snippet: { publishedAt: "2026-12-27T17:05:34Z" } },
+      // A private video's publishedAt is when it was uploaded, so its planned date counts.
+      { id: "vid2", status: { privacyStatus: "private", publishAt: "2027-01-05T21:00:00Z" }, snippet: { publishedAt: "2026-12-27T17:03:37Z" } },
+    ];
+    const real = Object.assign(Object.create(YouTubePublisher.prototype) as YouTubePublisher, { yt: { videos: { list: async () => ({ data: { items } }) } } });
+    const s = film("early", true);
+    const planned = { url: "", uploadedAt: "", title: "", thumbnail: true, captions: true, playlist: false };
+    s.writeJson("publish.json", { ...planned, videoId: "vid1", publishAt: "2027-01-03T15:00:00.000Z" });
+    s.writeJson("shorts/publish.json", { ...planned, videoId: "vid2", publishAt: "2027-01-08T21:00:00.000Z" });
+    const next = () => videoSlots(root, "next", config.publish.schedule, new Date("2026-12-28T00:00:00Z")).video;
+    expect(next()).toBe("2027-01-10T15:00:00.000Z");
+    await checkPublished(root, [s.id], real);
+    expect(rec(s)).toMatchObject({ public: true, publishAt: "2026-12-27T17:05:34.000Z" });
+    expect(rec(s, "shorts/publish.json")).toMatchObject({ public: false, publishAt: "2027-01-05T21:00:00.000Z" });
+    expect(next()).toBe("2027-01-03T15:00:00.000Z");
   });
 });
 

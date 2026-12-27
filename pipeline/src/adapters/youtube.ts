@@ -127,6 +127,7 @@ export function insertParams(r: UploadRequest): youtube_v3.Params$Resource$Video
 /** What YouTube says about an uploaded video. */
 export interface RemoteStatus {
   privacy: string;
+  /** When it goes public; for a public one, when it did (you can publish a scheduled video early in Studio). */
   publishAt: string | null;
   /** uploaded, processed, failed, rejected or deleted, with YouTube's reason when it gives one. */
   upload: string;
@@ -236,8 +237,8 @@ export class YouTubePublisher implements Publisher {
   async status(videoIds: string[]): Promise<Map<string, RemoteStatus>> {
     const out = new Map<string, RemoteStatus>();
     for (let i = 0; i < videoIds.length; i += 50) {
-      const r = await this.yt.videos.list({ part: ["status"], id: videoIds.slice(i, i + 50) });
-      for (const v of r.data.items ?? []) if (v.id) out.set(v.id, { privacy: v.status?.privacyStatus ?? "", publishAt: v.status?.publishAt ?? null, upload: v.status?.uploadStatus ?? "", reason: v.status?.rejectionReason ?? v.status?.failureReason ?? null });
+      const r = await this.yt.videos.list({ part: ["status", "snippet"], id: videoIds.slice(i, i + 50) });
+      for (const v of r.data.items ?? []) if (v.id) out.set(v.id, { privacy: v.status?.privacyStatus ?? "", publishAt: (v.status?.privacyStatus === "public" ? v.snippet?.publishedAt : v.status?.publishAt) ?? null, upload: v.status?.uploadStatus ?? "", reason: v.status?.rejectionReason ?? v.status?.failureReason ?? null });
     }
     return out;
   }
