@@ -43,10 +43,10 @@ const words = (end: number, paragraphs: number[] = [], beats: number[] = []): Cu
 const joined = (shots: RenderShot[], w: CutWord[], wishes = {}, opening = 0) => planJoins(shots, w, FPS, wishes, opening).map((enter, i) => ({ ...shots[i]!, enter }));
 
 describe("joins", () => {
-  it("cuts hard inside a thought, just before the word, and dissolves only where the story breathes", () => {
+  it("cuts hard inside a thought, just before the word, dissolves where the story breathes and tears the paper where a thought ends", () => {
     const s = joined(film([photo(), 150], [footage, 150], [photo(), 150], [photo(), 150], [chapter, 90], [photo(), 150]), words(900, [300], [450]));
     expect(s.map((x) => x.enter.why)).toEqual(["open", "word", "breath", "beat", "chapter", "chapter"]);
-    expect(s.map((x) => x.enter.kind)).toEqual(["cut", "cut", "fade", "fade", "fade", "fade"]);
+    expect(s.map((x) => x.enter.kind)).toEqual(["cut", "cut", "fade", "tear", "tear", "tear"]);
     expect(lead(s[1]!.enter)).toBe(2);
     expect(s.map((x) => x.enter)).toEqual(planJoins(s, words(900, [300], [450]), FPS, {}, 0));
   });
@@ -58,6 +58,10 @@ describe("joins", () => {
     expect(joined(film([photo(), 150], [photo(), 150]), words(300, [150]), {}, 30)[1]!.enter.why).toBe("word");
     const soft = joined(film([scene, 150], [doc, 150]), words(300))[1]!.enter;
     expect([soft.why, soft.kind, soft.frames]).toEqual(["soft", "fade", 6]);
+  });
+  it("softens a night-to-graphic cut and keeps the paper level through a document", () => {
+    const shots = joined(film([scene, 150], [number, 150], [doc, 150]), words(450));
+    expect(shots.map(s => s.enter.why)).toEqual(["open", "soft", "word"]);
   });
   it("lets one paper leave before the next arrives, so words never lie over words", () => {
     const s = joined(film([number, 150], [doc, 150], [photo(), 150]), words(450, [150, 300]));

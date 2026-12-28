@@ -122,7 +122,7 @@ class Words(unittest.TestCase):
             if place.startswith("land "):
                 self.assertTrue(f'"{place[5:]}"' in code["build"], place)
             else:
-                self.assertTrue(place in sets or place in ("studio", "model", "open", "air", "city"), place)
+                self.assertTrue(place in sets or place in ("studio", "model", "open", "air", "city", "assembly"), place)
         for name, where in (("STAGE_MOODS", "sets"), ("GROUNDS", "materials"), ("STAGE_POSES", "people"), ("STAGE_FACES", "people")):
             for word in asked(name):
                 self.assertTrue(re.search(rf'"{word}"\s*[:,\]]', code[where]), f"{name}: {word}")

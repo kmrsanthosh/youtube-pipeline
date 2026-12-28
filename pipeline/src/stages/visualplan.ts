@@ -38,8 +38,10 @@ const ROUNDS = 2;
 /** Too little evidence would block the finished film, so the plan gets more chances to put that right. */
 const EVIDENCE_ROUNDS = 4;
 const STYLE: Record<string, string> = {
+  paper_white:
+    "Cut paper: the whole film is made of paper on one table, under one lamp at the upper left. Explanations lie on warm cream stock with creases: ink type, cut cards, torn strips for amounts, maps cut from craft paper with the named places lifted out in colour, pencil and red pen on top. Everything that isn't an explanation, chapter breaks, small photographs, drawn 3D scenes, lies on dark coloured craft paper, one colour a chapter. Brick red carries the decisive figure or route, teal the other side of a comparison, ochre the turning point, yellow marker only exact source text. Keep the same entity ids and positions as measures change. Full-frame photographs and built scenes keep their natural light: they are the windows between the sheets. Hold scene lighting across connected shots. Show visible action before adding type.",
   dark_room:
-    "Dark room: the whole film happens in one dark space, lit by one lamp, whose colour turns with the chapters (amber, steel, brass, green, dark red). Built scenes, graded photographs and film stand in it like things in a room; charts, maps, figures and type are drawn in light; only real pages are paper, on a table in a pool of light. A camera moves through all of it. One orange accent per frame, on the number, line or part that proves the point. Picture first: when a line can be seen happening, show that and keep type off it.",
+    "Dark room: the whole film happens in one dark space, lit by one lamp, whose colour follows the narrative. Hold it across connected shots and return to it with the location. Built scenes, graded photographs and film stand in it like things in a room; charts, maps, figures and type are drawn in light; only real pages are paper, on a table in a pool of light. A camera moves through all of it. One orange accent per frame, on the number, line or part that proves the point. Picture first: when a line can be seen happening, show that and keep type off it.",
   paper_desk:
     "Paper desk: every story happens on one worn desk in late sun, with sheets of paper, index cards, taped-down charts drawn in ink, printed maps, archival prints, and real filings with the quoted line highlighted. A camera moves over it. One signal-orange accent per frame, on the number or line that proves the point.",
   drafting_table:
@@ -100,7 +102,7 @@ export const makeVisualPlanStage = (images: () => ImageSearch | null = () => nul
           `Computed insight: ${outline.computedInsight.question} = ${outline.computedInsight.result} ${outline.computedInsight.resultUnit} ` +
           `(inputs: ${outline.computedInsight.inputs.map((i) => `${i.name} from ${i.claim ?? i.series}`).join(", ")}). Chart idea: ${outline.computedInsight.chartIdea}. What it does not show: ${outline.computedInsight.limits || "(not stated)"}`,
       },
-      { type: "text" as const, text: `Script:\n${script.paragraphs.map((p) => `[${p.id}] (claims ${p.claims.join(", ") || "none"}) ${p.text}${p.hold ? " (silence after)" : ""}`).join("\n\n")}` },
+      { type: "text" as const, text: `Script:\n${script.paragraphs.map((p) => `[${p.id}] (claims ${p.claims.join(", ") || "none"}) ${p.text}${p.picture ? " [visual idea, never an anchor: " + p.picture + "]" : ""}${p.hold ? " (silence after)" : ""}`).join("\n\n")}` },
       ...(cards.length ? [{ type: "text" as const, text: `A chapter card is added automatically just before: ${cards.map((c) => `[${c.paragraph}] "${c.title}"`).join(", ")}. Start a new shot at the first words of each of those paragraphs.` }] : []),
       ...(found ? [{ type: "text" as const, text: `What the archives hold (search: titles found). Build the film around these: copy the search exactly into photoQuery, and use each search at most twice. A search that isn't listed may find nothing.\n${found}` }] : []),
       { type: "text" as const, text: "Write the shot list." },
@@ -325,6 +327,13 @@ export function buildPlan(
         break;
       }
     }
+    // A special layout must never drop a third value, signed value or a relationship.
+    // Preserve the full original visual when the brief doesn't fit the selected layout.
+    if (d.direction?.intent === "compare" && !(d.type === "chart" && !d.series.length && valued.length === 2 && d.claims.length === 2 && valued.every(id => claims.get(id)!.value! >= 0) ||
+        d.type === "scene" && d.scene?.kind === "stacks" && d.scene.parts.length === 2))
+      d = { ...d, direction: { ...d.direction, intent:"inspect", entities:[] } };
+    if (d.direction?.intent === "transfer" && !(d.type === "flow" && d.nodes.length === 2 && d.links.length === 1 && d.links[0]?.from === 0 && d.links[0].to === 1))
+      d = { ...d, direction: { ...d.direction, intent:"inspect" } };
     const cited = [...d.claims, ...[...d.nodes, ...d.things].map((x) => x.claim).filter((c): c is string => c !== null)].map((c) => claims.get(c)!).filter(Boolean);
     const own = insightClaims(outline.computedInsight);
     if (d.note && d.note.trim().split(/\s+/).length > 9) return bad(`note "${d.note}" is longer than 9 words`);
@@ -364,6 +373,25 @@ export function buildPlan(
   const typed = timed.filter((t) => t.shot.type === "statement");
   const allowed = Math.max(2, Math.round(est.totalMs / 45_000));
   if (typed.length > allowed) pacing.push(`${typed.length} statement shots: keep at most ${allowed}, for the lines that turn the story, and show the others with an object, a picture or evidence`);
+  const comparisons = new Map<string,string>();
+  const seenSets = new Map<string, string>();
+  for (const s of shots) {
+    const d = s.direction;
+    if (!d) continue;
+    if (!d.sequence.trim() || !d.reveal.trim()) pacing.push(`${s.anchor}: give the sequence a name and describe its visible change`);
+    if (d.intent === "compare" && (s.type === "chart" || s.scene?.kind === "stacks") &&
+        (d.entities.length !== 2 || new Set(d.entities.map(x => x.trim())).size !== 2))
+      pacing.push(`${s.anchor}: compare requires two distinct entity ids in data order`);
+    if (d.intent === "compare") {
+      const key = JSON.stringify(d.entities.map(x => x.trim().toLowerCase()).sort());
+      if (comparisons.has(d.sequence) && comparisons.get(d.sequence) !== key) pacing.push(`Use the same two entity ids in every comparison in ${d.sequence}`);
+      comparisons.set(d.sequence,key);
+    }
+    if (!d.set || !s.staged) continue;
+    const identity = [s.staged.place, s.staged.room?.name, s.staged.product].join("/");
+    if (seenSets.has(d.set) && seenSets.get(d.set) !== identity) pacing.push(`Keep the same location and product on return to ${d.set}`);
+    seenSets.set(d.set, identity);
+  }
   if (stagedOn) pacing.push(...spreadProblems(timed.flatMap((t) => (t.shot.type === "staged" && t.shot.staged ? [{ atSec: t.startMs / 1000, staged: t.shot.staged }] : [])), budget.aim, est.totalMs / 1000));
   return { shots, errors, mix, pacing };
 }
@@ -385,8 +413,8 @@ export function settleJoins(shots: Shot[], words: { text: string }[]): string[] 
       if (!to || soon) out.push(`the ${s.type} shot at "${s.anchor}" can't return to "${s.returnsTo}": ${to ? "that picture was on screen a moment ago" : "that is not the anchor of an earlier photo shot"}`);
       s.returnsTo = to && !soon ? to.id : null;
     }
-    if (s.arrives === "match" && !(s.type === "photo" && shots[i - 1]?.type === "photo")) {
-      out.push(`the ${s.type} shot at "${s.anchor}" can't be a match: that needs a photo right after a photo`);
+    if (s.arrives === "match" && !(s.type === "photo" && ["photo", "staged"].includes(shots[i - 1]?.type ?? ""))) {
+      out.push(`the ${s.type} shot at "${s.anchor}" can't be a match: that needs a photo following a photo or staged view`);
       s.arrives = "auto";
     }
     if (s.arrives === "flash" && (s.type !== "photo" || flashed)) {

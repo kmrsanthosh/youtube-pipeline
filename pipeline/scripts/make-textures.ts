@@ -117,4 +117,67 @@ const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
   }
   fs.writeFileSync(path.join(dir, "grain.png"), png(n, n, px, 2));
 }
+// A sheet that was crushed and smoothed flat again: small flat facets, each leaning its own way to the lamp at the
+// upper left, and the sharp folds between them, clear here and nearly gone there. 128 is flat; laid over paper
+// with hard-light. Tiles in both directions.
+{
+  const [w, hh] = [1600, 1200];
+  const v = new Float32Array(w * hh).fill(128);
+  const bend = [tileNoise(w, hh, 16, 12, 61), tileNoise(w, hh, 16, 12, 62), tileNoise(w, hh, 64, 48, 63)];
+  for (const [cx, cy, lean, fold, sd] of [[7, 5, 9, 26, 1], [15, 11, 7, 17, 2], [34, 26, 4, 8, 3]] as const) {
+    const r = rng(500 + sd);
+    const cells = Array.from({ length: cx * cy }, () => ({ x: r(), y: r(), a: r() * Math.PI * 2, k: 0.3 + r() * 0.7 }));
+    const where = tileNoise(w, hh, 5, 4, 70 + sd);
+    const [sx, sy] = [w / cx, hh / cy];
+    for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const px = x + (bend[0]![i]! - 0.5) * sx * 0.32 + (bend[2]![i]! - 0.5) * 7;
+      const py = y + (bend[1]![i]! - 0.5) * sy * 0.32 + (bend[2]![i]! - 0.5) * 7;
+      const [gx, gy] = [Math.floor(px / sx), Math.floor(py / sy)];
+      let [d1, d2] = [1e9, 1e9];
+      let [a, b] = [cells[0]!, cells[0]!];
+      let [ax, ay, bx, by] = [0, 0, 0, 0];
+      for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) {
+        const c = cells[((gy + j + cy) % cy) * cx + ((gx + k + cx) % cx)]!;
+        const [qx, qy] = [(gx + k + c.x) * sx, (gy + j + c.y) * sy];
+        const d = Math.hypot(px - qx, py - qy);
+        if (d < d1) { [d2, b, bx, by] = [d1, a, ax, ay]; [d1, a, ax, ay] = [d, c, qx, qy]; } else if (d < d2) [d2, b, bx, by] = [d, c, qx, qy];
+      }
+      const n = Math.hypot(bx - ax, by - ay) || 1;
+      const off = ((d2 * d2 - d1 * d1) / (2 * n)); // pixels to the fold
+      const face = (c: { a: number; k: number }) => Math.cos(c.a - 0.9) * c.k;
+      const soft = Math.min(1, off / 9) * 0.5 + 0.5;
+      const m = Math.max(0, Math.min(1, (where[i]! - 0.3) * 1.9));
+      // The side of a fold that faces the lamp is bright, the one behind it dark.
+      const side = ((bx - ax) * 0.62 + (by - ay) * 0.78) / n;
+      v[i]! += m * (lean * (face(a) * soft + face(b) * (1 - soft)) + fold * side * Math.exp(-off / 2.6) + fold * 0.32 * side * Math.exp(-off / 16));
+    }
+  }
+  fs.writeFileSync(path.join(dir, "crumple.png"), png(w, hh, Uint8Array.from(v, clamp), 1));
+}
+
+// Coloured craft paper: a coarse felt of short fibres, some paler and some darker than the sheet. Light and dark
+// about 128, so that one picture serves every colour.
+{
+  const n = 720;
+  const r = rng(77);
+  const v = new Float32Array(n * n).fill(128);
+  for (const [c, a, sd] of [[4, 10, 31], [16, 9, 32], [90, 13, 33], [360, 20, 34]] as const) {
+    const t = tileNoise(n, n, c, c, sd);
+    for (let i = 0; i < v.length; i++) v[i]! += (t[i]! - 0.5) * a;
+  }
+  for (let k = 0; k < 2600; k++) {
+    let [x, y, a] = [r() * n, r() * n, r() * Math.PI * 2];
+    const shade = (r() < 0.55 ? 1 : -1) * (5 + r() * 17);
+    const steps = 8 + r() * 26;
+    for (let s = 0; s < steps; s++) {
+      const i = (((y | 0) + n) % n) * n + (((x | 0) + n) % n);
+      v[i]! += shade * Math.sin((s / steps) * Math.PI);
+      x += Math.cos(a);
+      y += Math.sin(a);
+      a += (r() - 0.5) * 0.5;
+    }
+  }
+  fs.writeFileSync(path.join(dir, "craft.png"), png(n, n, Uint8Array.from(v, clamp), 1));
+}
 for (const f of fs.readdirSync(dir)) console.log(f, Math.round(fs.statSync(path.join(dir, f)).size / 1024) + " KB");

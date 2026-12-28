@@ -15,7 +15,7 @@ const CLAY = "#CBC3B5";
 const PALE = "#DDD6C9";
 const SOIL = "#4A3C30";
 /** The lit piece: deeper than the coins' copper, because clay in this light washes out. */
-const HOT = "#CF5F22";
+const HOT = "#DFA32F";
 
 /** How lit a piece is: 1 while it is the one being named, 0 when it is only part of the model. */
 type Lit = Record<ModelPiece, number>;

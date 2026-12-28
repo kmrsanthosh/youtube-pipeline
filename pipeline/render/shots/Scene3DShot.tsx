@@ -8,7 +8,8 @@ import React from "react";
 import { AbsoluteFill, OffthreadVideo, staticFile } from "remotion";
 import { PerspectiveCamera, Vector3 } from "three";
 import { MarginNote, seedOf } from "../hand";
-import { TONES } from "../room";
+import { PAPERS, PRINT } from "../palette";
+import { ON_PAPER, TONES } from "../room";
 import { Cam, ease, useShot } from "../stage";
 import { C, sans, serif } from "../theme";
 import { GROW } from "../timing";
@@ -28,8 +29,8 @@ const Labels: React.FC<{ bars: Bar[]; at: [number, number][] }> = ({ bars, at })
         const o = ease(f, cue(i) - 2, cue(i) + 6);
         return (
           <div key={i} style={{ position: "absolute", left: at[i]![0] - w / 2, top: Math.min(776, at[i]![1] + 26), width: w, textAlign: "center", opacity: o, transform: `translateY(${(1 - o) * 14}px)` }}>
-            {/* One plate for both: it reads the same over the clip's light table and over the dark. */}
-            <div style={{ display: "inline-block", minWidth: 200, maxWidth: w, borderRadius: 12, background: "rgba(14,12,10,0.84)", boxShadow: "inset 0 0 0 1.5px rgba(255,240,218,0.16), 0 12px 34px rgba(0,0,0,0.45)", padding: "20px 24px 16px" }}>
+            {/* A paper tag for both: it reads the same over the clip's light table and over the dark sheet. */}
+            <div style={{ display: "inline-block", minWidth: 200, maxWidth: w, ...ON_PAPER, background: PRINT.sheet, boxShadow: "2px 3px 3px rgba(20,10,4,0.4), 10px 16px 24px rgba(20,10,4,0.32)", transform: `rotate(${i % 2 ? 0.8 : -0.9}deg)`, padding: "20px 24px 16px" }}>
               <div style={{ fontFamily: serif, fontWeight: 600, fontSize: Math.min(94, (w - 50) / (b.display.length * 0.52)), lineHeight: 1, color: b.highlight ? C.signal : C.ink, fontVariantNumeric: "tabular-nums" }}>{b.display}</div>
               <div style={{ fontFamily: sans, fontWeight: 500, fontSize: w > 330 ? 42 : 34, lineHeight: 1.1, color: C.ink, marginTop: 6 }}>{b.label}</div>
             </div>
@@ -92,7 +93,7 @@ const ThreeScene: React.FC<{ data: S; heading: string | null; note: string | nul
     return [(v.x * 0.5 + 0.5) * 1920, (0.5 - v.y * 0.5) * 1080];
   });
   return (
-    <Cam push={0.4}>
+    <Cam push={0.4} plain>
       <div style={{ position: "absolute", left: 0, top: 0, width: 1920, height: 1080 }}>
         <ThreeCanvas width={1920} height={1080} camera={{ position: cam, fov: 36 }} shadows="percentage" flat>
           <Aim position={cam} at={aim} />
@@ -108,7 +109,7 @@ const ThreeScene: React.FC<{ data: S; heading: string | null; note: string | nul
             return f < cue(i) ? null : (
               <mesh key={i} position={[xOf(i), h / 2, 0]} rotation={[0, ((i % 2 ? 1 : -1) * Math.PI) / 70, 0]} castShadow receiveShadow>
                 <boxGeometry args={[1.05, h, 1.05]} />
-                <meshStandardMaterial color={b.highlight ? "#E2571C" : "#75818B"} roughness={0.7} metalness={0} />
+                <meshStandardMaterial color={b.highlight ? PAPERS.brick : PAPERS.kraft} roughness={0.7} metalness={0} />
               </mesh>
             );
           })}

@@ -2,6 +2,8 @@ import React from "react";
 import { interpolate } from "remotion";
 import { Ink, MarginNote, inkOpts, seedOf } from "../hand";
 import { Cam, Heading, Sheet, ease, easeInOut, useShot, type CamKey } from "../stage";
+import { Cut, held } from "../cut";
+import { PAPERS } from "../palette";
 import { C, sans, serif } from "../theme";
 import { GROW } from "../timing";
 import type { Bar, ShotData } from "../types";
@@ -43,31 +45,21 @@ const Bars: React.FC<{ data: Extract<ChartData, { kind: "bar" }>; heading: strin
     <Cam keys={keys}>
       <Sheet x={SX} y={SY} w={SW} h={SH} stock="ledger" seed={id} under={2} fix="tape">
         <Heading text={heading} />
+        {/* Strips of coloured paper, pushed up from behind the line. */}
+        {data.bars.map((b, i) => {
+          const g = ease(held(f), cue(i), cue(i) + GROW);
+          const h = Math.max(3, Math.abs(zero - py(b.value)) * g);
+          return g > 0 ? <Cut key={i} x={cx(i) - bw / 2} y={b.value >= 0 ? zero - h : zero} w={bw} h={h} seed={`${id}b${i}`} color={b.highlight ? PAPERS.brick : i % 2 ? PAPERS.sage : PAPERS.teal} level={h > 24 ? 2 : 0} crease={0.55} /> : null;
+        })}
         <svg width={SW} height={SH} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
           {data.bars.map((b, i) => {
             const g = ease(f, cue(i), cue(i) + GROW);
             const y1 = py(b.value);
             const h = Math.abs(zero - y1);
-            const gh = h * g;
-            const y = b.value >= 0 ? zero - gh : zero;
             return (
               <g key={i}>
                 {/* The space each bar will fill, pencilled in, so the chart reads before the numbers land. */}
                 <rect x={cx(i) - bw / 2} y={Math.min(zero, y1)} width={bw} height={Math.max(2, h)} fill="none" stroke={C.graphite} strokeWidth={3} strokeDasharray="4 11" strokeLinecap="round" opacity={0.8 * (1 - g)} />
-                {g > 0 ? (
-                  <Ink
-                    make={(r) =>
-                      r.rectangle(cx(i) - bw / 2, y, bw, Math.max(2, gh), inkOpts(seed + i * 7, {
-                        fill: b.highlight ? C.signal : C.bar,
-                        fillStyle: b.highlight ? "solid" : "hachure",
-                        hachureGap: 10,
-                        fillWeight: 2.8,
-                        hachureAngle: -41 + i * 5,
-                        strokeWidth: 3.2,
-                      }))
-                    }
-                  />
-                ) : null}
               </g>
             );
           })}

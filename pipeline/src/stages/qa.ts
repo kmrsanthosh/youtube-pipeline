@@ -5,10 +5,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { mmss, reviewPicture, type PictureProblem } from "../checks/picture";
 import { checkMix, type TimedShot } from "../checks/visual";
-import { FIXES, pictureLedger } from "../core/film";
+import { FIXES, pictureLedger, ShotsFile } from "../core/film";
 import { stopsTheRun } from "../core/llm-call";
 import { log } from "../core/log";
 import type { RenderProps } from "../../render/types";
+import { sequenceChecks } from "../sequences";
 import { cutReport } from "../cuts";
 import { heldTooLong, planSfx } from "../direct";
 import { durationMs, frameIssues, loudness, sampleFrames } from "../core/media";
@@ -54,7 +55,22 @@ export const makeQaStage = (sources: Sources | null = null, lookWith: (ctx: Stag
     const loud = await loudness(file);
     add("loudness", Math.abs(loud.lufs - config.voice.targetLufs) <= 2, `${loud.lufs.toFixed(1)} LUFS (target ${config.voice.targetLufs})`, "warn");
     add("true peak", loud.truePeak <= -1, `${loud.truePeak.toFixed(1)} dBTP (maximum −1)`, "warn");
-    const { black, frozen } = frameIssues(await sampleFrames(file, 2), 2);
+    const samples = await sampleFrames(file, 2);
+    const { black, frozen } = frameIssues(samples, 2);
+    if (cut) {
+      const review = sequenceChecks(cut.shots, cut.fps, samples);
+      const original = store.read("shots.json", ShotsFile);
+      for (const s of original.shots) {
+        if (!s.direction) continue;
+        const now = cut.shots.find(x => x.id === s.id);
+        if (s.direction?.intent === "compare" && !now?.comparison) review.blocks.push(s.id+" lost its comparison during repair");
+        else if (s.direction?.intent === "transfer" && s.type === "flow" && !now?.transfer) review.blocks.push(s.id+" lost its change of state");
+        else if (s.direction?.intent === "prove" && s.type === "document" && now?.data.type !== "document") review.blocks.push(s.id+" lost its source document");
+        else if (s.type === "staged" && now?.data.type !== "staged") review.warnings.push(s.id+" lost its staged view");
+      }
+      add("sequence continuity", !review.blocks.length, review.blocks.join(", ") || "compared subjects keep their position, measure and color");
+      add("sequence playback", !review.warnings.length, review.warnings.join(", ") || "no abrupt exposure or reading-time issues found", "warn");
+    }
     add("black frames", black.length === 0, black.length ? black.map((b) => `${b.start.toFixed(1)}–${b.end.toFixed(1)}s`).join(", ") : "none");
     add("frozen picture", frozen.length === 0, frozen.length ? frozen.map((b) => `${b.start.toFixed(1)}s for ${(b.end - b.start).toFixed(1)}s`).join(", ") : "none over 10s", "warn");
 

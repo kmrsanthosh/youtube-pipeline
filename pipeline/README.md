@@ -130,6 +130,7 @@ Other commands:
 | `edits.jsonl` | Your edits, the evidence of human authorship for an appeal |
 | `outputs/` | `narration.txt` for the voice, `narration.md`, and `sources.md` for the description |
 | `visualplan.json`, `shots.json` | The planned shots, then the shots with their assets attached |
+| `direction/animatic.html`, `direction/plan.json` | [Sequence review](VISUAL-DIRECTION.md) with narration, archive previews, staged camera notes and timed comparisons |
 | `assets/ledger.json`, `assets/credits.md` | A license record for every visual and music track, plus the credits for the description |
 | `voice/narration.wav`, `voice/timings.json`, `voice/captions.srt` | The narration, every word's timing, and a caption file for YouTube |
 | `storyboard/` | The still of every shot, and what was repaired (`repairs.json`) |
@@ -191,18 +192,18 @@ The policy check also flags risky jokes (`humor_risk`).
 - **Ink:** charts, timelines and underlines are drawn with rough.js ink. Each stroke uses a fixed seed, so it stays the same from frame to frame instead of shimmering. The key value gets circled by hand.
 - **Margin notes:** the visual planner adds a handwritten note in Caveat to about one shot in four. Notes are 7 words at most, carry no new facts, and any number in them is checked against the shot's claims.
 - **Direction** (`src/direct.ts`): one place decides when each thing appears (on the word that names it), how one shot becomes the next, and what is heard at that moment. Picture and sound read the same decisions.
-- **One dark room** (`render/room.tsx`, `render/stage.tsx`): the whole film happens in one dark space lit by one lamp. Type, charts, maps and cards are drawn in light and stand in it as planes; photographs and film are graded into it; only a real page is paper, on a table in a pool of light. A camera moves to what is being said. The study behind it is in `../research_notes/visual-direction-study.md`.
+- **Cut paper:** explanations lie on cream paper: cut cards, torn strips, craft-paper maps, ink and red pen. Chapters, small photographs and drawn 3D scenes lie on dark coloured paper, one colour a chapter. One lamp at the upper left throws every shadow. Paper moves in 12 poses a second, the camera on every frame. The kit is `render/cut.tsx`; the colours and rules are in [the palette guide](VISUAL-DIRECTION.md#cut-paper).
 - **Sources** are named at the lower left in small quiet type for five seconds, and not again while the shots after it use the same one. The description lists them all.
 - **Chapter colours** (`chapterTones` in `src/direct.ts`): amber, steel, brass, verdigris and dark red take turns, and the last chapter comes back to the amber of the first.
 - **Cuts** (`src/cuts.ts`): each cut has a reason, and the reason decides how it is made. The study behind it is in `../research_notes/editing-craft-study.md`.
   - Inside a thought: a hard cut on the word, the picture 2 to 6 frames ahead of the voice.
-  - Where the narration breathes: a dissolve, longer at a new part of the story and longest at a chapter. Never more than a quarter of the shorter shot, and none in the opening half minute.
+  - Where the narration breathes: a dissolve. Where a thought ends, and on both sides of a chapter card: a new sheet with a torn front is drawn across the frame. Never more than a quarter of the shorter shot, and none in the opening half minute.
   - Between two shots of type: the first fades away before the second comes, so words never lie over words.
   - Between a dark shot and a pale page: six frames of dissolve, so it doesn't flash.
   - A list of quick pictures cuts hard at an even beat; the planner is asked to let the last one hold.
   - The planner may ask for a `match` (two subjects in the same place at the same size), one `flash`, or a return to an earlier photograph, which starts as close as it was left and pulls out.
   - Photographs are framed so the subject starts near where the eye already is, and all move at one speed and in one direction until the story breathes. When a shot has said everything it has to say, the camera leans in slowly instead of stopping.
-- **Chapters** get a card in a longer pause, and the picture dips through black on either side of it.
+- **Chapters** get a card in a longer pause: a torn picture printed in one ink on the next chapter's coloured paper.
 
 ### Scenes built in Blender
 
@@ -370,7 +371,7 @@ Tokens stay in `data/secrets/`, which git ignores. Custom thumbnails need a phon
 ## Phase 2 in detail
 
 - **Shot types:**
-  - scene: animated 3D on a black stage, drawn from claims (`render/shots/SceneShots.tsx`): a dollar split into a hundred pennies, stacks of coins to scale, one amount lifted out of another, a crowd of a hundred, people paying at a gate, a warehouse aisle, and a model of the business itself (`ModelScene.tsx`: a restaurant, store, warehouse or factory on its land) that opens up and lights each piece as it is named, up to three times in a film;
+  - scene: animated 3D on the chapter's dark paper, drawn from claims (`render/shots/SceneShots.tsx`): a dollar split into a hundred pennies, stacks of coins to scale, one amount lifted out of another, a crowd of a hundred, people paying at a gate, a warehouse aisle, and a model of the business itself (`ModelScene.tsx`: a restaurant, store, warehouse or factory on its land) that opens up and lights each piece as it is named, up to three times in a film;
   - proof: chart, document, insight (the film's own sum; one amount over another is drawn to scale with the answer marked on it), share (a hundred squares), change (a price or rate that stood still, then moved), timeline (spaced by real dates), 3D scene, number;
   - things: cutout, one to three objects that light up as they are named, crossed out or circled when the story calls for it (38 objects in `render/shots/things.tsx`);
   - side by side: table, two to six companies with up to three figures each, or a ranking then and now with a line from each old place to the new one. A claim that names another row's company is refused in that row;
@@ -380,7 +381,7 @@ Tokens stay in `data/secrets/`, which git ignores. Custom thumbnails need a phon
   - built in 3D: staged, any place, thing, machine or moment, built in Blender from a description (`blender.maxScenes` in a 15-minute film, in proportion for other lengths);
   - explanation and emphasis: flow, statement (a line of the script set in type as it is spoken).
   - AI-generated clips aren't built.
-  - The look lives in `render/theme.ts`, `render/room.tsx`, `render/stage.tsx` and `render/shots/`.
+  - The look lives in `render/palette.ts`, `render/theme.ts`, `render/room.tsx`, `render/stage.tsx` and `render/shots/`.
   - `npm run studio` previews the shots in Remotion Studio, and `npm run stills -- <folder>` renders sample frames.
 - **Mix rules, checked in code at plan time and again on the real timings:**
   - at least 40% animated visuals (scenes, charts, maps, diagrams), and at most 25% still photographs filling the frame;
@@ -399,7 +400,7 @@ Tokens stay in `data/secrets/`, which git ignores. Custom thumbnails need a phon
   - Answers are kept in `data/archive-searches/` (a week for archives, a day for stock), so re-runs don't ask again. If a large picture is refused, a smaller size is used.
   - Only public-domain, CC0, CC BY and CC BY-SA files are accepted; NC, ND and fair-use files never are. A picture used in an earlier video isn't used again.
   - The model looks at the candidates and picks one, or none (`assets.pickByEye`). If nothing fits, the shot switches to the source document. A shot that found nothing while an archive wasn't answering is tried once more at the end.
-  - A picture of at least 1800 pixels fills the frame; a smaller one is shown as a print standing in the dark.
+  - A picture of at least 1800 pixels fills the frame; a smaller one is shown as a print taped to the chapter's dark paper.
 - **Film:** the plan asks for film before photographs. Sources, all searched together:
   - Wikimedia Commons and the Prelinger collection (old public-domain film), with no key;
   - [Pixabay](https://pixabay.com/api/docs/), [Coverr](https://coverr.co/developers) and [Pexels](https://www.pexels.com/api/) for modern stock clips, with a free key in `PIXABAY_API_KEY`, `COVERR_API_KEY` or `PEXELS_API_KEY` (put keys in `.env`, copied from `.env.example`; git ignores it);
@@ -456,7 +457,7 @@ Tokens stay in `data/secrets/`, which git ignores. Custom thumbnails need a phon
   - It gets pictures of its own, made for an upright phone (`src/stages/short-look.ts`), not the long film's wide ones. A second prompt plans them: a new picture about every two to three seconds, on the word that names it. Code checks the timing, the claims and the marked words of a source (`src/checks/short-look.ts`).
     - **3D scenes** filmed upright, up to `blender.shortScenes` (6) per Short, 1.5 to 5 seconds each, with the film's own people and rooms and closer cameras. They pass the same test pictures and review as the film's. Lifelike people that fill the picture take 5 to 22 seconds a frame on an RTX 4050 laptop, so a Short with five scenes took about three hours.
     - Photographs and clips: upright stock first, then archive pictures large enough for a strip of them to stay sharp, or one of the film's own.
-    - A fall from space onto a place with its outline glowing, the source page under a lamp, amounts as columns, and single figures as large as the phone allows.
+    - A fall from space onto a place (on the film's paper map where there is no aerial picture), the source page under a lamp, amounts as columns, and single figures as large as the phone allows.
   - One frame of every shot is looked at in order, together with what is heard over it. A wrong picture is replaced, moved or taken out before the scenes are filmed.
   - The opening picture comes back over the last words and is played to its first frame, so the end runs into the beginning (`render/Short.tsx`). There is no title card and no end card.
   - Pictures and 3D models that ask for credit are named in the Short's own description (`shorts/ledger.json`), and a Short with lifelike 3D people is marked as altered content.

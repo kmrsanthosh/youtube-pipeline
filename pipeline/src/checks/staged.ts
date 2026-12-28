@@ -24,6 +24,11 @@ const furniture = (s: Staged): string[] => (s.place === "room" ? [CENTRES[s.room
 
 /** Why a staged scene can't be built as described, or null. */
 export function stagedProblem(s: Staged): string | null {
+  if (s.place === "assembly") {
+    if (!s.product || s.people.length || s.things.length || s.camera.on !== "all" || s.camera.to) return "assembly needs a product, empty things and people, camera on all and no second focus";
+    if (!["push", "pull", "static", "descend"].includes(s.camera.move)) return "use push, pull, static or descend on the line";
+    return null;
+  }
   const ids = s.things.map((t) => t.id);
   if (!ids.length && !s.people.length) return "needs at least one thing or person";
   if (ids.length > MAX_THINGS) return `at most ${MAX_THINGS} things`;
@@ -47,6 +52,7 @@ export function stagedProblem(s: Staged): string | null {
     if (t.beside && !before.includes(t.beside)) return `${t.id} stands beside "${t.beside}", which is not an earlier thing`;
     if (t.does === "fly" && s.place !== "air") return `${t.id} can only fly in the air`;
     if (t.does === "fly" && s.place === "model") return `${t.id} can't fly on a model`;
+    if (t.does === "turn" && (s.place !== "studio" || t.count !== 1 || s.things.length !== 1 || s.people.length)) return "turn needs one isolated product in the studio";
     if (t.does === "apart" && s.place !== "studio") return `${t.id} can only be shown opened in the studio`;
   }
   if (s.place === "air" && (s.people.length || !s.things.some((t) => t.does === "fly"))) return "in the air there is one thing that flies, and nobody standing";
@@ -166,6 +172,8 @@ export function stageSpec(s: Staged, cast: Map<string, Cast>, o: SceneOpts, peop
   return {
     kind: "scene",
     place: s.place,
+    ...(s.place === "assembly" ? { product: s.product } : {}),
+    ...(s.things.some((t) => t.does === "turn") ? { alive: true } : {}),
     mood: s.mood,
     ...(s.place === "room" && s.room
       ? {

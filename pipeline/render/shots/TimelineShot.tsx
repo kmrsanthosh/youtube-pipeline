@@ -1,6 +1,8 @@
 import React from "react";
 import { Ink, MarginNote, inkOpts, seedOf } from "../hand";
-import { Cam, Heading, Sheet, ease, useShot, type CamKey } from "../stage";
+import { Cam, Heading, Sheet, ease, settle, useShot, type CamKey } from "../stage";
+import { Cut, held } from "../cut";
+import { NIGHT, PAPERS, PRINT } from "../palette";
 import { C, sans, serif } from "../theme";
 import type { ShotData } from "../types";
 import { dateKey, displayDate } from "./dates";
@@ -61,9 +63,11 @@ export const TimelineShot: React.FC<{ data: Extract<ShotData, { type: "timeline"
   return (
     <>
       <Cam keys={keys}>
-        <Sheet x={left} y={top} w={w} h={tall} stock="plain" seed={id} tilt={-0.35} under={1} fix="tape">
+        <Sheet x={left} y={top} w={w} h={tall} stock="plain" seed={id}>
           {!walk ? <Heading text={heading} y={34} size={56} /> : null}
         </Sheet>
+        {/* The strip of time itself, longer than the frame, and the thread that runs along it. */}
+        <Cut x={Math.min(left, 0) - 260} y={y - 33} w={Math.max(left + w, 1920) - Math.min(left, 0) + 520} h={70} seed={`${id}strip`} color={PAPERS.kraft} level={1} tilt={-0.12} edges={{ l: "torn", r: "torn" }} crease={0.6} />
         <svg width={1920} height={1080} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
           <defs>
             <clipPath id={`tl-${id}`}>
@@ -71,40 +75,56 @@ export const TimelineShot: React.FC<{ data: Extract<ShotData, { type: "timeline"
             </clipPath>
           </defs>
           <g clipPath={`url(#tl-${id})`}>
-            <Ink make={(g) => g.line(left + 50, y, left + w - 50, y + 5, inkOpts(seed, { strokeWidth: 6, roughness: 1.3 }))} />
+            <Ink make={(g) => g.line(left + 50, y, left + w - 50, y + 3, inkOpts(seed, { stroke: PRINT.red, strokeWidth: 6, roughness: 0.9 }))} />
           </g>
           {xs.map((x, i) => {
             const on = i === k;
-            const o = ease(f, cue(i) - 3, cue(i) + 9);
-            if (o <= 0) return null;
+            const at = cue(i) - 3;
+            const t = settle(held(f), at, at + 9);
+            if (held(f) < at) return null;
+            const r = on ? 23 : 17;
             return (
-              <g key={i}>
-                <Ink make={(g) => g.line(x, y, x + 2, above(i) ? y - 56 : y + 56, inkOpts(seed + i, { stroke: on ? C.signal : C.ink, strokeWidth: 4 }))} progress={o} />
-                <Ink make={(g) => g.circle(x, y, (on ? 44 : 30) * (0.6 + 0.4 * o), inkOpts(seed + 20 + i, { stroke: on ? C.signal : C.ink, fill: on ? C.signal : C.dot, fillStyle: "solid", strokeWidth: 4 }))} />
+              <g key={i} transform={`translate(${(1 - t) * 14} ${(1 - t) * -46})`}>
+                <ellipse cx={x + 7} cy={y + 11} rx={r} ry={r * 0.75} fill="rgba(48,30,14,0.30)" />
+                <circle cx={x} cy={y} r={r} fill={on ? PAPERS.brick : PAPERS.teal} />
+                <circle cx={x - r * 0.32} cy={y - r * 0.36} r={r * 0.32} fill="rgba(255,250,236,0.55)" />
               </g>
             );
           })}
         </svg>
         {data.items.map((it, i) => {
           const on = i === k;
-          const o = ease(f, cue(i) + 2, cue(i) + 14);
+          const o = settle(held(f), cue(i), cue(i) + 11);
           const shown = displayDate(it.date);
           // On a crowded strip the text keeps to its own stretch, but may lean over its neighbours, whose labels are on the other side.
           const wide = Math.min(step * 0.94, 2 * Math.min(xs[i]! - left - 40, left + w - 40 - xs[i]!));
           const size = timelineText(shown, it.label, wide, above(i) ? y - 68 - ceiling : top + tall - y - 68 - 26);
           return (
-            <div key={i} style={{ position: "absolute", left: xs[i]! - wide / 2, width: wide, textAlign: "center", opacity: o, transform: `translateY(${(1 - o) * (above(i) ? 18 : -18)}px)`, ...(above(i) ? { bottom: 1080 - y + 68 } : { top: y + 68 }) }}>
-              <div style={{ fontFamily: serif, fontWeight: 600, fontSize: size.date, lineHeight: 1.05, whiteSpace: "nowrap", color: on ? C.signal : C.ink }}>{shown}</div>
-              <div style={{ fontFamily: sans, fontWeight: 500, fontSize: size.label, lineHeight: 1.2, color: C.ink, marginTop: 8 }}>{it.label}</div>
+            <div key={i} style={{ position: "absolute", left: xs[i]! - wide / 2, width: wide, textAlign: "center", opacity: held(f) < cue(i) ? 0 : 1, transform: `translateY(${(1 - o) * (above(i) ? -30 : 30)}px)`, ...(above(i) ? { bottom: 1080 - y + 62 } : { top: y + 62 }) }}>
+              <DateTag text={shown} size={size.date * 0.82} on={on} seed={`${id}d${i}`} />
+              <div style={{ fontFamily: sans, fontWeight: 500, fontSize: size.label, lineHeight: 1.2, color: C.ink, marginTop: 14 }}>{it.label}</div>
             </div>
           );
         })}
         {/* Straight across the line from the date it is about: the neighbours' labels are to either side. */}
         {note ? <MarginNote text={note} seed={seed + 9} x={xs[k]!} y={above(k) ? y + 230 : y - 230} tx={xs[k]! + 4} ty={above(k) ? y + 36 : y - 36} w={360} /> : null}
       </Cam>
-      {/* The line runs on into the dark on both sides, so a date half out of the frame is never read as half a date. */}
-      {walk ? <div style={{ position: "absolute", inset: 0, background: "linear-gradient(90deg, #0A0908 0%, rgba(10,9,8,0.9) 5%, transparent 15%, transparent 85%, rgba(10,9,8,0.9) 95%, #0A0908 100%)" }} /> : null}
+      {/* The strip runs on out of the frame, but its words fade there, so a date half out of the frame is never read as half a date. */}
+      {walk ? [{ top: 0, height: 512 }, { top: 610, height: 470 }].map((at) => <div key={at.top} style={{ position: "absolute", left: 0, right: 0, ...at, background: "linear-gradient(90deg, #EFE6D4 0%, rgba(239,230,212,0.9) 5%, transparent 15%, transparent 85%, rgba(239,230,212,0.9) 95%, #EFE6D4 100%)" }} />) : null}
       {walk && heading ? <div style={{ position: "absolute", left: 96, top: 62, fontFamily: serif, fontWeight: 600, fontSize: 48, color: C.ink }}>{heading}</div> : null}
     </>
+  );
+};
+
+/** The date, on a tag cut for it. */
+const DateTag: React.FC<{ text: string; size: number; on: boolean; seed: string }> = ({ text, size, on, seed }) => {
+  const w = text.length * size * 0.5 + size * 0.9;
+  const h = size * 1.42;
+  return (
+    <div style={{ display: "inline-block", position: "relative", width: w, height: h }}>
+      <Cut w={w} h={h} seed={seed} color={on ? PAPERS.brick : PAPERS.cream} level={2} tilt={(seedOf(seed) % 2 ? 1 : -1) * 0.9} crease={0.5}>
+        <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", paddingTop: size * 0.08, boxSizing: "border-box", fontFamily: serif, fontWeight: 600, fontSize: size, lineHeight: 1, whiteSpace: "nowrap", color: on ? NIGHT.type : PRINT.ink }}>{text}</div>
+      </Cut>
+    </div>
   );
 };

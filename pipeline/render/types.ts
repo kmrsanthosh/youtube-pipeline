@@ -87,15 +87,13 @@ export type ShotData =
  * frames before the shot's own start (`frames`): the eye needs a moment before the word lands.
  */
 export interface Enter {
-  kind: "cut" | "pan" | "slide" | "push" | "fade" | "flash";
+  kind: "cut" | "pan" | "slide" | "push" | "fade" | "flash" | "tear";
   dir: [number, number];
   frames: number;
   /** Why this join and not another (src/cuts.ts). For the cut report and the sound; it draws nothing. */
   why?: JoinReason;
   /** A dissolve between two papers on the desk: the first leaves before the second comes, so their words never lie over each other. */
   bare?: boolean;
-  /** Down to black and up again: only between chapters. */
-  dip?: boolean;
 }
 export type JoinReason = "open" | "chapter" | "beat" | "breath" | "word" | "list" | "soft" | "same" | "match" | "flash" | "return";
 
@@ -113,7 +111,19 @@ export interface Framing {
   rush?: boolean;
 }
 
+export interface Comparison {
+  lanes: { id: string; label: string; display: string; context?: string; fraction: number; cue: number; color: string }[];
+  linked: boolean;
+  continues: boolean;
+}
+
 export interface RenderShot {
+  direction?: import("../src/schemas").Direction | null;
+  comparison?: Comparison;
+  /** A change of state derived from a two-node flow, preserving both labels and values. */
+  transfer?: { at: number };
+  /** Monotone sRGB transfer samples for matching archive exposure. */
+  curve?: number[];
   id: string;
   startFrame: number;
   durationInFrames: number;

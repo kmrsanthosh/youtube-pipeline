@@ -2,9 +2,10 @@
 // Each is a few flat shapes on a 400 x 400 grid; the white edge and the shadow come from drawing the
 // same shapes again underneath, so dozens can be on screen without a filter.
 import React from "react";
+import { SHEET_TEX } from "../cut";
 import type { Thing } from "../types";
 
-const P = { ink: "#2A2621", paper: "#FBF6EA", shade: "#E4D8C0", kraft: "#CDA873", brown: "#9A6E3C", orange: "#CB4A14", peach: "#F3B98F", slate: "#64819A", deep: "#3F5669", steel: "#A9B3B8", green: "#6F8B5E", gold: "#D9A53B", red: "#A8321A" };
+const P = { ink: "#2A2621", paper: "#FBF6EA", shade: "#E4D8C0", kraft: "#CDA873", brown: "#9A6E3C", orange: "#B8381F", peach: "#E2A98C", slate: "#3D7480", deep: "#1B5866", steel: "#A9B3B8", green: "#8E9C7C", gold: "#DFA32F", red: "#8F2A17" };
 type Shape = { d: string; f?: string; s?: string; w?: number };
 
 const r = (x: number, y: number, w: number, h: number, f: string, c = 0): Shape => ({ d: c ? `M${x + c} ${y}h${w - 2 * c}a${c} ${c} 0 0 1 ${c} ${c}v${h - 2 * c}a${c} ${c} 0 0 1 ${-c} ${c}h${-(w - 2 * c)}a${c} ${c} 0 0 1 ${-c} ${-c}v${-(h - 2 * c)}a${c} ${c} 0 0 1 ${c} ${-c}z` : `M${x} ${y}h${w}v${h}h${-w}z`, f });
@@ -87,12 +88,16 @@ const Shapes: React.FC<{ shapes: Shape[]; edge?: number; color?: string }> = ({ 
 /** One object, cut out with a white edge and lying on the desk. */
 export const ThingArt: React.FC<{ thing: Thing; size: number; lift?: number }> = ({ thing, size, lift = 0 }) => {
   const shapes = THINGS[thing];
+  const id = `craft${React.useId().replace(/\W/g, "")}`;
   return (
     <svg width={size} height={size} viewBox="-20 -20 440 440" style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}>
       <g transform={`translate(${5 + lift * 16}, ${9 + lift * 30})`} opacity={0.12}><Shapes shapes={shapes} edge={34} color="#3A2A14" /></g>
       <g transform={`translate(${3 + lift * 12}, ${6 + lift * 22})`} opacity={0.26}><Shapes shapes={shapes} edge={22} color="#3A2A14" /></g>
       <Shapes shapes={shapes} edge={19} color="#FFFDF7" />
       <Shapes shapes={shapes} />
+      {/* The same craft stock as every other piece of paper. */}
+      <defs><pattern id={id} width={300} height={300} patternUnits="userSpaceOnUse"><image href={SHEET_TEX.craft.slice(4, -1)} width={300} height={300} /></pattern></defs>
+      <g style={{ mixBlendMode: "soft-light" }}><Shapes shapes={shapes} edge={0} color={`url(#${id})`} /></g>
     </svg>
   );
 };

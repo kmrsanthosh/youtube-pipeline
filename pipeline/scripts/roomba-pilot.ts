@@ -1,0 +1,71 @@
+// Shot choices for this film live with the pilot. Production components know nothing about Roomba.
+import type { RenderShot } from "../render/types";
+import type { Direction } from "../src/schemas";
+import { directSequences, sequenceChecks } from "../src/sequences";
+import { CUT } from "../render/timing";
+
+export function directPilot(get:(id:string)=>RenderShot, words:{text:string;startMs:number}[]) {
+  const shots:RenderShot[]=[];
+  const insert=(id:string,start:number,end:number,sequence:string,intent:Direction["intent"],tone:Direction["tone"],reveal:string) => {
+    const s=get(id);
+    s.enter = CUT;
+    s.startFrame=start;
+    s.durationInFrames=end-start;
+    s.sourceNew=true;
+    delete s.hold;
+    s.direction={sequence,intent,tone,reveal,set:null,entities:[]};
+    shots.push(s);
+    return s;
+  };
+  const line=(start:number,frames:number,clip:"wide"|"medium",sequence:string)=>{
+    const s=insert("v7",start,start+frames,sequence,"establish","steel","Follow a single unit through inspection");
+    s.id="line-"+clip;
+    s.direction!.set="Inspection line";
+    s.sourceTag=s.heading=null;
+    s.data={type:"staged",label:"3D illustration",credit:"",src:clip+".mp4"};
+  };
+  insert("v1",0,38,"Offer","establish","ember","Domestic product, low window light");
+  const offer=insert("v2",38,158,"Offer","inspect","ember","Amazon offer over a real product photograph");
+  const product=get("v3").data;
+  if(offer.data.type!=="number"||product.type!=="photo") throw Error("Unexpected offer assets");
+  offer.data.backdrop={src:product.src,credit:product.credit,aspect:product.aspect,focus:product.focus!};
+  offer.data.label="Amazon’s agreed price for iRobot";
+  delete offer.framing;
+  const wipe=insert("v131",158,240,"Offer","prove","ember","Cancellation of the old shares");
+  if(wipe.data.type!=="document") throw Error("Expected cancellation source");
+  wipe.data={type:"quote",text:wipe.data.quote,attribution:"ElevenFlo",emphasis:"without any distribution"};
+  wipe.cues=[0,14,43];
+  insert("v5",240,304,"Company","establish","steel","iRobot headquarters");
+  const filed=insert("v12",304,405,"Company","prove","steel","The petition date");
+  filed.cues=[28];
+  line(405,135,"wide","Line");
+  line(521*30,150,"medium","Assignment");
+  const loan=insert("v113",526*30,529*30,"Assignment","transfer","steel","Show Picea as the secured lender");
+  loan.heading="Picea’s role in iRobot";
+  if(loan.data.type!=="flow")throw Error("Expected transfer");
+  loan.data.nodes[0]!.label="Manufacturer";
+  loan.data.nodes[1]!.label="Secured lender";
+  loan.cues=[0,27];
+  insert("v114",529*30,533*30,"Assignment","inspect","steel","Locate the subsidiary");
+  const proof=insert("v115",533*30,541*30,"Assignment","prove","steel","The loan assignment clause");
+  proof.cues=[31];
+  const debt=insert("v126",582*30,596*30,"Exchange","compare","steel","Compare amounts exchanged");
+  if(debt.data.type!=="scene")throw Error("Expected amounts");
+  debt.direction!.entities=["loan","bill"];
+  debt.heading="Debt exchanged for shares";
+  debt.data.items[0]!.label="Secured loan";
+  debt.data.items[1]!.label="Part of the factory bill";
+  debt.cues=[0,69];
+  const equity=insert("v127",596*30,603.5*30,"Exchange","compare","steel","Keep each claim in position as the shares arrive");
+  if(equity.data.type!=="chart"||equity.data.kind!=="bar")throw Error("Expected equity");
+  equity.direction!.entities=["bill","loan"];
+  equity.data.bars[0]!.label="Part of the factory bill";
+  equity.data.bars[1]!.label="Secured loan";
+  equity.heading="Ownership of the new iRobot";
+  const insight=insert("v128",603.5*30,609*30,"Exchange","hold","steel","Return per dollar");
+  insight.cues=[0,0,0,0,62];
+  const result=directSequences(shots,words,30);
+  const qa=sequenceChecks(result,30);
+  if(qa.blocks.length)throw Error(qa.blocks.join(", "));
+  return result;
+}

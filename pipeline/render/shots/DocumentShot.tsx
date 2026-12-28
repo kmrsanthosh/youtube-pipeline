@@ -3,6 +3,7 @@ import { Img, interpolate, staticFile, useDelayRender } from "remotion";
 import { Ink, MarginNote, inkOpts, rand, seedOf } from "../hand";
 import { Cam, Sheet, easeInOut, useShot } from "../stage";
 import { C, fontsLoaded, mono, serif } from "../theme";
+import { MARKER_STROKE } from "../palette";
 import { SWEEP } from "../timing";
 import type { ShotData } from "../types";
 
@@ -19,7 +20,7 @@ const PAGE = 1500;
 
 /** The page itself, photographed: the camera finds the passage and the highlighter goes over its own lines. */
 const ScannedPage: React.FC<{ scan: NonNullable<Extract<ShotData, { type: "document" }>["scan"]>; note: string | null }> = ({ scan, note }) => {
-  const { f, id, cue, dur } = useShot();
+  const { f, id, cue, dur, intent } = useShot();
   const s = PAGE / scan.width;
   const x0 = 960 - PAGE / 2;
   const y0 = -((scan.height * s) / 2 - 540);
@@ -38,13 +39,13 @@ const ScannedPage: React.FC<{ scan: NonNullable<Extract<ShotData, { type: "docum
   const sweep = easeInOut(f, start, start + Math.min(SWEEP + L.length * 12, dur * 0.4)) * total;
   let before = 0;
   return (
-    <Cam keys={[{ at: 0, x: 960, y: 540, z: 1.04 }, { at: Math.max(6, start - 26), x: cx, y: cy, z, over: 34 }]} push={0.8} table={{ lean: Math.max(6, start - 26) }}>
+    <Cam keys={[{ at: 0, x: 960, y: 540, z: 1.04 }, { at: Math.max(6, start - 26), x: cx, y: cy, z, over: 34 }]} push={intent === 'prove' ? 0 : 0.8} table={{ lean: Math.max(6, start - 26) }}>
       <Sheet real x={x0} y={y0} w={PAGE} h={scan.height * s} seed={id} tilt={(rand(`${id}tilt`) - 0.5) * 1.2} under={2}>
         <Img src={staticFile(scan.src)} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />
         {L.map((l, i) => {
           const w = Math.max(0, Math.min(l.w, sweep - before));
           before += l.w;
-          return <div key={i} style={{ position: "absolute", left: l.x * s - 5, top: l.y * s - 2, width: w ? w * s + 10 : 0, height: l.h * s + 4, background: "linear-gradient(177deg, rgba(255,186,96,0.55) 0%, rgba(255,170,74,0.95) 14%, rgba(255,160,64,0.9) 86%, rgba(255,160,64,0.5) 100%)", mixBlendMode: "multiply", borderRadius: 3 }} />;
+          return <div key={i} style={{ position: "absolute", left: l.x * s - 5, top: l.y * s - 2, width: w ? w * s + 10 : 0, height: l.h * s + 4, background: MARKER_STROKE, mixBlendMode: "multiply", borderRadius: 3 }} />;
         })}
       </Sheet>
       {note ? <MarginNote text={note} seed={seedOf(id) + 4} x={cx + 420 / z} y={cy - 330 / z} tx={cx + 160 / z} ty={y0 + top * s - 10} w={420 / z} /> : null}
@@ -55,7 +56,7 @@ const ScannedPage: React.FC<{ scan: NonNullable<Extract<ShotData, { type: "docum
 export const DocumentShot: React.FC<{ data: Extract<ShotData, { type: "document" }>; note: string | null }> = (p) => (p.data.scan ? <ScannedPage scan={p.data.scan} note={p.note} /> : <TypedPage {...p} />);
 
 const TypedPage: React.FC<{ data: Extract<ShotData, { type: "document" }>; note: string | null }> = ({ data, note }) => {
-  const { f, id, cue, dur } = useShot();
+  const { f, id, cue, dur, intent } = useShot();
   const mark = useRef<HTMLSpanElement>(null);
   const page = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ x: W / 2, y: 520, right: W - 200, h: 60 });
@@ -98,18 +99,18 @@ const TypedPage: React.FC<{ data: Extract<ShotData, { type: "document" }>; note:
         <div ref={page} style={{ position: "absolute", inset: 0, padding: "74px 96px", overflow: "hidden" }}>
           <div style={{ fontFamily: mono, fontWeight: 500, fontSize: 25, color: C.graphite, letterSpacing: "0.05em", textTransform: "uppercase", marginBottom: 14 }}>{data.publisher}</div>
           <div style={{ fontFamily: serif, fontWeight: 600, fontSize: data.title.length > 70 ? 42 : 50, color: C.ink, borderBottom: `3px solid ${C.ink}`, paddingBottom: 22, marginBottom: 32, lineHeight: 1.12 }}>{data.title}</div>
-          <div className="prose" style={{ fontFamily: serif, fontSize: 33, lineHeight: 1.62, color: "#6A655C" }}>
+          <div className="prose" style={{ fontFamily: serif, fontSize: 33, lineHeight: 1.62, color: C.graphite }}>
             <span>{data.before} </span>
             <span
               ref={mark}
               style={{
                 // One stroke that runs line after line, the way a highlighter does.
-                backgroundImage: "linear-gradient(177deg, transparent 8%, rgba(255,176,92,0.95) 13%, rgba(255,160,70,0.88) 84%, transparent 92%)",
+                backgroundImage: MARKER_STROKE,
                 backgroundRepeat: "no-repeat",
                 backgroundSize: `${sweep * 100}% 100%`,
                 padding: "3px 4px",
                 fontWeight: 600,
-                color: sweep > 0.02 ? C.ink : "#4A463F",
+                color: sweep > 0.02 ? C.ink : C.graphite,
               }}
             >
               {data.quote}
@@ -123,7 +124,7 @@ const TypedPage: React.FC<{ data: Extract<ShotData, { type: "document" }>; note:
         </svg>
       </Sheet>
       {/* On the bare table beside the page, where only a light pen can be read. */}
-      {note ? <div style={{ "--signal": "#FFC08F" } as React.CSSProperties}><MarginNote text={note} seed={seedOf(id) + 4} x={1712} y={py - 120 - box.h / 2} tx={Math.min(X + W + 8, X + box.right + 8)} ty={py - box.h / 2 + 8} w={215} /></div> : null}
+      {note ? <MarginNote text={note} seed={seedOf(id) + 4} x={1712} y={py - 120 - box.h / 2} tx={Math.min(X + W + 8, X + box.right + 8)} ty={py - box.h / 2 + 8} w={215} /> : null}
     </Cam>
   );
 };

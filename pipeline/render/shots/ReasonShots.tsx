@@ -146,7 +146,7 @@ export const FlowShot: React.FC<{ data: Extract<ShotData, { type: "flow" }>; hea
   // Every figure at one size: a smaller amount in larger type would say the opposite of the number.
   const figure = Math.min(...data.nodes.map((x, i) => (x.display ? fit(x.display, Math.min(136, box[i]!.h * 0.44), box[i]!.w - 60) : 136)));
   const on = data.nodes.findIndex((x) => x.highlight);
-  const deskInk = "#F3E6CC"; // drawn in the room itself
+  const deskInk = C.ink;
   return (
     <Cam keys={[{ at: 0, x: 960, y: 540, z: 1 }, ...(on >= 0 ? [{ at: cue(on), x: 960 + (c(on).x - 960) * 0.06, y: 540, z: 1.04, over: 50 }] : [])]}>
       {heading ? (
@@ -155,14 +155,14 @@ export const FlowShot: React.FC<{ data: Extract<ShotData, { type: "flow" }>; hea
       {/* Where each card will go, a faint outline: the shape of the idea is there before its parts are, and the frame is never empty. */}
       <svg width={1920} height={1080} style={{ position: "absolute", inset: 0 }}>
         {box.map((b, i) => (
-          <rect key={i} x={b.x + 8} y={b.y + 8} width={b.w - 16} height={b.h - 16} rx={14} fill="rgba(243,230,204,0.02)" stroke={deskInk} strokeWidth={2} opacity={0.2 * ease(f, -4 + i * 3, 10 + i * 3) * (1 - ease(f, cue(i) - 5, cue(i) + 6))} />
+          <rect key={i} x={b.x + 8} y={b.y + 8} width={b.w - 16} height={b.h - 16} rx={14} fill="none" stroke={deskInk} strokeWidth={2.4} strokeDasharray="3 11" strokeLinecap="round" opacity={0.42 * ease(f, -4 + i * 3, 10 + i * 3) * (1 - ease(f, cue(i) - 5, cue(i) + 6))} />
         ))}
       </svg>
       {data.nodes.map((nd, i) => (
         <Sheet key={i} x={box[i]!.x} y={box[i]!.y} w={box[i]!.w} h={box[i]!.h} stock="card" seed={`${id}n${i}`} at={cue(i) - 5} lit={i === on}>
           <div style={{ position: "absolute", inset: 18, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center", gap: box[i]!.h < 180 ? 4 : 10 }}>
-            {nd.display ? <div style={{ fontFamily: serif, fontWeight: 600, fontSize: figure, lineHeight: 1, color: nd.highlight ? C.signal : C.ink }}>{nd.display}</div> : null}
-            <div style={{ fontFamily: nd.display ? sans : serif, fontWeight: nd.display ? 500 : 600, fontSize: nd.display ? (box[i]!.h < 180 ? 34 : 44) : Math.min(box[i]!.h < 180 ? 46 : nd.label.length > 22 ? 52 : 68, (box[i]!.w - 48) / (Math.max(...nd.label.split(/\s+/).map((w) => w.length)) * 0.53)), lineHeight: 1.1, color: nd.highlight && !nd.display ? C.signal : C.ink }}>{nd.label}</div>
+            {nd.display ? <div style={{ fontFamily: serif, fontWeight: 600, fontSize: figure, lineHeight: 1, color: C.ink }}>{nd.display}</div> : null}
+            <div style={{ fontFamily: nd.display ? sans : serif, fontWeight: nd.display ? 500 : 600, fontSize: nd.display ? (box[i]!.h < 180 ? 34 : 44) : Math.min(box[i]!.h < 180 ? 46 : nd.label.length > 22 ? 52 : 68, (box[i]!.w - 48) / (Math.max(...nd.label.split(/\s+/).map((w) => w.length)) * 0.53)), lineHeight: 1.1, color: C.ink }}>{nd.label}</div>
           </div>
         </Sheet>
       ))}
@@ -203,7 +203,7 @@ export const FlowShot: React.FC<{ data: Extract<ShotData, { type: "flow" }>; hea
         // The arrow's bow lifts it above the straight line when it runs right, and drops it below when it runs left.
         const bow = e.x2 > e.x1 ? 20 : -20;
         return (
-          <div key={i} style={{ position: "absolute", left: mid.x - room / 2 + (flat ? 0 : 170), top: mid.y + (flat ? (under ? 26 - bow : -30 - bow - rows * size * 0.95) : -30), width: room, textAlign: "center", fontFamily: hand, fontWeight: 700, fontSize: size, lineHeight: 0.95, color: "#FFC49B", textShadow: "0 2px 8px rgba(20,12,4,0.7)", opacity: ease(f, at, at + 10) }}>{l.label}</div>
+          <div key={i} style={{ position: "absolute", left: mid.x - room / 2 + (flat ? 0 : 170), top: mid.y + (flat ? (under ? 26 - bow : -30 - bow - rows * size * 0.95) : -30), width: room, textAlign: "center", fontFamily: hand, fontWeight: 700, fontSize: size, lineHeight: 0.95, color: C.signal, opacity: ease(f, at, at + 10) }}>{l.label}</div>
         );
       })}
       {note && on >= 0 ? <MarginNote text={note} seed={seed + 50} x={Math.max(330, Math.min(1590, c(on).x + (c(on).x > 960 ? -330 : 330)))} y={902} tx={c(on).x} ty={box[on]!.y + box[on]!.h + 14} w={460} /> : null}

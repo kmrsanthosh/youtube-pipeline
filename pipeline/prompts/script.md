@@ -1,6 +1,8 @@
 ---
-version: 5
+version: 6
 ---
+Write the picture alongside the line. For each paragraph add a short picture production note describing a real object, a visible change and the evidence to show. Give turning points a visual question, then delay the answer until the decisive word. Revisit the same physical subject when its meaning changes. Keep these notes separate from text and never claim a reconstruction is actual footage.
+
 Write the narration script for the outline provided, using only facts from the verified claims.
 
 Rules:

@@ -25,7 +25,7 @@ export const shotFixes = (store: VideoStore): Record<string, ShotFix> => (store.
 export const withFix = (s: Shot, f: ShotFix | undefined): Shot => {
   if (!f) return s;
   const base = f.shot ?? s;
-  return { ...base, note: f.dropNote ? null : base.note, heading: f.dropHeading ? null : (f.heading ?? base.heading), caption: f.dropCaption ? null : base.caption };
+  return { ...base, direction: base.direction ?? (s.direction && { ...s.direction, entities: [], intent: "inspect" }), note: f.dropNote ? null : base.note, heading: f.dropHeading ? null : (f.heading ?? base.heading), caption: f.dropCaption ? null : base.caption };
 };
 
 /** The shots in the film, repaired. Dropped ones are still here: the renderer lets the shot before run over them. */

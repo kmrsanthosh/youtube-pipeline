@@ -148,6 +148,7 @@ export function approveScript(ctx: Pick<StageContext, "store">, opts: { override
     let changed = 0;
     for (const p of edited) {
       const old = before.get(p.id);
+      if (old?.text === p.text && old.claims.join() === p.claims.join() && old.picture) p.picture = old.picture;
       if (!old || old.text !== p.text || old.claims.join() !== p.claims.join()) {
         changed++;
         store.appendJsonl("edits.jsonl", { at, paragraph: p.id, before: old?.text ?? null, after: p.text, claims: p.claims });

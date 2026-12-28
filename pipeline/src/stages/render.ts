@@ -12,6 +12,8 @@ import { evenCents, formatInsight, formatValue, locateQuote } from "../checks/fo
 import { parseUnit, toBase } from "../checks/units";
 import { locate } from "../data/gazetteer";
 import { planJoins, planMoves, type CutWish } from "../cuts";
+import { matchExposure } from "../core/grade";
+import { directSequences } from "../sequences";
 import { chapterCards, chapterTones, planCues } from "../direct";
 import { findNumbers, signed } from "../checks/numbers";
 import { timeShots } from "../checks/visual";
@@ -507,6 +509,7 @@ export function buildRenderProps(ctx: StageContext, opts: { planned?: boolean } 
     }
     return {
       id: t.shot.id,
+      direction: t.shot.direction,
       startFrame: toFrame(t.startMs),
       durationInFrames: Math.max(1, toFrame(t.endMs) - toFrame(t.startMs)),
       heading: ["number", "photo", "footage", "statement", "quote", "document", "pricetag", "zoom", "doodle", "staged"].includes(t.shot.type) ? null : t.shot.heading,
@@ -527,6 +530,9 @@ export function buildRenderProps(ctx: StageContext, opts: { planned?: boolean } 
     let to = toFrame(begin - 60);
     const under = renderShots.find((s) => s.startFrame <= from && s.startFrame + s.durationInFrames > from);
     if (!under || from - under.startFrame < 30) continue;
+    const following = renderShots[renderShots.indexOf(under) + 1];
+    // Preserve the silence between a question and its answer within a sequence.
+    if (under.direction && (following?.direction?.sequence === under.direction.sequence || following?.direction?.intent === "transfer")) continue;
     const end = under.startFrame + under.durationInFrames;
     if (end - to <= 10) to = end; // the next shot is due: no sliver of the old one in between
     const chapter: RenderShot = { id: `ch${card.index}`, startFrame: from, durationInFrames: Math.min(to, end) - from, heading: null, note: null, sourceTag: null, data: { type: "chapter", index: card.index, title: card.title } };
@@ -557,7 +563,7 @@ export function buildRenderProps(ctx: StageContext, opts: { planned?: boolean } 
   });
   renderShots = renderShots.map((s) => {
     const reach = s.startFrame + (s.data.type === "chapter" ? s.durationInFrames + 2 : 2);
-    return { ...s, tone: lights.filter((l) => l.from <= reach).at(-1)?.tone ?? "ember" };
+    return { ...s, tone: s.direction?.tone ?? lights.filter((l) => l.from <= reach).at(-1)?.tone ?? "ember" };
   });
 
   // Direction: when each element appears, how each shot arrives, which source is new.
@@ -595,6 +601,7 @@ export function buildRenderProps(ctx: StageContext, opts: { planned?: boolean } 
   }
   // How each shot moves depends on its final length and neighbours, so it is settled last of all.
   renderShots = planMoves(renderShots, fps, wishes, store.id);
+  renderShots = directSequences(renderShots, timings.words, fps);
 
   const captions = config.render.burnSubtitles
     ? chunkCaptions(timings.words).map((c) => ({ startFrame: toFrame(c.startMs), endFrame: toFrame(c.endMs), text: c.text }))
@@ -632,6 +639,7 @@ function chunkCaptions(words: { text: string; startMs: number; endMs: number }[]
 
 /** Copies the media, bundles the components and opens the film's composition. The caller deletes `publicDir`. */
 export async function openComposition(ctx: StageContext, props: RenderProps, publicFiles: { from: string; to: string }[]) {
+  await matchExposure(props.shots, publicFiles);
   const publicDir = ctx.store.path(PUBLIC);
   fs.rmSync(publicDir, { recursive: true, force: true });
   fs.mkdirSync(publicDir, { recursive: true });
@@ -657,8 +665,9 @@ export const renderStage: Stage = {
   extraHash: () => renderCodeHash() + directionHash(),
   run: async (ctx) => {
     const { props, publicFiles } = buildRenderProps(ctx);
-    ctx.store.writeJson("render/props.json", props);
+
     const { serveUrl, composition, publicDir: pub } = await openComposition(ctx, props, publicFiles);
+    ctx.store.writeJson("render/props.json", props);
     const out = ctx.store.path("final.partial.mp4");
     let lastPct = -10;
     const started = Date.now();
@@ -724,4 +733,4 @@ export function renderCodeHash(): string {
 }
 
 /** The code that times, cuts and directs shots, which lives outside render/. */
-export const directionHash = () => sha256(["direct.ts", "cuts.ts"].map((f) => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", f), "utf8")).join("|"));
+export const directionHash = () => sha256(["direct.ts", "cuts.ts", "sequences.ts", "../render/palette.ts", "core/grade.ts", "core/animatic.ts"].map((f) => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", f), "utf8")).join("|"));

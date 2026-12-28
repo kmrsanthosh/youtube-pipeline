@@ -1,10 +1,11 @@
 // Shots made of words: a quote, and a line of the script set in type as it is spoken.
 import React from "react";
-import { Img, interpolate, staticFile } from "remotion";
-import { Ink, MarginNote, inkOpts, seedOf } from "../hand";
-import { Cam, Sheet, ease, useShot } from "../stage";
-import { BLACK } from "../room";
-import { C, mono, sans, serif } from "../theme";
+import { Img, staticFile, useDelayRender } from "remotion";
+import { MarginNote, seedOf } from "../hand";
+import { Cam, Sheet, ease, settle, useShot } from "../stage";
+import { Cut, Tape, held } from "../cut";
+import { NIGHT, PAPERS } from "../palette";
+import { C, fontsLoaded, mono, sans, serif } from "../theme";
 import { marked, statementLines } from "../timing";
 import type { ShotData } from "../types";
 import { Behind, GRADE } from "./PictureShots";
@@ -32,13 +33,16 @@ export const QuoteShot: React.FC<{ data: Extract<ShotData, { type: "quote" }>; n
   return (
     <Cam keys={[{ at: 0, x: 960, y: 540, z: 1 }, { at: 10, x: p ? 975 : 960, y: 540, z: 1.04, over: 120 }]}>
       {p ? (
-        <div style={{ position: "absolute", left: 150, top: 150, width: 510, height: 690, transform: `perspective(1500px) rotateY(${7 - 3 * ease(f, 0, 110)}deg)`, transformOrigin: "0 50%" }}>
-          {/* A picture that gives off a little light of its own. */}
-          <div style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 64, overflow: "hidden", background: BLACK, boxShadow: "0 0 0 2px rgba(255,240,218,0.55), 0 0 60px rgba(255,214,168,0.30), 0 40px 90px rgba(0,0,0,0.7)" }}>
-            <Img src={staticFile(p.src)} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: `${p.focus.x * 100}% ${p.focus.y * 100}%`, filter: GRADE }} />
-          </div>
-          <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, fontFamily: mono, fontSize: 19, lineHeight: 1.2, color: C.graphite, overflow: "hidden", maxHeight: 46 }}>{p.credit}</div>
-        </div>
+        <>
+          <Cut x={118} y={196} w={560} h={640} seed={`${id}pk`} color={PAPERS.ochre} level={1} tilt={3.4} edges={{ l: "torn", b: "torn" }} />
+          <Cut x={150} y={150} w={510} h={650} seed={`${id}p`} color="#FFFDF6" level={3} tilt={-1.8} crease={0}>
+            <div style={{ position: "absolute", left: 20, top: 20, right: 20, bottom: 66, overflow: "hidden" }}>
+              <Img src={staticFile(p.src)} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: `${p.focus.x * 100}% ${p.focus.y * 100}%`, filter: GRADE }} />
+            </div>
+            <div style={{ position: "absolute", left: 22, right: 22, bottom: 12, fontFamily: mono, fontSize: 18, lineHeight: 1.2, color: C.graphite, overflow: "hidden", maxHeight: 44 }}>{p.credit}</div>
+            <Tape x={176} y={-20} w={160} tilt={-4} seed={`${id}pt`} />
+          </Cut>
+        </>
       ) : null}
       <Sheet x={x} y={160} w={w} h={730} seed={id} under={1} fix={p ? null : "clip"}>
         <div style={{ position: "absolute", left: 70, top: 20, fontFamily: serif, fontSize: 260, lineHeight: 1, color: C.signal, opacity: 0.9 }}>“</div>
@@ -69,17 +73,39 @@ export function penUnder(f: number, at: number | undefined, range: [number, numb
   return { backgroundImage: `linear-gradient(${C.signal}, ${C.signal})`, backgroundRepeat: "no-repeat", backgroundPosition: "0 92%", backgroundSize: `${p * 100}% 0.07em` };
 }
 
-/** A pen line as wide as the words it sits under. */
-const Underline: React.FC<{ seed: number; at: number; top: number }> = ({ seed, at, top }) => {
+/** A torn strip of red paper under the words that matter, laid down as the first of them is said. As wide as they are. */
+const Strip: React.FC<{ seed: string; at: number; size: number }> = ({ seed, at, size }) => {
   const { f } = useShot();
+  const ref = React.useRef<HTMLSpanElement>(null);
+  const [w, setW] = React.useState(0);
+  // The words change their width when their font arrives: no frame is taken before that.
+  const { delayRender, continueRender } = useDelayRender();
+  const [hold] = React.useState(() => delayRender("fonts for the strip"));
+  const [ready, setReady] = React.useState(false);
+  React.useEffect(() => {
+    void fontsLoaded.then(() => setReady(true));
+  }, []);
+  React.useLayoutEffect(() => {
+    if (ready) continueRender(hold);
+  }, [ready, hold, continueRender]);
+  React.useLayoutEffect(() => {
+    const now = ref.current?.offsetWidth ?? 0;
+    if (Math.abs(now - w) > 1) setW(now);
+  });
+  const p = settle(held(f), at, at + 10);
+  const pad = size * 0.2;
   return (
-    <svg viewBox="0 0 1000 30" preserveAspectRatio="none" width="100%" height={30} style={{ position: "absolute", left: 0, top, overflow: "visible" }}>
-      <Ink make={(g) => g.curve([[0, 14], [330, 4], [680, 8], [1000, 16]], inkOpts(seed, { stroke: C.signal, strokeWidth: 8, roughness: 1.2 }))} progress={interpolate(f, [at, at + 12], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })} />
-    </svg>
+    <span ref={ref} style={{ position: "absolute", inset: 0 }}>
+      {w > 0 && held(f) >= at ? (
+        <span style={{ position: "absolute", left: 0, top: 0, transformOrigin: "0 50%", transform: `translateX(${(1 - p) * -60}px) rotate(${((1 - p) * -4).toFixed(2)}deg)` }}>
+          <Cut x={-pad} y={-size * 0.13} w={w + pad * 2} h={size * 1.24} seed={seed} color={PAPERS.brick} level={2} tilt={-0.7 + 1.4 * (seedOf(seed) % 2)} edges={{ l: "torn", r: "torn" }} crease={0.6} />
+        </span>
+      ) : null}
+    </span>
   );
 };
 
-/** A line worth hearing twice: set large in the dark, each word lighting up as it is said. */
+/** A line worth hearing twice: set large on paper, each word lighting up as it is said. */
 export const StatementShot: React.FC<{ data: Extract<ShotData, { type: "statement" }> }> = ({ data }) => {
   const { f, id, cues } = useShot();
   const rows = statementLines(data.text);
@@ -106,11 +132,11 @@ export const StatementShot: React.FC<{ data: Extract<ShotData, { type: "statemen
     const said = data.text.split(/\s+/).filter(Boolean);
     const big = data.text.length > 60 ? 92 : data.text.length > 34 ? 116 : 144;
     return (
-      <Behind of={data.backdrop}>
-        {(side) => (
-          <div style={{ position: "absolute", [side]: 120, top: 0, bottom: 0, width: 1060, display: "flex", alignItems: "center" }}>
-            <div style={{ fontFamily: serif, fontWeight: 600, fontSize: big, lineHeight: 1.1, letterSpacing: "-0.015em", color: "#FFFDF7", textShadow: "0 3px 26px rgba(8,6,3,0.75)" }}>
-              {said.map((w, g) => <span key={g} style={{ color: isEm(g) ? "#FFA366" : undefined, opacity: ease(f, (cues[g] ?? 0) - 4, (cues[g] ?? 0) + 5) }}>{w} </span>)}
+      <Behind of={data.backdrop} w={960}>
+        {() => (
+          <div style={{ position: "absolute", left: 100, right: 110, top: 0, bottom: 0, display: "flex", alignItems: "center" }}>
+            <div style={{ fontFamily: serif, fontWeight: 600, fontSize: big * 0.86, lineHeight: 1.12, letterSpacing: "-0.015em", color: C.ink }}>
+              {said.map((w, g) => <span key={g} style={{ color: isEm(g) ? C.signal : undefined, opacity: ease(f, (cues[g] ?? 0) - 4, (cues[g] ?? 0) + 5) }}>{w} </span>)}
             </div>
           </div>
         )}
@@ -127,12 +153,12 @@ export const StatementShot: React.FC<{ data: Extract<ShotData, { type: "statemen
           <div key={r} style={{ position: "absolute", left: 0, width: 1920, top: top + r * h, height: h, display: "flex", alignItems: "center", justifyContent: "center", gap: size * 0.25, fontFamily: serif, fontWeight: 600, fontSize: size, lineHeight: 1, letterSpacing: "-0.018em", whiteSpace: "nowrap" }}>
             {parts(row, first).map((part, pi) => (
               <span key={pi} style={{ position: "relative", display: "flex", gap: size * 0.25 }}>
+                {isEm(part[0]!) ? <Strip seed={`${id}s${r}`} at={(cues[part[0]!] ?? 0) - 5} size={size} /> : null}
                 {part.map((g) => {
                   // Each word comes up out of the dark as it is said.
                   const p = ease(f, (cues[g] ?? 0) - 5, (cues[g] ?? 0) + 7);
-                  return <span key={g} style={{ color: isEm(g) ? C.signal : C.ink, opacity: p, transform: `translateY(${(1 - p) * size * 0.16}px)`, textShadow: isEm(g) ? "0 0 54px rgba(255,120,50,0.5)" : "0 0 40px rgba(246,238,223,0.14)" }}>{row[g - first]}</span>;
+                  return <span key={g} style={{ position: "relative", color: isEm(g) ? NIGHT.type : C.ink, opacity: p, transform: `translateY(${(1 - p) * size * 0.16}px)` }}>{row[g - first]}</span>;
                 })}
-                {isEm(part[0]!) ? <Underline seed={seedOf(`${id}u${r}`)} at={(cues[part.at(-1)!] ?? 20) + 5} top={size * 1.05} /> : null}
               </span>
             ))}
           </div>

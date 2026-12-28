@@ -1,4 +1,4 @@
-// The black stage the 3D scenes share: its light, its floor and camera, coins and people, and the type
+// The stage the 3D scenes share, a dark sheet of the chapter's paper: its light, its floor and camera, coins and people, and the type
 // set over it. Drawn live with three.js, so everything is exact at any size.
 import "../three-quiet";
 import { useThree } from "@react-three/fiber";
@@ -9,6 +9,7 @@ import {
   type BufferGeometry, type Material,
 } from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { NIGHT } from "../palette";
 import { TONES } from "../room";
 import { ease, useShot } from "../stage";
 import { sans, serif } from "../theme";
@@ -18,12 +19,12 @@ import { FLOOR, fit, lines } from "./layout";
 export type S = Extract<ShotData, { type: "scene" }>;
 export type V3 = [number, number, number];
 
-export const STAGE = "#0B0A09";
+export const STAGE = NIGHT.base;
 export const COPPER = "#E08A4E";
 export const SILVER = "#C9CCD1";
-export const DIM = "#2B2825";
-export const ACCENT = "#FF9A5A";
-export const WHITE = "#FBF7EF";
+export const DIM = "#33241C";
+export const ACCENT = NIGHT.signal;
+export const WHITE = NIGHT.type;
 
 export const R = 0.5;
 export const H = 0.115;
@@ -90,16 +91,17 @@ const Rig: React.FC<{ cam: V3; aim: V3; env: number }> = ({ cam, aim, env }) => 
 const FOV = 32;
 export const Set: React.FC<{ cam: V3; aim: V3; env?: number; fog?: [number, number]; spot?: V3; spotPower?: number; children: React.ReactNode }> = ({ cam, aim, env = 0.42, fog = [11, 21], spot = [-3, 9, 5], spotPower = 420, children }) => {
   const { tone } = useShot();
+  const ground = `#${new Color(TONES[tone ?? "ember"].paper).multiplyScalar(0.52).getHexString()}`; // the lamp brings it back up to the paper's own colour
   return (
   <ThreeCanvas width={1920} height={1080} camera={{ position: cam, fov: FOV, near: 0.1, far: 120 }} shadows="percentage">
-    <color attach="background" args={[STAGE]} />
-    <fog attach="fog" args={[STAGE, ...fog]} />
+    <color attach="background" args={[ground]} />
+    <fog attach="fog" args={[ground, ...fog]} />
     <Rig cam={cam} aim={aim} env={env} />
     <spotLight position={spot} angle={0.62} penumbra={0.9} intensity={spotPower} color="#FFE9CF" castShadow shadow-mapSize-width={4096} shadow-mapSize-height={4096} shadow-bias={-0.0004} shadow-radius={6} />
-    <directionalLight position={[5, 3.2, -8]} intensity={1.1} color={TONES[tone ?? "ember"].fill} />
+    <directionalLight position={[5, 3.2, -8]} intensity={1.1} color="#FFE9CF" />
     <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
       <planeGeometry args={[160, 160]} />
-      <meshStandardMaterial color="#141210" roughness={0.78} metalness={0} envMapIntensity={0.25} />
+      <meshStandardMaterial color={ground} roughness={0.96} metalness={0} envMapIntensity={0.5} />
     </mesh>
     {children}
   </ThreeCanvas>

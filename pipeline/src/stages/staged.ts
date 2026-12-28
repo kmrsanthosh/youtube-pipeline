@@ -311,7 +311,7 @@ export function sceneMaker(ctx: StageContext, bin: Bin, given?: Studio) {
           label: `scenes3d.judge ${item.id} ${round + 1}`,
           system: loadPrompt(ctx.root, "scene-judge").text,
           input: [
-            { type: "text", text: `${last > 1 ? `One held moment that the camera moves through in ${(last / item.opts.fps).toFixed(1)} seconds: near the start, the middle, near the end.` : "One picture, for a thumbnail."}` },
+            { type: "text", text: `${last > 1 ? `One shot with its directed camera and action lasting in ${(last / item.opts.fps).toFixed(1)} seconds: near the start, the middle, near the end.` : "One picture, for a thumbnail."}` },
             ...(await Promise.all(stills.map((f) => jpeg(path.join(dir, `still_${f}.png`), 960)))),
             { type: "text", text: `Only now, what it is for:\n${item.about}\n\nThe description it was built from:\n${JSON.stringify(staged)}\n\nThe models in it: ${modelled(staged).map((t) => `${t.id} = ${known.get(thingKey(t))?.model.name ?? "left out, none was found"}`).join("; ") || "none"}${staged.things.some(ownProp) ? `\nMade by the engine itself: ${staged.things.filter(ownProp).map((t) => t.id).join(", ")}` : ""}${standIns(staged)}\n\nWhat the engine measured:\n${findings.map((f) => `- ${f.what}: ${f.why}`).join("\n") || "- no faults"}` },
           ],

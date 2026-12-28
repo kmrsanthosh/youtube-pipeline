@@ -1,6 +1,6 @@
 // The pictures of a Short. Each one fills the whole phone: there is no frame, no box and no empty ground.
 // Flat pictures are cut to their subject and the camera moves over them; a map is a fall from space; a
-// page lies under the lamp, so close that the marked words fill the width; amounts are columns of light.
+// pages and comparison bars use the same paper and ink as the long-form film.
 import { geoMercator, geoPath, type GeoPermissibleObjects } from "d3-geo";
 import React, { useMemo } from "react";
 import { AbsoluteFill, Freeze, Img, OffthreadVideo, interpolate, staticFile, useCurrentFrame } from "remotion";
@@ -9,8 +9,10 @@ import type { GeometryCollection, Topology } from "topojson-specification";
 import usAtlas from "us-atlas/states-10m.json";
 import worldAtlas from "world-atlas/countries-50m.json";
 import { cover, place } from "../framing";
+import { Cut } from "../cut";
+import { MARKER_STROKE, PAPERS, PRINT, NIGHT } from "../palette";
 import { Graded, ON_PAPER, Room, TONES, alpha, type Tone } from "../room";
-import { TEX, ease, easeInOut, sway } from "../stage";
+import { PaperField, TEX, ease, easeInOut, sway } from "../stage";
 import { sans, serif } from "../theme";
 import { fit } from "./layout";
 import { GRADE } from "./PictureShots";
@@ -20,8 +22,8 @@ export const TALL = { w: 1080, h: 1920 };
 export const SAFE = { top: 236, bottom: 1540, side: 70 };
 /** The middle of the caption line, about three quarters of the way down. */
 export const CAPTION_Y = 1420;
-export const LIGHT = "#F8F1E4";
-export const ACCENT = "#FF8B47";
+export const LIGHT = NIGHT.type;
+export const ACCENT = NIGHT.signal;
 
 export type TallMove = "in" | "out" | "left" | "right" | "up" | "down";
 export interface TallPlace {
@@ -96,7 +98,7 @@ const Flat: React.FC<{ info: Info; aspect: number; focus: { x: number; y: number
   // The subject stands in the upper middle, clear of the caption.
   const p = place(aspect, focus, { x: 0.5 + m.dx, y: 0.44 + m.dy, z: m.z }, TALL.w, TALL.h);
   return (
-    <AbsoluteFill style={{ background: "#120E0A", overflow: "hidden" }}>
+    <AbsoluteFill style={{ background: PRINT.ink, overflow: "hidden" }}>
       {children({ position: "absolute", left: 0, top: 0, width: c.w, height: c.h, maxWidth: "none", objectFit: "cover", filter: `${GRADE} ${heldDown(k, 0.46)}`.trim(), transformOrigin: "0 0", transform: `translate(${p.left}px, ${p.top}px) scale(${p.z})` })}
       <Graded tone={info.tone} strength={1 + 0.2 * k} />
     </AbsoluteFill>
@@ -116,7 +118,7 @@ export const Tall: React.FC<{ picture: TallPicture; info: Info }> = ({ picture: 
   switch (p.kind) {
     case "scene":
       return (
-        <AbsoluteFill style={{ background: "#0B0B0C", overflow: "hidden" }}>
+        <AbsoluteFill style={{ background: PRINT.ink, overflow: "hidden" }}>
           <Clip src={p.src} frames={p.frames} dur={info.dur} back={info.back} style={{ filter: heldDown(heldBy(info, f), 0.55) || undefined }} />
         </AbsoluteFill>
       );
@@ -171,8 +173,12 @@ const FallMap: React.FC<{ d: Extract<TallPicture, { kind: "map" }>; info: Info }
   const lights = ease(f, 2, 20);
   const pts = d.places.map((p) => at(p.lon, p.lat));
   const key = TONES[tone].key;
+  // Seen from space it is a photograph; without one it is the film's own map, cut from paper.
+  const drawn = !d.layers.length;
+  const dot = drawn ? PRINT.red : ACCENT;
   return (
-    <AbsoluteFill style={{ background: "#070A0C", overflow: "hidden", perspective: 1700 }}>
+    <AbsoluteFill style={{ background: drawn ? PRINT.paper : "#100B08", overflow: "hidden", perspective: 1700 }}>
+      {drawn ? <PaperField /> : null}
       <AbsoluteFill style={{ transform: `rotateX(${tilt}deg) scale(${1.32 - 0.24 * down}) rotateZ(${(1 - down) * (info.move === "left" ? -5 : 5)}deg)`, transformOrigin: `50% ${(MID / TALL.h) * 100}%` }}>
         <AbsoluteFill style={{ filter: "contrast(1.2) saturate(0.58) brightness(0.74)" }}>
           {d.layers.map((l, i) => {
@@ -188,12 +194,23 @@ const FallMap: React.FC<{ d: Extract<TallPicture, { kind: "map" }>; info: Info }
         </AbsoluteFill>
         <svg width={TALL.w} height={TALL.h} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
           <g transform={`translate(${TALL.w / 2} ${MID}) scale(${k})`}>
-            {land ? <path d={land} fill="#2A2621" stroke="rgba(255,236,208,0.35)" strokeWidth={1.6} vectorEffect="non-scaling-stroke" /> : null}
-            {lit ? (
+            {land ? (
+              <>
+                <path d={land} transform="translate(5 8)" fill="rgba(70,44,18,0.30)" />
+                <path d={land} fill="none" stroke="#FFFDF6" strokeWidth={13} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+                <path d={land} fill="#DDC08C" stroke={PRINT.ink} strokeWidth={2.4} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+              </>
+            ) : null}
+            {lit && drawn ? (
+              <g opacity={lights}>
+                <path d={lit} transform="translate(7 12)" fill="rgba(60,34,12,0.42)" />
+                <path d={lit} fill={PAPERS.brick} stroke="#FFFDF6" strokeWidth={9} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+              </g>
+            ) : lit ? (
               <>
                 {/* Everything else goes dark, and the country's edge glows. */}
-                <path d={`M-9000 -9000H9000V9000H-9000Z ${lit}`} fillRule="evenodd" fill="rgba(4,6,8,0.56)" opacity={lights} />
-                <path d={lit} fill={alpha("#FF7A33", 0.10)} stroke="none" opacity={lights} />
+                <path d={`M-9000 -9000H9000V9000H-9000Z ${lit}`} fillRule="evenodd" fill="rgba(16,10,6,0.56)" opacity={lights} />
+                <path d={lit} fill={alpha(NIGHT.signal, 0.10)} stroke="none" opacity={lights} />
                 {[[30, 0.10], [15, 0.20], [4.5, 1]].map(([w, o]) => <path key={w} d={lit} fill="none" stroke={ACCENT} strokeWidth={w} strokeLinejoin="round" opacity={o! * lights} vectorEffect="non-scaling-stroke" />)}
               </>
             ) : null}
@@ -203,7 +220,7 @@ const FallMap: React.FC<{ d: Extract<TallPicture, { kind: "map" }>; info: Info }
             const go = easeInOut(f, (cues[i + 1] ?? 20) - 20, (cues[i + 1] ?? 20) + 4);
             const [mx, my] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.24];
             const line = `M${a[0]} ${a[1]} Q${mx} ${my} ${b[0]} ${b[1]}`;
-            return go > 0 ? [[22, 0.22], [7, 1]].map(([w, o]) => <path key={`${i}${w}`} d={line} pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - go} fill="none" stroke={ACCENT} strokeWidth={w} strokeLinecap="round" opacity={o} />) : null;
+            return go > 0 ? [[22, 0.22], [7, 1]].map(([w, o]) => <path key={`${i}${w}`} d={line} pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - go} fill="none" stroke={dot} strokeWidth={w} strokeLinecap="round" opacity={o} />) : null;
           })}
           {pts.map(([x, y], i) => {
             const on = ease(f, (cues[i] ?? 8) - 5, (cues[i] ?? 8) + 7);
@@ -211,29 +228,31 @@ const FallMap: React.FC<{ d: Extract<TallPicture, { kind: "map" }>; info: Info }
             const ring = ((f - (cues[i] ?? 8)) % 46) / 46;
             return (
               <g key={i} opacity={on}>
-                <circle cx={x} cy={y} r={22 + 92 * Math.max(0, ring)} fill="none" stroke={ACCENT} strokeWidth={4} opacity={0.75 * (1 - Math.max(0, ring))} />
-                <circle cx={x} cy={y} r={46} fill={alpha("#FF7A33", 0.28)} />
-                <circle cx={x} cy={y} r={17} fill={ACCENT} stroke="#FFE9D6" strokeWidth={5} />
+                <circle cx={x} cy={y} r={22 + 92 * Math.max(0, ring)} fill="none" stroke={dot} strokeWidth={4} opacity={0.75 * (1 - Math.max(0, ring))} />
+                <circle cx={x} cy={y} r={46} fill={alpha(dot, 0.28)} />
+                <circle cx={x} cy={y} r={17} fill={dot} stroke="#FFE9D6" strokeWidth={5} />
               </g>
             );
           })}
         </svg>
       </AbsoluteFill>
-      <AbsoluteFill style={{ background: `radial-gradient(ellipse 78% 58% at 50% ${(MID / TALL.h) * 100}%, transparent 38%, rgba(4,6,8,0.42) 74%, rgba(4,6,8,0.8) 100%)` }} />
-      <AbsoluteFill style={{ mixBlendMode: "soft-light", opacity: 0.35, background: `linear-gradient(168deg, ${key}, ${TONES[tone].fill})` }} />
+      {drawn ? null : <AbsoluteFill style={{ background: `radial-gradient(ellipse 78% 58% at 50% ${(MID / TALL.h) * 100}%, transparent 38%, rgba(16,10,6,0.42) 74%, rgba(16,10,6,0.8) 100%)` }} />}
+      <AbsoluteFill style={{ mixBlendMode: "soft-light", opacity: drawn ? 0 : 0.35, background: `linear-gradient(168deg, ${key}, ${TONES[tone].fill})` }} />
       {/* The names stand upright before the map, however it is tilted. */}
       {d.places.map((p, i) => {
         const on = ease(f, (cues[i] ?? 8) - 3, (cues[i] ?? 8) + 9);
         const size = fit(p.name, many ? 92 : 148, many ? 560 : 900, 0.54);
+        const tagW = Math.min(many ? 560 : 940, Math.max(p.name.length * size * 0.54, (p.label?.length ?? 0) * (many ? 22 : 27)) + 90);
         // Alone it stands large above its spot; two or three stand beside theirs.
         const [x, y] = pts[i]!;
         const left = many ? Math.max(SAFE.side, Math.min(TALL.w - SAFE.side - 560, x - 280)) : 90;
         const above = many ? (i === spot ? y < 760 : y < 960) : true;
         const top = many ? Math.max(SAFE.top, Math.min(SAFE.bottom - 330, above ? y - 210 : y + 74)) : SAFE.top + 70;
         return on > 0 ? (
-          <div key={i} style={{ position: "absolute", left, width: many ? 560 : 900, top, textAlign: "center", opacity: on, transform: `translateY(${(1 - on) * 22}px)`, color: LIGHT, textShadow: SHADOW }}>
-            <div style={{ fontFamily: serif, fontWeight: 600, fontSize: size, lineHeight: 1, letterSpacing: "-0.01em" }}>{p.name}</div>
-            {p.label ? <div style={{ fontFamily: sans, fontWeight: 500, fontSize: many ? 40 : 50, lineHeight: 1.15, marginTop: 12, color: "#F1DEC4" }}>{p.label}</div> : null}
+          <div key={i} style={{ position: "absolute", left, width: many ? 560 : 900, top, textAlign: "center", opacity: on, transform: `translateY(${(1 - on) * 22}px)`, color: drawn ? PRINT.ink : LIGHT, textShadow: drawn ? undefined : SHADOW }}>
+            {drawn ? <Cut x={(many ? 280 : 450) - tagW / 2} y={-30} w={tagW} h={size + 58 + (p.label ? 70 : 0)} seed={`${info.id}n${i}`} level={2} tilt={i % 2 ? 1 : -1.2} /> : null}
+            <div style={{ position: "relative", fontFamily: serif, fontWeight: 600, fontSize: size, lineHeight: 1, letterSpacing: "-0.01em" }}>{p.name}</div>
+            {p.label ? <div style={{ fontFamily: sans, fontWeight: 500, fontSize: many ? 40 : 50, lineHeight: 1.15, marginTop: 12, position: "relative", color: drawn ? PRINT.graphite : "#F1DEC4" }}>{p.label}</div> : null}
           </div>
         ) : null;
       })}
@@ -253,26 +272,26 @@ const ClosePaper: React.FC<{ d: Extract<TallPicture, { kind: "paper" }>; info: I
   const size = L > 70 ? 82 : L > 40 ? 98 : 116;
   const side = info.move === "left" ? -1 : 1;
   return (
-    <AbsoluteFill style={{ background: "#0A0806", overflow: "hidden", perspective: 1500 }}>
-      <div style={{ ...ON_PAPER, position: "absolute", left: -190, top: -260, width: 1460, height: 2440, transformOrigin: "50% 46%", transform: `rotateX(${20 - 11 * t}deg) rotateZ(${side * (-5.5 + 2 * t)}deg) scale(${1 + 0.11 * t}) translateY(${24 - 48 * t}px)`, backgroundColor: "#F7F0E1", backgroundImage: TEX.paper, backgroundSize: "900px 900px", backgroundBlendMode: "multiply" }}>
-        <div style={{ position: "absolute", left: 290, width: 900, top: 520, fontFamily: sans, fontWeight: 600, fontSize: 36, lineHeight: 1.2, letterSpacing: "0.02em", color: "#6A6256", borderBottom: "3px solid #8C8375", paddingBottom: 18 }}>{d.title}</div>
-        <div className="prose" style={{ position: "absolute", left: 290, width: 900, top: 660, height: 860, display: "flex", alignItems: "center", fontFamily: serif, fontSize: size, lineHeight: 1.24, color: "#9B9282" }}>
+    <AbsoluteFill style={{ background: PRINT.desk, overflow: "hidden", perspective: 1500 }}>
+      <div style={{ ...ON_PAPER, position: "absolute", left: -190, top: -260, width: 1460, height: 2440, transformOrigin: "50% 46%", transform: `rotateX(${20 - 11 * t}deg) rotateZ(${side * (-5.5 + 2 * t)}deg) scale(${1 + 0.11 * t}) translateY(${24 - 48 * t}px)`, backgroundColor: PRINT.sheet, backgroundImage: TEX.paper, backgroundSize: "900px 900px", backgroundBlendMode: "multiply" }}>
+        <div style={{ position: "absolute", left: 290, width: 900, top: 520, fontFamily: sans, fontWeight: 600, fontSize: 36, lineHeight: 1.2, letterSpacing: "0.02em", color: PRINT.graphite, borderBottom: "3px solid #A08C6E", paddingBottom: 18 }}>{d.title}</div>
+        <div className="prose" style={{ position: "absolute", left: 290, width: 900, top: 660, height: 860, display: "flex", alignItems: "center", fontFamily: serif, fontSize: size, lineHeight: 1.24, color: PRINT.graphite }}>
           <div>
             {d.before ? `…${d.before} ` : ""}
-            <span style={{ backgroundImage: "linear-gradient(177deg, transparent 7%, rgba(255,150,64,0.92) 12%, rgba(255,138,52,0.86) 86%, transparent 93%)", backgroundRepeat: "no-repeat", backgroundSize: `${sweep * 100}% 100%`, fontWeight: 600, color: "#1C1B19", padding: "2px 6px", margin: "0 -6px" }}>{d.words}</span>
+            <span style={{ backgroundImage: MARKER_STROKE, backgroundRepeat: "no-repeat", backgroundSize: `${sweep * 100}% 100%`, fontWeight: 600, color: PRINT.ink, padding: "2px 6px", margin: "0 -6px" }}>{d.words}</span>
             {/^[.,;:!?)\]]/.test(d.after) ? "" : " "}{d.after ? `${d.after}…` : ""}
           </div>
         </div>
       </div>
       {/* The lamp on it, and the far and the near edge out of focus. */}
-      <AbsoluteFill style={{ mixBlendMode: "multiply", background: "radial-gradient(ellipse 74% 46% at 50% 46%, #FFF8EC 0%, #F6E3C4 40%, #A98556 70%, #2C1E12 100%)" }} />
+      <AbsoluteFill style={{ mixBlendMode: "multiply", background: "radial-gradient(ellipse 74% 46% at 50% 46%, #FFFFFF 0%, #FFFFFF 40%, #F6EBD8 70%, #C9B08C 100%)" }} />
       {["bottom", "top"].map((to) => <AbsoluteFill key={to} style={{ backdropFilter: "blur(8px)", maskImage: `linear-gradient(to ${to}, #000 4%, transparent 22%)`, WebkitMaskImage: `linear-gradient(to ${to}, #000 4%, transparent 22%)` }} />)}
       <AbsoluteFill style={{ background: "linear-gradient(0deg, rgba(8,6,4,0.86) 12%, rgba(8,6,4,0.5) 27%, transparent 40%)" }} />
     </AbsoluteFill>
   );
 };
 
-// ---- amounts as columns of light -----------------------------------------------------------------
+// ---- amounts on paper -----------------------------------------------------------------
 const Columns: React.FC<{ d: Extract<TallPicture, { kind: "compare" }>; info: Info }> = ({ d, info }) => {
   const f = useCurrentFrame();
   const n = d.bars.length;
@@ -286,7 +305,7 @@ const Columns: React.FC<{ d: Extract<TallPicture, { kind: "compare" }>; info: In
   const t = t01(f, info.dur);
   return (
     <AbsoluteFill style={{ overflow: "hidden", perspective: 1500 }}>
-      <Room tone={info.tone} seed={info.id} width={TALL.w} height={TALL.h} />
+      <PaperField />
       <AbsoluteFill style={{ transform: `rotateY(${(0.5 - t) * 13}deg) scale(${1 + 0.07 * t})`, transformOrigin: "50% 50%" }}>
         {d.bars.map((b, i) => {
           const at = info.cues[i] ?? 8;
@@ -294,16 +313,13 @@ const Columns: React.FC<{ d: Extract<TallPicture, { kind: "compare" }>; info: In
           const h = Math.max(6, (b.value / top) * tall) * up;
           const hot = i === (n === 2 ? n - 1 : best);
           const x = side + slot * i + (slot - wide) / 2;
-          const color = hot ? ["#FFB27A", "#E8602A", "#7A2A0C"] : ["#C9D6DF", "#6E8799", "#27343E"];
+          const color = hot ? PRINT.red : PRINT.blue;
           const size = Math.min(150, fit(b.display, 150, slot - 24, 0.56));
           return (
             <React.Fragment key={i}>
-              <div style={{ position: "absolute", left: x - 90, top: foot - h - 60, width: wide + 180, height: h + 160, opacity: up * (hot ? 0.55 : 0.25), background: `radial-gradient(ellipse 50% 50% at 50% 50%, ${alpha(color[1]!, 0.8)}, transparent 100%)` }} />
-              <div style={{ position: "absolute", left: x, top: foot - h, width: wide, height: h, background: `linear-gradient(180deg, ${color[0]} 0%, ${color[1]} 12%, ${color[2]} 100%)`, boxShadow: `inset 14px 0 26px rgba(255,255,255,0.16), inset -22px 0 34px rgba(0,0,0,0.42)` }} />
-              <div style={{ position: "absolute", left: x, top: foot - h - 16, width: wide, height: 20, background: color[0], transform: "skewX(-38deg) translateX(8px)", opacity: 0.85 * up }} />
-              <div style={{ position: "absolute", left: x, top: foot, width: wide, height: Math.min(h, 230), background: `linear-gradient(180deg, ${alpha(color[1]!, 0.34)}, transparent)` }} />
-              <div style={{ position: "absolute", left: side + slot * i, width: slot, top: foot - h - 40 - size, textAlign: "center", fontFamily: serif, fontWeight: 600, fontSize: size, lineHeight: 1, letterSpacing: "-0.02em", color: hot ? ACCENT : LIGHT, opacity: ease(f, at - 2, at + 6), textShadow: SHADOW, whiteSpace: "nowrap" }}>{b.display}</div>
-              <div style={{ position: "absolute", left: side + slot * i + 8, width: slot - 16, top: foot + 26, textAlign: "center", fontFamily: sans, fontWeight: 600, fontSize: n === 2 ? 50 : 40, lineHeight: 1.12, color: LIGHT, opacity: ease(f, at - 2, at + 8), textShadow: SHADOW }}>{b.label}</div>
+              <Cut x={x} y={foot - h} w={wide} h={h} seed={`${info.id}b${i}`} color={color} level={2} crease={0.5} />
+              <div style={{ position: "absolute", left: side + slot * i, width: slot, top: foot - h - 40 - size, textAlign: "center", fontFamily: serif, fontWeight: 600, fontSize: size, lineHeight: 1, letterSpacing: "-0.02em", color, opacity: ease(f, at - 2, at + 6), whiteSpace: "nowrap" }}>{b.display}</div>
+              <div style={{ position: "absolute", left: side + slot * i + 8, width: slot - 16, top: foot + 26, textAlign: "center", fontFamily: sans, fontWeight: 600, fontSize: n === 2 ? 50 : 40, lineHeight: 1.12, color: PRINT.ink, opacity: ease(f, at - 2, at + 8) }}>{b.label}</div>
             </React.Fragment>
           );
         })}

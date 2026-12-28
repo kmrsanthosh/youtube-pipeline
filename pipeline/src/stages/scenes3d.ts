@@ -20,6 +20,7 @@ import { studioHash, type Studio } from "../adapters/scene-studio";
 import { TimingsSchema, type LedgerEntry, type Staged } from "../schemas";
 import { forgetModels, modelCredits, sceneLabel, sceneMaker, type SceneItem } from "./staged";
 import { cuesOf, lead } from "../../render/timing";
+import { writeAnimatic } from "../core/animatic";
 import { buildRenderProps, directionHash } from "./render";
 
 export const ownClip = (id: string, file: string, source: string, clip: string, today: string): LedgerEntry => ({
@@ -48,19 +49,22 @@ export const makeScenes3dStage = (studio: Studio | null = null): Stage => ({
       store.writeJson(SCENES, scenes);
       return { status: "done" as const, message };
     };
+    const planned = store.read("shots.json", ShotsFile).shots;
+    const edit = planned.some(s => s.direction) ? buildRenderProps(ctx, { planned: true }) : null;
+    if (edit) writeAnimatic(store, planned, edit.props, edit.publicFiles);
     if (!config.blender.enabled) return finish("Blender off (blender.enabled in config.yaml); 3D shots use Remotion");
     const bin = studio ? { command: "none", detached: false } : findBlender(config.blender.command);
     if (!bin) return finish("Blender not found; 3D shots use Remotion (set blender.command in config.yaml)");
 
     // The same direction the render uses: when each bar is named, and how the shot arrives and leaves.
-    const { shots } = buildRenderProps(ctx, { planned: true }).props;
+    const { shots } = (edit ?? buildRenderProps(ctx, { planned: true })).props;
     const wanted = shots
       .map((s, i) => ({ s, next: shots[i + 1]?.enter }))
       .filter((x) => x.s.data.type === "scene3d")
       .slice(0, config.blender.maxShots);
     // The plan kept to the number for the length it expected; the voice may come out a little shorter.
     const { most } = sceneBudget(config.blender.maxScenes, store.read("voice/timings.json", TimingsSchema).durationMs / 1000);
-    const staged = store.read("shots.json", ShotsFile).shots.filter((s) => s.type === "staged" && s.staged).slice(0, most && most + 1);
+    const staged = planned.filter((s) => s.type === "staged" && s.staged).slice(0, most && most + 1);
     if (!wanted.length && !staged.length) return finish("no 3D shots in this video");
     const parts = wanted.length + staged.length;
 
@@ -127,17 +131,25 @@ export const makeScenes3dStage = (studio: Studio | null = null): Stage => ({
 
     const words = store.read("voice/timings.json", TimingsSchema).words;
     const height = config.blender.sceneHeight;
+    const sets = new Map<string, Staged>();
     const items = staged.flatMap((shot): SceneItem[] => {
       const at = shots.findIndex((x) => x.id === shot.id);
       const on = shots[at];
       if (!on) return [];
       const next = shots[at + 1]?.enter;
+      const id = shot.direction?.set;
+      const stage = shot.staged!;
+      const original = id && sets.get(id);
+      // Reuse room geometry, while leaving the subject and camera free to change.
+      const same = original && original.place === stage.place && original.room?.name === stage.room?.name;
+      const dressed = same && original.room ? { ...stage, room: original.room } : stage;
+      if (id && !original) sets.set(id, stage);
       const [from, to] = [(on.startFrame / config.render.fps) * 1000, ((on.startFrame + on.durationInFrames) / config.render.fps) * 1000];
       return [{
         id: shot.id,
-        staged: shot.staged!,
-        about: `Heard over it: "${words.filter((w) => w.startMs >= from && w.startMs < to).map((w) => w.text).join(" ")}"`,
-        opts: { frames: lead(on.enter) + on.durationInFrames + (next ? next.frames - lead(next) : 0) + 6, fps: config.render.fps, width: Math.round((height * 16) / 9), height, seed: tableau(store.id, shot.staged!) },
+        staged: dressed,
+        about: `${shot.direction?.reveal ?? ""} Heard over it: "${words.filter((w) => w.startMs >= from && w.startMs < to).map((w) => w.text).join(" ")}"`,
+        opts: { frames: lead(on.enter) + on.durationInFrames + (next ? next.frames - lead(next) : 0) + 6, fps: config.render.fps, width: Math.round((height * 16) / 9), height, seed: id ? parseInt(sha256(JSON.stringify([store.id, id])).slice(0,6),16) : tableau(store.id, dressed) },
       }];
     });
     const today = new Date().toISOString().slice(0, 10);

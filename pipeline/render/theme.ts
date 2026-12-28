@@ -1,5 +1,4 @@
-// The house type and colours. Ink colours are variables: the same words are ink on real paper and light in the
-// dark room (render/room.tsx), and what they lie on decides which. Used on their own they are ink.
+import { PRINT, NIGHT } from "./palette";
 import { loadFont as loadNewsreader } from "@remotion/google-fonts/Newsreader";
 import { loadFont as loadPlexSans } from "@remotion/google-fonts/IBMPlexSans";
 import { loadFont as loadPlexMono } from "@remotion/google-fonts/IBMPlexMono";
@@ -14,26 +13,23 @@ export const mono = plexMono.fontFamily;
 export const fontsLoaded = Promise.all([newsreader, plexSans, plexMono].map((f) => f.waitUntilDone()));
 
 export const C = {
-  paper: "#EFE8DB",
-  /** The desk top under the sheets: nearly black, so paper is the bright thing in the frame and the 3D scenes sit in the same room. */
-  desktop: "#241D16",
-  /** The same desk in the evening. */
-  night: "#1B1510",
-  desk: "#E2D8C6",
-  sheet: "#FBF8F2",
-  ink: "var(--ink, #1C1B19)",
-  graphite: "var(--graphite, #615C54)",
-  signal: "var(--signal, #C2410C)",
-  slate: "var(--slate, #64819A)",
-  /** The edge kept clear round words that cross a line, the rule between rows, a plain bar, the inside of a ring. */
-  halo: "var(--halo, #FCFAF3)",
-  rule: "var(--rule, rgba(97,92,84,0.45))",
-  bar: "var(--bar, #7F8E9A)",
-  dot: "var(--dot, #FDFAF4)",
-  wash: "var(--wash, rgba(194,65,12,0.13))",
-  cell: "var(--cell, rgba(255,255,255,0.5))",
-  peach: "#F6C7A3",
-  stamp: "#4A5A68",
+  paper: PRINT.paper,
+  desktop: PRINT.desk,
+  night: NIGHT.base,
+  desk: PRINT.desk,
+  sheet: PRINT.sheet,
+  ink: `var(--ink, ${PRINT.ink})`,
+  graphite: `var(--graphite, ${PRINT.graphite})`,
+  signal: `var(--signal, ${PRINT.red})`,
+  slate: `var(--slate, ${PRINT.blue})`,
+  halo: `var(--halo, ${PRINT.paper})`,
+  rule: `var(--rule, ${PRINT.rule})`,
+  bar: `var(--bar, ${PRINT.bar})`,
+  dot: `var(--dot, ${PRINT.sheet})`,
+  wash: "var(--wash, #F4C23F66)",
+  cell: "var(--cell, #FFFFFFB0)",
+  peach: "#FFC4AE",
+  stamp: PRINT.graphite,
 };
 
 /** Minimum on-screen label size at 1080p, so text reads on a TV across the room. */

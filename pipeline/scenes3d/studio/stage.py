@@ -708,10 +708,11 @@ def _shoot(s, spec, things, st, room, indoors):
     near = centre + (eye - centre).normalized() * min(dist * 0.2, 0.3 * min(size)) if objs else centre
     if of_people and who:  # the eyes are sharp, whatever else is
         near = min(who, key=lambda p: (p.head() - eye).length).eye_focus(eye)
-    pulls = [(0, near), (0.40, near), (0.6, to.centre()), (1, to.centre())] if to else [(i / max(1, len(route) - 1), near + p) for i, p in enumerate(route)]
+    arrival = min(0.90, max(0.25, c.get("focusAt") or 0.6))
+    pulls = [(0, near), (arrival - 0.2, near), (arrival, to.centre()), (1, to.centre())] if to else [(i / max(1, len(route) - 1), near + p) for i, p in enumerate(route)]
     if len(pulls) == 1:
         pulls.append((1.0, pulls[0][1]))
-    camera.path(s.cam, pts, aims, s.frames, focus=pulls, ease="drift", roll=roll, breathe=0.5 * dist / 10 if spec.get("place") == "air" else 0)
+    camera.path(s.cam, pts, aims, s.frames, focus=pulls, ease=c.get("easing") or ("settle" if move in ("descend", "reveal") else "drift"), roll=roll, breathe=0.5 * dist / 10 if spec.get("place") == "air" else 0)
     if to:
         s.cam.data.dof.aperture_fstop = min(s.cam.data.dof.aperture_fstop, 2.0)
     s.near = max(0.02, min(0.12, dist * 0.04))
@@ -979,6 +980,9 @@ def _lay_out(objs, spec, thing, aspect):
 
 
 def scene(s, spec):
+    if spec.get("place") == "assembly":
+        from . import assembly
+        return assembly.build(s, spec)
     r = rng(spec.get("seed", 0), "stage")
     place = spec.get("place", "studio")
     st, home, room = _place(s, spec)

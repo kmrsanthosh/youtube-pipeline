@@ -100,7 +100,7 @@ const LONGEST_MERGED = 14;
 const weigh = (ps: { severity: Severity }[] | undefined) => (ps ?? []).reduce((n, p) => n + (p.severity === "block" ? 10 : 1), 0);
 const blocks = (ps: PictureProblem[] | undefined) => (ps ?? []).filter((p) => p.severity === "block");
 /** What a viewer sees of a shot, to tell which ones a repair changed. */
-const looks = (s: RenderProps["shots"][number]) => JSON.stringify([s.heading, s.note, s.sourceTag, s.durationInFrames, s.data]);
+const looks = (s: RenderProps["shots"][number]) => JSON.stringify([s.heading, s.note, s.sourceTag, s.durationInFrames, s.data, s.direction, s.comparison, s.transfer, s.tone]);
 
 export async function repairPictures(
   ctx: StageContext,
@@ -135,6 +135,13 @@ export async function repairPictures(
     const after = buildRenderProps(ctx).props;
     const was = new Map(view.shots.map((s) => [s.id, looks(s)]));
     const changed = new Set(after.shots.filter((s) => s.data.type !== "chapter" && was.get(s.id) !== looks(s)).map((s) => s.id));
+    // A changed beat may alter the apparent meaning of the adjacent views. Review both joins.
+    for (const [i,s] of after.shots.entries()) {
+      if (!s.direction || !plans.has(base(s.id))) continue;
+      for (const neighbor of [after.shots[i-1], after.shots[i+1]]) {
+        if (neighbor?.direction?.sequence === s.direction.sequence) changed.add(neighbor.id);
+      }
+    }
     let seen: Awaited<ReturnType<Look>>;
     try {
       seen = await o.look(changed, `${o.dir}/round-${round}`);
@@ -150,6 +157,18 @@ export async function repairPictures(
     for (const [id, plan] of plans) {
       const start = view.shots.find((s) => base(s.id) === id)?.startFrame ?? 0;
       const goes = plan.fix.drop === true;
+      const original = view.shots.find(s => s.id === id);
+      const replacement = after.shots.find(s => s.id === id);
+      const affected = after.shots.filter((s, i, all) => original?.direction && s.direction?.sequence === original.direction.sequence &&
+        (all[i-1]?.id === id || all[i+1]?.id === id));
+      const breaksNeighbor = affected.some(s => !plans.has(s.id) && (unseen.has(s.id) ||
+        blocks(found.get(s.id)).length > blocks(now.get(s.id)).length));
+      if (breaksNeighbor || (original?.comparison && !replacement?.comparison) ||
+          (original?.transfer && !replacement?.transfer) ||
+          (original?.direction?.intent === "prove" && original.data.type === "document" && replacement?.data.type !== "document")) {
+        tried.set(id, [...(tried.get(id) ?? []), "This would discard the evidence or break a connected comparison"]);
+        continue;
+      }
       let gain = weigh(now.get(id)) - (goes ? 0 : weigh(found.get(id)));
       if (!goes && (!touched.has(id) || unseen.has(id))) gain = 0;
       // The shot that runs on in its place has to suit the words too.
@@ -315,6 +334,7 @@ function repairKit(ctx: StageContext, sources: Sources) {
         `Shot ${id} at ${mmss(at.atMs)}, on screen for ${at.seconds.toFixed(1)}s, in paragraph ${s.paragraph}.`,
         `The paragraph: "${script.paragraphs.find((p) => p.id === s.paragraph)?.text ?? ""}"`,
         `Heard over this shot: "${at.narration}"`,
+        ...(s.direction ? [`Preserve this sequence, visible change, and the order of its subjects: ${JSON.stringify(s.direction)}`] : []),
         `Before it: ${beside(shots[i - 1])}. After it: ${beside(shots[i + 1])}.`,
         `The shot now: ${JSON.stringify(slim(s))}`,
         `What the checker says:\n${now.get(id)!.map((p) => `- [${p.severity}] ${p.problem}`).join("\n")}`,

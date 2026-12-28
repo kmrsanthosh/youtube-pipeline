@@ -2,7 +2,8 @@
 //
 // What the edits we studied agree on (research_notes/editing-craft-study.md):
 //  - Inside a thought, cut hard, a few frames before the word that names the new picture. A dissolve
-//    says time has passed or a thought has ended, so it is kept for breaths, beats and chapters.
+//    says time has passed, so it is kept for breaths; where a thought ends, and between chapters, a new sheet
+//    of paper is torn across the frame.
 //  - Compare both sides. The subject of the new picture starts where the eye already is, and the camera
 //    keeps drifting the same way at the same speed. The drift turns round only at a breath.
 //  - A list has a steady beat, and its last picture holds.
@@ -11,6 +12,7 @@
 import { cuesOf, GROW, CUT, lead, noteFrame } from "../render/timing";
 import { seen, zoomFor } from "../render/framing";
 import { flowLayout } from "../render/shots/layout";
+import { onPaper } from "../render/palette";
 import { rand } from "../render/seed";
 import type { Enter, Framing, JoinReason, RenderShot, View } from "../render/types";
 
@@ -45,11 +47,11 @@ const isFull = (s: Cut) => s.data.type === "photo" && (s.data.treatment ?? "full
 export const backdropOf = (s: Cut) => ("backdrop" in s.data ? (s.data.backdrop ?? null) : null);
 const pictureOf = (s: Cut) => (s.data.type === "photo" ? s.data.src : (backdropOf(s)?.src ?? null));
 
-/** How bright a shot is at a glance: real paper under the lamp, then pictures; everything drawn in light stands in the dark. */
+/** Paper is the brightest surface, with archive pictures between it and the night stage. */
 function glare(s: Cut): number {
+  if (s.comparison || onPaper(s.data)) return 2;
   const t = s.data.type;
-  if (t === "document" || t === "doodle") return 2;
-  return isPicture(s) || t === "zoom" ? 1 : 0;
+  return t === "photo" || t === "footage" || t === "zoom" || t === "pricetag" ? 1 : 0;
 }
 
 /** Runs of at least three quick pictures inside one paragraph: a list, said and shown one by one. Index of each shot's run, or -1. */
@@ -81,14 +83,15 @@ function breathOf(shot: Cut, words: CutWord[]): "beat" | "breath" | null {
   return now.beat !== before.beat ? "beat" : "breath";
 }
 
-/** Words and drawings in the dark room, or paper on the table: no picture or stage behind them that fills the frame. */
-const onDesk = (s: Cut): boolean => !isPicture(s) && !backdropOf(s) && !["scene", "scene3d", "zoom", "map", "pricetag"].includes(s.data.type) && !("photo" in s.data && s.data.photo);
+/** Leave unprinted stock between two pages of text during a long dissolve. */
+const onDesk = (s: Cut): boolean => glare(s) === 2;
 
 /** How every shot arrives, and why. */
 export function planJoins(shots: Cut[], words: CutWord[], fps: number, wishes: Record<string, CutWish> = {}, openingSec = 30): Enter[] {
   const breaths = shots.map((s) => breathOf(s, words));
   const runs = listRuns(shots, fps, (i) => breaths[i] !== null);
   let flashed = false;
+  let beats = 0;
   return shots.map((s, i): Enter => {
     const prev = shots[i - 1];
     if (!prev) return { ...CUT, why: "open" };
@@ -102,21 +105,25 @@ export function planJoins(shots: Cut[], words: CutWord[], fps: number, wishes: R
     const wish = wishes[s.id];
 
     if (s.data.type === "chapter" || prev.data.type === "chapter") {
-      const down = fade(26, "chapter"); // down to black, and up again in the next chapter's light
-      return down.kind === "fade" ? { ...down, dip: true, bare: undefined } : down;
+      // The next chapter's coloured sheet is drawn over the last picture, and its first picture over that sheet.
+      const n = Math.min(20, room);
+      return n < 6 ? { ...CUT, why: "chapter" } : { kind: "tear", dir: s.data.type === "chapter" ? [1, 0] : [0, 1], frames: n, why: "chapter" };
     }
     if (pictureOf(s) && pictureOf(s) === pictureOf(prev)) return fade(10, "same"); // the lights go down behind the type
     if (wish?.arrives === "flash" && s.data.type === "photo" && !flashed && s.durationInFrames >= 1.5 * fps) {
       flashed = true;
       return { kind: "flash", dir: [0, 0], frames: 7, why: "flash" };
     }
-    if (wish?.arrives === "match" && isFull(s) && (isFull(prev) || backdropOf(prev))) return cut("match");
+    if (wish?.arrives === "match" && isFull(s) && (isFull(prev) || backdropOf(prev) || prev.data.type === "staged")) return cut("match");
     if (wish?.returnsTo) return fade(16, "return");
     if (runs[i]! >= 0 && runs[i] === runs[i - 1]) return cut("list");
-    if (breaths[i] === "beat") return fade(18, "beat");
+    if (breaths[i] === "beat") {
+      const n = Math.min(18, room);
+      return n < 8 ? fade(18, "beat") : { kind: "tear", dir: [beats++ % 2 ? -1 : 1, 0], frames: n, why: "beat" };
+    }
     // The opening is quick and sure of itself: it breathes only between beats.
     if (breaths[i] === "breath" && s.startFrame >= openingSec * fps) return fade(isPicture(s) && isPicture(prev) ? 10 : 13, "breath");
-    // Straight from the dark room to a sheet of white paper, or back, is a blow to the eye.
+    // Straight from a dark picture to a sheet of cream paper, or back, is a blow to the eye.
     if (Math.abs(glare(s) - glare(prev)) >= 2) return fade(6, "soft");
     return cut("word");
   });
@@ -241,7 +248,7 @@ function frameOf(s: RenderShot, prev: RenderShot | undefined, before: RenderShot
   let z = clamp(zoomFor(aspect, focus, at), 1.04, 1.18);
   if (s.enter?.why === "match" && prev) {
     // Same place, same size: only the thing itself changes.
-    const [a, c] = [wishes[prev.id]?.subject, wishes[s.id]?.subject];
+    const [a, c] = [prev.data.type === "staged" ? null : wishes[prev.id]?.subject, wishes[s.id]?.subject];
     const was = prev.framing?.to.z ?? 1.05;
     if (a && c) z = clamp((a * was) / c, Math.max(1.02, z), 1.5);
   }

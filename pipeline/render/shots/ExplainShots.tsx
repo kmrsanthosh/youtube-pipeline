@@ -37,7 +37,7 @@ export const TableShot: React.FC<{ data: Table; heading: string | null }> = ({ d
   const seed = seedOf(id);
   return (
     <Cam keys={[{ at: 0, x: 960, y: 540, z: 1 }]} push={0.7}>
-      <Sheet x={(1920 - W) / 2} y={L.y} w={W} h={L.h} stock="plain" seed={id} under={1} fix="tape" tilt={-0.3}>
+      <Sheet x={(1920 - W) / 2} y={L.y} w={W} h={L.h} stock="ruled" seed={id} tilt={-0.3}>
         <Heading text={heading} x={80} y={46} w={W - 160} />
         {data.kind === "ranking" ? <Ranking d={data} L={L} seed={seed} /> : <Compare d={data} L={L} f={f} cue={cue} seed={seed} />}
       </Sheet>
@@ -162,7 +162,7 @@ export const PaperTag: React.FC<{ tag: Tags["tags"][number]; box: { x: number; y
   return f < at - 8 ? null : (
     <div style={{ ...ON_PAPER, position: "absolute", left: x, top: y, width: w, height: h, transformOrigin: hole === "right" ? "100% 50%" : "0% 50%", transform: `rotate(${swing + (rand(seed) - 0.5) * 2.4}deg) translateX(${(1 - p) * (hole === "right" ? -90 : 90)}px)`, filter: "drop-shadow(0 12px 14px rgba(12,8,3,0.45))" }}>
       <svg width={w} height={h} style={{ position: "absolute", overflow: "visible" }}>
-        <path d={face} fill="#FFFDF7" stroke={first ? C.signal : "#D8C9A9"} strokeWidth={first ? 5 : 3} />
+        <path d={face} fill={first ? "#FFFDF7" : "#F1E4C8"} stroke={first ? C.signal : "#D8C9A9"} strokeWidth={first ? 5 : 2} />
         <circle cx={hole === "right" ? w - nose * 0.42 : nose * 0.42} cy={h / 2} r={h * 0.05} fill="#3A2C1C" />
       </svg>
       <div style={{ position: "absolute", left: hole === "right" ? 34 : nose + 50, width: inner, top: 0, height: h, display: "flex", flexDirection: "column", justifyContent: "center", gap: h * 0.045 }}>

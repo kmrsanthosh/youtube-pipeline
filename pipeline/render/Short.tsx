@@ -77,7 +77,7 @@ const Figure: React.FC<{ of: NonNullable<ShortShotProps["figure"]>; low: boolean
   const drift = 1 + 0.0007 * Math.max(0, f - of.at);
   return (
     <div style={{ position: "absolute", left: 40, width: 1000, top: low ? 800 : 560, textAlign: "center", transform: `scale(${land * drift})`, opacity: f >= of.at - 3 ? 1 : 0 }}>
-      <div style={{ fontFamily: serif, fontWeight: 600, fontSize: size, lineHeight: 1, letterSpacing: "-0.03em", color: ACCENT, whiteSpace: "nowrap", fontVariantNumeric: "lining-nums", textShadow: "0 6px 40px rgba(0,0,0,0.65), 0 0 120px rgba(255,122,51,0.35)" }}>{of.display}</div>
+      <div style={{ fontFamily: serif, fontWeight: 600, fontSize: size, lineHeight: 1, letterSpacing: "-0.03em", color: ACCENT, whiteSpace: "nowrap", fontVariantNumeric: "lining-nums", textShadow: "0 6px 40px rgba(0,0,0,0.65), 0 0 120px rgba(255,214,90,0.35)" }}>{of.display}</div>
       <div style={{ margin: "26px auto 0", width: 820, fontFamily: sans, fontWeight: 600, fontSize: of.label.length > 34 ? 52 : 62, lineHeight: 1.12, color: LIGHT, textShadow: SHADOW, opacity: ease(f, of.at + 2, of.at + 12) }}>{of.label}</div>
     </div>
   );
@@ -121,8 +121,8 @@ export const Short: React.FC<ShortProps> = (p) => (
           <Tall picture={s.picture} info={{ id: s.id, dur: s.durationInFrames, move: s.move, tone: s.tone, cues: s.cues, back: s.back, dimFrom: s.figure?.at ?? null }} />
         </Joined>
         {/* The words need some ground of their own, whatever is behind them. */}
-        <AbsoluteFill style={{ background: "linear-gradient(0deg, rgba(8,6,4,0.72) 0%, rgba(8,6,4,0.46) 24%, transparent 42%)" }} />
-        {s.label ? <><AbsoluteFill style={{ background: "linear-gradient(180deg, rgba(8,6,4,0.6) 0%, rgba(8,6,4,0.36) 18%, transparent 34%)" }} /><Label text={s.label} /></> : null}
+        <AbsoluteFill style={{ background: "linear-gradient(0deg, rgba(28,18,10,0.72) 0%, rgba(28,18,10,0.46) 24%, transparent 42%)" }} />
+        {s.label ? <><AbsoluteFill style={{ background: "linear-gradient(180deg, rgba(28,18,10,0.6) 0%, rgba(28,18,10,0.36) 18%, transparent 34%)" }} /><Label text={s.label} /></> : null}
         {s.figure ? <Figure of={s.figure} low={s.picture.kind === "scene"} /> : null}
         {s.credit ? <div style={{ position: "absolute", left: SAFE.side, top: SAFE.bottom - 34, width: 780, fontFamily: sans, fontSize: 20, lineHeight: 1.2, color: LIGHT, opacity: 0.5, textShadow: "0 1px 3px rgba(0,0,0,0.9)" }}>{s.credit}</div> : null}
         {p.pointer && s.back ? <Pointer text={p.pointer} dur={s.durationInFrames} /> : null}

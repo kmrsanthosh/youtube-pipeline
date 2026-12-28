@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Halfpenny • Roomba comparison</title>
+<style>
+*{box-sizing:border-box}body{background:#f3ead9;color:#211c18;font:16px/1.55 system-ui,sans-serif;margin:0}
+main{width:min(94vw,1160px);margin:4vh auto 8vh}
+header{display:flex;align-items:end;justify-content:space-between;gap:20px;flex-wrap:wrap;padding:16px 0}
+h1{font:normal clamp(32px,4vw,52px) Georgia,serif;margin:4px 0 8px}
+small{color:#B8381F;font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.15em}
+nav{display:flex;gap:8px;flex-wrap:wrap}
+button{background:#fff;border:1px solid #cbbb9f;color:#211c18;cursor:pointer;padding:11px 18px;font:inherit}
+button:hover,button:focus-visible{border-color:#1B5866}
+button[aria-pressed=true]{background:#1B5866;color:#fff;border-color:#1B5866}
+video{display:block;background:#080a0a;width:100%;max-height:65vh;aspect-ratio:16/9;margin:8px 0 20px}
+#chapters button{flex:1;text-align:left;border:0;border-top:2px solid #b8c4ce;min-width:180px}
+#chapters button[aria-current=true]{border-color:#1B5866;color:#1B5866}
+p{max-width:73ch;margin:1em 0;color:#5c5145}#explain{font:normal clamp(21px,2.3vw,28px)/1.4 Georgia;color:#211c18}
+</style></head><body><main>
+<header><div><small>Halfpenny &nbsp; / &nbsp; Film study 01</small><h1>Who ended up with iRobot?</h1></div>
+<nav aria-label="Edit"><button data-src="original">Original</button><button data-src="baseline">Earlier renderer</button><button data-src="previous">Previous colors</button><button data-src="directed">Paper white</button><button data-src="paper" aria-pressed="true">Cut paper</button></nav></header>
+<video src="paper.mp4" controls playsinline preload="metadata"></video>
+<nav id="chapters" aria-label="Select excerpt"><button data-t="0">00:00 &nbsp; The offer</button><button data-t="18">00:18 &nbsp; The lender</button><button data-t="38">00:38 &nbsp; The exchange</button></nav>
+<p id="explain"></p><p>Switch versions to compare the same moment. The three excerpts use the original narration without music or effects. They start at 00:00, 08:41 and 09:42 in the full film.</p>
+<p>The original and earlier renderer show the old edit. Previous colors, Paper white and Cut paper share the same redesigned edit, narration and 3D scenes. At 00:38, follow the blue-green loan and red factory bill as the figures change from dollars to shares.</p>
+</main><script>
+const v=document.querySelector("video"), edits=document.querySelectorAll("[data-src]"), chapters=document.querySelectorAll("[data-t]");
+let desired=0,playing=false;
+for(const b of edits)b.onclick=()=>{
+ if(b.getAttribute("aria-pressed")==="true")return;
+ if(v.readyState>0){desired=v.currentTime;playing=!v.paused}
+ v.pause();
+ for(const other of edits)other.setAttribute("aria-pressed",String(b===other));
+ v.onloadedmetadata=()=>{v.currentTime=desired;if(playing)v.play().catch(()=>{})};
+ v.src=b.dataset.src+".mp4";
+};
+for(const b of chapters)b.onclick=()=>{desired=+b.dataset.t;v.currentTime=desired;playing=true;v.play().catch(()=>{})};
+function mark(){
+ const i=v.currentTime<18?0:v.currentTime<38?1:2;
+ chapters.forEach((b,j)=>b.setAttribute("aria-current",String(i===j)));
+ document.querySelector("#explain").textContent=[
+ "Watch how the vacuum connects the offer, the loss to shareholders and the factory that built it.",
+ "The factory acquires a loan. Watch where the edit distinguishes the lender from the owner.",
+ "Follow the secured loan and the factory bill as the comparison changes from dollars to shares."
+ ][i];
+}
+v.ontimeupdate=mark;mark();
+</script></body></html>
