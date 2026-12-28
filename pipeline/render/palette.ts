@@ -30,6 +30,7 @@ export const TONES = {
   verdigris: { key: "#5DB8AC", fill: "#D9965F", paper: "#184D4E", second: "#2B6D6B" },
   oxblood: { key: "#EA6D58", fill: "#4B7E92", paper: "#5C2224", second: "#823231" },
 } as const;
+export type Tone = keyof typeof TONES;
 
 export function onPaper(data: ShotData) {
   switch (data.type) {

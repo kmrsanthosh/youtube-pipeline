@@ -4,9 +4,8 @@ import { AbsoluteFill } from "remotion";
 import { Cut, Stock } from "./cut";
 import { rand } from "./seed";
 
-import { NIGHT, PRINT, TONES } from "./palette";
-export { TONES };
-export type Tone = keyof typeof TONES;
+import { NIGHT, PRINT, TONES, type Tone } from "./palette";
+export { TONES, type Tone };
 export const BLACK = NIGHT.base;
 
 export const IN_LIGHT = {

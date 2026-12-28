@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { ShortProps, ShortShotProps } from "../../render/Short";
 import type { TallPicture } from "../../render/shots/TallShots";
-import { TONES, type Tone } from "../../render/room";
+import { TONES, type Tone } from "../../render/palette";
 import { findBlender } from "../adapters/blender";
 import type { Studio } from "../adapters/scene-studio";
 import type { SfxEvent } from "../audio/mix";
