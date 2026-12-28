@@ -26,7 +26,11 @@ Results go to a folder named after the scene: `still.png` or `f_0001.png…`, `r
 Everything is built as for the lifelike look first: place, models, people, pose, camera. Then one step (`studio/paper.py`, `turn`) makes it all again in card, so a new place, model or garment gets the paper look without any work of its own:
 
 - **Colours** come from one box of about 30 cards (`studio/cards.py`), the same as in `render/palette.ts`. Each surface gets the nearest card; what has no colour stays without one. The picture on a model is reduced to a few cards. Walls take the tone of the mood (`MOOD_TONE`), so a room keeps its colour through the film, and change to another tone when the subject would run into them. `"paper": "steel"` names a tone.
-- **People** are folded: the face keeps most folds, a garment is one skin with few large ones, hair is one piece, irises are cut discs. A figure far away gets fewer folds.
+- **People** are folded: the face keeps most folds, irises are cut discs. A figure far away gets fewer folds.
+- **Clothes** are cut to a pattern (`studio/pattern.py`): a garment is measured from inside along the bones, then made anew from folded tubes for sleeves and legs and a few panels for the body, with straight necklines and straps. Lapels, collar, cuffs, pockets and buttons are sheets glued on. A skirt is told from trousers by having no cloth between the legs. A shirt and tie that are only painted on a suit are cut out of it first (`Shape.painted`). A garment no pattern comes near (more than 5 cm off, a skirt on somebody who sits) is folded as it falls; the log says which and why.
+- **Hair** is one folded piece.
+- **Rooms** are dressed (`studio/dress.py`): overlapping wall sheets, a darker one along the floor, woodwork in the colour of its wall and, on a bare wall in view, a window with a paper town. Halls and rooms planned without windows get none.
+- **Contrast** is chosen, not found: a table is cut from a wood that stands out from what is on it and who sits at it, upholstery from a cloth, and each part of a piece of furniture from one card, without its worn paint.
 - **Models** are folded part by part, as finely as they are large in the picture. Parts too small to see are left out. Houses keep their windows, lit at night.
 - **Outdoors** the ground is folded sheets, small near the camera and large on the horizon; trees, clouds and waves are cut. The studio has torn sheets behind the subject, windows a paper town.
 - **Light** is one lamp from the upper left, a weak wide one, and one on the wall behind; outdoors a sun that reaches the subject. Lamps in the picture give a small warm pool. There is no mist.
@@ -120,7 +124,7 @@ The planner describes who and where a story needs; the engine builds them once, 
 ## Tests
 
 - `python -m unittest discover -s scenes3d/tests`: search rules, licences, addresses, clean-up, looks and room plans, one Blender at a time. No Blender needed.
-- The same command runs `test_paper.py`: which card stands for which colour.
+- The same command runs `test_paper.py`: which card stands for which colour, and `test_pattern.py`: how clothes are cut.
 - `npx vitest run test/staged.test.ts`: planning, choosing, judging, falling back, credits, thumbnails, with the engine played by a fake.
 - `python scenes3d/run_scenes.py scenes3d/examples/test-scenes.json --still 60 --profile preview`: the ten kinds of scene, for real. A few seconds each.
 

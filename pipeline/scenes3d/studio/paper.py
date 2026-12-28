@@ -12,7 +12,7 @@ import numpy as np
 from mathutils import Matrix, Vector, noise
 from mathutils.bvhtree import BVHTree
 
-from . import cards, core, light
+from . import cards, core, dress, light, pattern
 from . import materials as mt
 from .cards import BRICK, CORE, CREAM, INK, OCHRE, SHEET, TONES
 from .core import collection, lin, log, new_object
@@ -47,11 +47,12 @@ def flat(me):
 _cards = {}
 
 
-def card(color, grain=1.0, edge=0.004, core_=CORE, crease=0.10, wear=0.75, lit=0.0, printed=None, uv=None):
+def card(color, grain=1.0, edge=0.004, core_=CORE, crease=0.10, wear=0.75, lit=0.0, printed=None, uv=None, rough=1.0):
     """Matte card. edge: how far, in metres, the pale core shows at a fold or a cut. lit: how much of its own
-    colour it gives off, for sheets no lamp reaches. printed: an image of a few card colours, laid on by its UVs."""
+    colour it gives off, for sheets no lamp reaches. printed: an image of a few card colours, laid on by its UVs.
+    rough: how much of the pulp one sees: little on a face, more on a wall, which is seen from further off."""
     grain, edge = float(f"{grain:.2g}"), float(f"{edge:.2g}")
-    key = (color, grain, edge, core_, crease, wear, lit, printed and printed.name, uv)
+    key = (color, grain, edge, core_, crease, wear, lit, printed and printed.name, uv, rough)
     if key in _cards:
         return _cards[key]
     m = bpy.data.materials.new(f"card {color}")
@@ -98,7 +99,9 @@ def card(color, grain=1.0, edge=0.004, core_=CORE, crease=0.10, wear=0.75, lit=0
     l.new(ranged(cloud.outputs[0], 0, 1, 0.25, 0.75), add.inputs[1])
     l.new(add.outputs[0], half.inputs[0])
     half.inputs[1].default_value = 0.5
-    l.new(ranged(half.outputs[0], 0.34, 0.66, 0.84, 1.14), tint.inputs["Value"])
+    l.new(ranged(half.outputs[0], 0.34, 0.66, 1 - 0.17 * rough, 1 + 0.15 * rough), tint.inputs["Value"])
+    if color == INK and not printed and rough == 1.0:
+        color = "#3A322C"
     tint.inputs["Saturation"].default_value = 0.93  # light thrown from paper to paper brings the rest back
     if printed:
         im = N("ShaderNodeTexImage", image=printed)
@@ -122,18 +125,31 @@ def card(color, grain=1.0, edge=0.004, core_=CORE, crease=0.10, wear=0.75, lit=0
     l.new(laid.outputs[0], long.inputs["Vector"])
     shade = tint.outputs[0]
     for low, high, to, much in ((0.68, 0.78, core_, 0.07), (0.32, 0.22, "#3A2A1E", 0.10)):
-        shade = mixed(ranged(long.outputs[0], low, high, 0, much), shade, to)
+        shade = mixed(ranged(long.outputs[0], low, high, 0, much * rough), shade, to)
     if wear:  # where a rounded normal leaves the flat one there is an edge, and the pale core shows
         bevel, dot = N("ShaderNodeBevel", samples=6), N("ShaderNodeVectorMath", operation="DOT_PRODUCT")
         bevel.inputs["Radius"].default_value = edge
         l.new(bevel.outputs[0], dot.inputs[0])
         l.new(geo.outputs["True Normal"], dot.inputs[1])
-        shade = mixed(ranged(dot.outputs["Value"], 0.995, 0.93, 0, wear), shade, core_)
+        # Cut and folded by hand: along an edge the core shows here more, there hardly at all.
+        hand, worn_ = N("ShaderNodeTexNoise"), N("ShaderNodeMath", operation="MULTIPLY")
+        hand.inputs["Scale"].default_value, hand.inputs["Detail"].default_value = 14 * grain, 3
+        l.new(where, hand.inputs["Vector"])
+        l.new(ranged(dot.outputs["Value"], 0.995, 0.93, 0, wear), worn_.inputs[0])
+        l.new(ranged(hand.outputs[0], 0.40, 0.62, 0.22, 1.0), worn_.inputs[1])
+        shade = mixed(worn_.outputs[0], shade, core_)
     l.new(shade, b.inputs["Base Color"])
     if lit:
         l.new(shade, b.inputs["Emission Color"])
         b.inputs["Emission Strength"].default_value = lit
     fine, coarse = N("ShaderNodeBump"), N("ShaderNodeBump")
+    if rough > 1:  # a large sheet never lies quite flat: light runs over it in soft waves
+        wave, bow = N("ShaderNodeTexNoise"), N("ShaderNodeBump")
+        wave.inputs["Scale"].default_value, wave.inputs["Detail"].default_value = 0.9 * grain, 1
+        l.new(where, wave.inputs["Vector"])
+        bow.inputs["Strength"].default_value, bow.inputs["Distance"].default_value = 0.5, 0.10 / grain
+        l.new(wave.outputs[0], bow.inputs["Height"])
+        l.new(bow.outputs[0], coarse.inputs["Normal"])
     fine.inputs["Strength"].default_value, fine.inputs["Distance"].default_value = 0.6, 0.0040 / grain
     coarse.inputs["Strength"].default_value, coarse.inputs["Distance"].default_value = crease * 0.4, 0.012 / grain
     l.new(ranged(crinkle.outputs["Distance"], 0, 0.05, 0, 1), coarse.inputs["Height"])
@@ -141,6 +157,8 @@ def card(color, grain=1.0, edge=0.004, core_=CORE, crease=0.10, wear=0.75, lit=0
     l.new(coarse.outputs[0], fine.inputs["Normal"])
     l.new(fine.outputs[0], b.inputs["Normal"])
     m["card"] = color
+    if printed:
+        m["printed"] = True
     _cards[key] = m
     return m
 
@@ -337,7 +355,7 @@ def printed(node, factor, uvs, among=cards.CARDS):
     g = (np.stack(np.meshgrid(*[np.arange(32)] * 3, indexing="ij"), -1).reshape(-1, 3) + 0.5) / 32
     near = np.argmin(((cards.lab(g)[:, None] - cards.lab(found)[None]) ** 2).sum(2), 1)
     k = np.minimum((c * 32).astype(int), 31)
-    flat_ = np.array([cards.rgb(x) for x in names], np.float32)[near[k[..., 0] * 1024 + k[..., 1] * 32 + k[..., 2]]]
+    flat_ = np.array([cards.rgb("#3A322C" if x == INK else x) for x in names], np.float32)[near[k[..., 0] * 1024 + k[..., 1] * 32 + k[..., 2]]]
     new = bpy.data.images.new(f"cards {im.name}"[:60], w, h)
     new.pixels.foreach_set(np.concatenate([flat_, np.ones((h, w, 1), np.float32)], -1).ravel())
     new.pack()
@@ -487,16 +505,24 @@ def scatter(V, F, n):
     return [tuple(p) for p in ((1 - r) * a[i] + r * (1 - s) * b[i] + r * s * c[i]).tolist()]
 
 
-def model_of(me, budget, weld, smallest):
+def _alike(co):
+    """Whether a part is the same left and right of its middle, so that it can be folded alike on both sides."""
+    q = co[:: max(1, len(co) // 400)] * np.array([-1, 1, 1])
+    d = np.sqrt(((q[:, None] - co[:: max(1, len(co) // 4000)][None]) ** 2).sum(2)).min(1)
+    return np.quantile(d, 0.9) < 0.02 * float(np.linalg.norm(np.ptp(co, 0)))
+
+
+def model_of(me, budget, weld, smallest, soft=False):
     """A downloaded model, folded part by part. In one go its hundred screws would use up the folds its body needs.
-    smallest: parts under this size can't be made out from where the camera is, and are left out."""
+    smallest: parts under this size can't be made out from where the camera is, and are left out. soft: upholstery, whose buttons and dents would be
+    folded into crumples: it is stretched smooth first and cut from fewer, larger pieces."""
     bm = bmesh.new()
     bm.from_mesh(me)
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=weld)
     bm.to_mesh(me)
     bm.free()
     n, nf = len(me.vertices), len(me.polygons)
-    if nf <= budget:
+    if nf <= budget and not soft:
         return few(me, 10**9, 2.0)
     co, lv = np.empty(n * 3, np.float32), np.empty(len(me.loops), np.int32)
     me.vertices.foreach_get("co", co)
@@ -531,15 +557,64 @@ def model_of(me, budget, weld, smallest):
         b.to_mesh(one)
         b.free()
         have, want = counts[h].sum(), goal[h].sum()
+        if soft and len(h) == 1 and sizes[h[0]] > 0.45 * sizes.max():
+            t = bpy.data.objects.new("t", one)
+            r = t.modifiers.new("skin", "REMESH")
+            r.mode, r.voxel_size = "VOXEL", max(0.004, 0.0125 * sizes[h[0]])
+            m = t.modifiers.new("smooth", "SMOOTH")
+            m.factor, m.iterations = 0.5, 10
+            slot = int(np.bincount([p.material_index for p in one.polygons]).argmax())
+            names = list(one.materials)
+            one = on_bench(t)
+            one.materials.clear()
+            for x in names:
+                one.materials.append(x)
+            one.polygons.foreach_set("material_index", [slot] * len(one.polygons))
+            have, want = 2 * len(one.polygons), max(160, want * 0.30)
         if have > want * 1.05:
             t = bpy.data.objects.new("t", one)
-            t.modifiers.new("few", "DECIMATE").ratio = want / have
+            d = t.modifiers.new("few", "DECIMATE")
+            d.ratio = want / have
+            pts = np.empty(len(one.vertices) * 3, np.float32)
+            one.vertices.foreach_get("co", pts)
+            if len(h) == 1 and len(pts) > 90 and _alike(pts.reshape(-1, 3)):
+                d.use_symmetry, d.symmetry_axis = True, "X"
             one = on_bench(t)
         out.from_mesh(one)
         bpy.data.meshes.remove(one)
     out.to_mesh(me)
     out.free()
-    return few(me, 10**9, 2.0)
+    return few(me, 10**9, 8.0 if soft else 2.0)
+
+
+def by_parts(me, slot, m, among, factor, uvname):
+    """One card for each part of a thing, in place of its picture: a shelf with peeling paint is a brown shelf.
+    Adds the cards to `me` and hands them out; returns the colours it found, or None where that can't be done."""
+    layer, im = me.uv_layers.get(uvname) or (me.uv_layers[0] if me.uv_layers else None), pixels(_picture(_shader(m).inputs[0]).image)
+    if layer is None or im is None:
+        return None
+    n = len(me.polygons)
+    which, start, total, area = (np.empty(n, t) for t in (np.int32, np.int32, np.int32, np.float32))
+    for k, x in (("material_index", which), ("loop_start", start), ("loop_total", total), ("area", area)):
+        me.polygons.foreach_get(k, x)
+    uv, lv = np.empty(len(me.loops) * 2, np.float32), np.empty(len(me.loops), np.int32)
+    layer.data.foreach_get("uv", uv)
+    me.loops.foreach_get("vertex_index", lv)
+    q = np.add.reduceat(uv.reshape(-1, 2), start) / total[:, None] % 1.0
+    h, w = im.shape[:2]
+    c = np.clip(cards.to_linear(im[np.minimum((q[:, 1] * h).astype(int), h - 1), np.minimum((q[:, 0] * w).astype(int), w - 1), :3]) * factor, 0, 1)
+    mine = np.nonzero(which == slot)[0]
+    if not len(mine):
+        return None
+    groups = islands(len(me.vertices), [lv[start[i] : start[i] + total[i]].tolist() for i in mine.tolist()])
+    # The commonest colour of a part is its paint; the mean of paint, rust and dirt would be the grey of none of them.
+    seen, a = cards.to_screen(c[mine]), area[mine].astype(float) + 1e-9
+    some = np.random.default_rng(4).choice(len(mine), 4000, p=a / a.sum())
+    found = cards.clusters(seen[some], 5)
+    near = np.argmin(((cards.lab(seen)[:, None] - cards.lab(found)[None]) ** 2).sum(2), 1)
+    vote = [int(np.argmax(np.bincount(near[ids], a[ids], len(found)))) for ids in groups]
+    kept = sorted(set(vote))
+    return few_colours([found[k] for k in kept], among), [(mine[ids], kept.index(v)) for ids, v in zip(groups, vote)]
 
 
 def outside(V, F):
@@ -603,8 +678,66 @@ class Shape:
             me.uv_layers[0].data.foreach_get("uv", self.uv)
             self.uv = self.uv.reshape(-1, 2) % 1
 
+        self.bones = [g.name for g in o.vertex_groups]
+
+    def weights(self):
+        """What every point weighs with each region of the body (pattern.REGIONS)."""
+        w, of = np.zeros((len(self.V), 5), np.float32), [pattern.region(b) for b in self.bones]
+        for i, v in enumerate(self.me.vertices):
+            for g in v.groups:
+                w[i, of[g.group]] += g.weight
+        return w
+
+    def spread(self, ids, w, n):
+        """Points spread evenly over a piece, with their weights."""
+        v = np.array(self.V)
+        t = np.array([(f[0], f[i], f[i + 1]) for f in (self.F[k] for k in ids) for i in range(1, len(f) - 1)])
+        a, b, c = v[t[:, 0]], v[t[:, 1]], v[t[:, 2]]
+        size = np.linalg.norm(np.cross(b - a, c - a), axis=1)
+        g = np.random.default_rng(5)
+        i = g.choice(len(t), n, p=size / size.sum())
+        r, s = np.sqrt(g.random((n, 1))), g.random((n, 1))
+        mix = lambda x: (1 - r) * x[t[i, 0]] + r * (1 - s) * x[t[i, 1]] + r * s * x[t[i, 2]]
+        return mix(v), mix(w)
+
     def pieces(self):
         return islands(len(self.V), self.F)
+
+    def picture(self, ids):
+        """The colour painted on every face, as screen colours, or None without a picture."""
+        if _shader(self.mat) is None or self.uv is None:
+            return None
+        node = next((n for n in self.mat.node_tree.nodes if n.type == "TEX_IMAGE" and n.image and n.image.colorspace_settings.name == "sRGB"), None)
+        a = pixels(node.image) if node else None
+        if a is None:
+            return None
+        q = np.array([self.uv[self.me.polygons[i].loop_start : self.me.polygons[i].loop_start + self.me.polygons[i].loop_total].mean(0) for i in ids])
+        return a[(q[:, 1] * (a.shape[0] - 1)).astype(int), (q[:, 0] * (a.shape[1] - 1)).astype(int), :3]
+
+    def painted(self, ids, body, w):
+        """Some suits have shirt and tie only painted on. Returns the faces of (jacket, shirt, tie), or None."""
+        c = self.picture(ids)
+        if c is None:
+            return None
+        lab = cards.lab(c)
+        white = (lab[:, 0] > 62) & (np.hypot(lab[:, 1], lab[:, 2]) < 18)
+        if np.median(lab[:, 0]) > 48 or not 0.004 < white.mean() < 0.35:
+            return None
+        mid = np.array([np.mean([self.V[v] for v in self.F[i]], 0) for i in ids])
+        trunk = np.array([w[list(self.F[i])].sum(0).argmax() == 0 for i in ids])
+        s, a, _ = body.lines[0].place(mid)
+        off = (a - pattern.FRONT + math.pi) % (2 * math.pi) - math.pi
+        shirt = white & trunk & (np.abs(off) < 1.0) & (s > body.crotch)
+        if shirt.sum() < 12:
+            return None
+        inside, step = np.zeros(len(ids), bool), 0.03 * body.size
+        for x in np.arange(s[shirt].min(), s[shirt].max() + step, step):  # from edge to edge of the shirt: the tie is between
+            row = np.abs(s - x) <= step
+            if (row & shirt).sum() > 1:
+                lo, hi = off[row & shirt].min(), off[row & shirt].max()
+                inside |= row & trunk & (off >= lo) & (off <= hi)
+        ids, tie = np.array(ids), inside & ~white
+        return ids[~inside].tolist(), ids[inside].tolist(), ids[tie].tolist()
 
     def colour(self, ids=None):
         """(as it is worn, as it is in its picture), both screen colours."""
@@ -632,6 +765,129 @@ class Shape:
         return worn, cards.to_screen(raw) if raw is not None else worn
 
 
+def sheet(name, V, F, mat, thick, coll=None):
+    """An open sheet with the thickness of card, so that its cut edges show."""
+    me = bpy.data.meshes.new(name)
+    me.from_pydata([tuple(v) for v in V], [], F)
+    me.validate()
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0004)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    me.materials.append(mat)
+    if thick:
+        o = bpy.data.objects.new("t", me)
+        s = o.modifiers.new("card", "SOLIDIFY")
+        s.thickness, s.offset, s.use_even_offset = thick, 0.0, False
+        me = on_bench(o)
+    return new_object(name, flat(me), coll)
+
+
+def _fits(q, pieces):
+    """How far a cut garment is from the real one: nine tenths of it are nearer than this."""
+    V, F = pattern.join([(v, f) for _, v, f in pieces])
+    tree = BVHTree.FromPolygons([Vector(v) for v in V], F)
+    d = [tree.find_nearest(Vector(x))[3] for x in q[:: max(1, len(q) // 1200)].tolist()]
+    return float(np.quantile([x if x is not None else 1.0 for x in d], 0.9))
+
+
+def _clothes(p, k, shop, shape, put, coll, g, e):
+    """Clothes, piece by piece: each has the card its cloth comes closest to. A garment is cut to a pattern; one that
+    no pattern fits (a skirt, a cape) is folded as it falls. Returns the shirt's (size, card) and the
+    garments that were cut."""
+    linen, todo, body, w_of = None, [], None, {}
+    for name, sh in shape.items():
+        if not name.startswith("cloth"):
+            continue
+        w = sh.weights() if sh.bones else None
+        if w is not None:
+            w_of[name] = w
+        for ids in sh.pieces():
+            if len(ids) < 60:
+                continue
+            if w is not None:
+                body = body or pattern.Body(lambda n: p.rig.matrix_world @ p.rig.pose.bones["mixamorig:" + n].head)
+                parts_ = sh.painted(ids, body, w)
+                if parts_:
+                    ids, shirt, tie = parts_
+                    log(f"paper: {p.name}, {name}: shirt ({len(shirt)} faces) and tie ({len(tie)}) were painted on the jacket ({len(ids)})")
+                    for what, color, out_ in ((shirt, SHEET, -0.004), (tie, None, 0.004)):
+                        if len(what) < 4:
+                            continue
+                        V, F = part(sh.V, sh.F, what)
+                        s, a, d = body.lines[0].place(np.array(V))
+                        V = [tuple(v) for v in body.lines[0].points(s, a, d + out_).tolist()]
+                        todo.append([name, V, F, 0.3, color or cards.nearest(np.median(sh.picture(tie), 0)), color == SHEET, None, what])
+                        if color == SHEET and linen is None:
+                            linen = (len(what), SHEET)
+            V, F = part(sh.V, sh.F, ids)
+            worn, raw = sh.colour(ids)
+            lo, hi = np.min(V, 0), np.max(V, 0)
+            size = float(np.linalg.norm(hi - lo))
+            white = cards.lab(worn)[0] > 72 and np.hypot(*cards.lab(worn)[1:]) < 16
+            if size < 0.05:
+                todo.append([name, V, F, size, None, None, None, ids])
+                continue
+            if white:
+                color = SHEET
+            elif size < 0.62 and np.hypot(*cards.lab(raw)[1:]) > 25:  # a tie is never dyed with the suit
+                color = cards.nearest(raw)
+            else:
+                color = shop.cloth(worn, p.name)
+            if white and (linen is None or len(ids) > linen[0]):
+                linen = (len(ids), color)
+            made_ = None
+            if size > 0.40 and w is not None:
+                made_ = pattern.Garment(body, *sh.spread(ids, w, 60000))
+            todo.append([name, V, F, size, color, white, made_, ids])
+    cut = [t[6] for t in todo if t[6]]
+    for a in cut:
+        for b in cut:
+            if a is not b and b.over(a):
+                a.under(b)
+    patterned, worn_ = False, []
+    for name, V, F, size, color, white, garment, ids in sorted(todo, key=lambda x: x[6] is None):
+        if color is None:
+            continue
+        paper_ = card(color, g, e, crease=0.04, wear=0.30)
+        if garment:
+            pieces = garment.cut()
+            why = pieces if isinstance(pieces, str) else None
+            if not why:
+                off = _fits(garment.used, pieces)
+                why = f"it is {off * 100:.1f} cm off" if off > 0.050 * body.size else None
+            if not why:
+                patterned = True
+                worn_.append(garment)
+                for what, v, f in pieces:
+                    put(name, sheet(what, v, f, paper_, 0.0030 * body.size, coll))
+                more, buttons = garment.trimmings()
+                for what, v, f, light_ in more:
+                    c = cards.shade(color, light_) if color != SHEET else cards.shade(color, 0.90)
+                    put(what, sheet(what, v, f, card(c, g, e, crease=0.03, wear=0.30), 0.0022 * body.size, coll))
+                for at, way, r in buttons:
+                    put("button", plate("button", ring(r, 12), 0.003, card(cards.shade(color, 0.62), g, e * 0.5, wear=0.2), at, Vector(way).to_track_quat("Z", "Y").to_euler(), coll=coll))
+                log(f"paper: {p.name}, {name}: cut to a pattern, {off * 100:.1f} cm off")
+                continue
+            log(f"paper: {p.name}, {name}: folded as it falls, {why}")
+        if size < 0.62 and not garment or garment and garment.share[1] + garment.share[2] < 0.04 and not isinstance(garment.fault, str):
+            on = w_of[name][[v for i in ids for v in shape[name].F[i]]].sum(0) if name in w_of else np.zeros(5)
+            for x in cut:
+                if x is not garment and x.neck is not None and x.share[1] + x.share[2] > 0.04 and on[0] > 0.6 * on.sum():
+                    V = x.tuck(V)
+        if size > 0.55:  # one skin round all of it, then few large folds
+            put(name, made(name, *outside(*mass(scatter(V, F, 90000), 0.0055 if white and size < 1.05 else 0.0080, min(420, int(size / 0.0048)))), paper_, int(max(260, (460 if size > 1.0 else 360) * k)), planar=6, coll=coll))
+        else:
+            put(name, made(name, V, F, paper_, int(max(60, min(900, 120 + len(ids) / 14) * max(k, 0.35))), weld=0.001, coll=coll))
+    if not patterned:  # the buttons that came with it lie on the cloth as it fell, not on a pattern
+        for name, V, F, size, color, *_ in todo:
+            if color is None and size > 0.012 * 1.0:
+                put("button", made("button", V, F, card("#5B4636", g, e * 0.5, wear=0.2), 60, coll=coll))
+    return linen, worn_
+
+
 def person(p, k, shop, seed=0):
     """Folds somebody from card, as they are posed. k: 1 near the camera, less further off, where fewer folds do."""
     dg = bpy.context.evaluated_depsgraph_get()
@@ -642,7 +898,7 @@ def person(p, k, shop, seed=0):
     bare = shape["body"].colour(limbs)[0]
     plain = cards.lab(bare)[0] > 72 and np.hypot(*cards.lab(bare)[1:]) < 9  # a figure in a white model
     tone = SHEET if plain else cards.skin(bare * (1 + 10.5 / max(20.0, cards.lab(bare)[0])))  # what the light under the skin adds
-    skin = card(tone, g, e, crease=0.05, wear=0.45)
+    skin = card(tone, g, e, crease=0.05, wear=0.35, rough=0.45)
 
     def put(name, o):
         n, i = name, 1
@@ -652,8 +908,15 @@ def person(p, k, shop, seed=0):
         o.name, o["person"] = f"{p.name}.{n}", p.name
         out[n] = o
 
+    linen, patterns = _clothes(p, k, shop, shape, put, coll, g, e)
     body = shape["body"]
+    hidden = np.zeros(len(body.V), bool)
+    if patterns and body.bones:
+        w = body.weights()
+        for x in patterns:
+            hidden |= x.hides(np.array(body.V), w)
     for ids in body.pieces():
+        ids = [i for i in ids if not all(hidden[v] for v in body.F[i])]
         if len(ids) < 30:
             continue
         V, F = part(body.V, body.F, ids)
@@ -703,32 +966,6 @@ def person(p, k, shop, seed=0):
         p.irises.append(c + ahead * reach)
         put("iris", plate("iris", ring(0.0060, 14), 0.0012, card(INK, g, 0.0001, wear=0), c + ahead * (reach + 0.0006), turned, coll=coll))
         put("speck", plate("speck", ring(0.0013, 8), 0.0006, card(SHEET, g, 0.0001, wear=0), c + ahead * (reach + 0.0014) + Vector((0, 0, 0.0021)) + side * 0.0019, turned, coll=coll))
-    # Clothes, piece by piece: each has the card its cloth comes closest to.
-    linen = None
-    for name, sh in shape.items():
-        if not name.startswith("cloth"):
-            continue
-        for ids in sh.pieces():
-            if len(ids) < 60:
-                continue
-            V, F = part(sh.V, sh.F, ids)
-            worn, raw = sh.colour(ids)
-            lo, hi = np.min(V, 0), np.max(V, 0)
-            size = float(np.linalg.norm(hi - lo))
-            white = cards.lab(worn)[0] > 72 and np.hypot(*cards.lab(worn)[1:]) < 16
-            if white:
-                color = SHEET
-            elif size < 0.62 and np.hypot(*cards.lab(raw)[1:]) > 25:  # a tie is never dyed with the suit
-                color = cards.nearest(raw)
-            else:
-                color = shop.cloth(worn, p.name)
-            if white and (linen is None or len(ids) > linen[0]):
-                linen = (len(ids), color)
-            paper_ = card(color, g, e, crease=0.04, wear=0.24)
-            if size > 0.55:  # a garment: one skin round all of it, then few large folds
-                put(name, made(name, *outside(*mass(scatter(V, F, 90000), 0.0055 if white and size < 1.05 else 0.0080, min(420, int(size / 0.0048)))), paper_, int(max(260, (460 if size > 1.0 else 360) * k)), planar=6, coll=coll))
-            else:
-                put(name, made(name, V, F, paper_, int(max(60, min(900, 120 + len(ids) / 14) * max(k, 0.35))), weld=0.001, coll=coll))
     # Between the collar and the neck one looks down into the clothes, where nobody is: a sheet of the shirt closes it.
     neck = p.rig.matrix_world @ p.rig.pose.bones["mixamorig:Neck"].head
     up = (head - neck).normalized()
@@ -789,11 +1026,12 @@ class Shop:
     @staticmethod
     def beside(h, wall, subject):
         """The same card, lighter or darker if it is too close to the wall behind or to the subject on it."""
-        lost = lambda c: any(cards.apart(c, w) < 12 for w in wall) or any(cards.apart(c, x) < 26 for x in subject)
+        lost = lambda c: any(cards.apart(c, w) < 17 for w in wall) or any(cards.apart(c, x) < 26 for x in subject)
         if not lost(h):
             return h
-        ways = (1.35, 1.7, 2.1, 0.75, 0.55) if cards.lab(cards.rgb(h))[0] < 60 else (0.8, 0.6, 1.25)
-        return next((c for c in (cards.shade(h, k) for k in ways) if not lost(c)), cards.shade(h, ways[0]))
+        ways = [cards.shade(h, k) for k in ((1.35, 1.7, 2.1, 2.6, 0.75) if cards.lab(cards.rgb(h))[0] < 60 else (0.8, 1.25, 0.62))]
+        ways = [c for c in ways if cards.lab(cards.rgb(c))[0] > 36] or ways  # a black floor shows neither paper nor shadow
+        return next((c for c in ways if not lost(c)), max(ways, key=lambda c: min(cards.apart(c, x) for x in [*wall, *subject])))
 
     def pixels(self, lo, hi):
         """How large something is on the screen when the camera is nearest to it."""
@@ -995,6 +1233,8 @@ def turn(s, spec):
     st = getattr(s, "set", None)
     if st is not None and getattr(st, "windows", None):
         _outside(st, shop)
+    if st is not None and st.windows is not None and place not in ("studio", "model", "open", "street", "farm", "apron", "air", "city", "assembly") and not place.startswith("land"):
+        dress.dress(s, shop, shop.wall or cards.ground(shop.tone, shop.main()), (plate, rect, card, glow))
     _lights(s, spec, shop)
     _sharp_eyes(s, shop)
     if "Bench" in bpy.data.scenes:
@@ -1004,6 +1244,17 @@ def turn(s, spec):
     if s.haze:
         s.haze = {**s.haze, "haze": 0.7 if s.haze.get("haze_far", 0) > 100 else 0.22, "haze_color": LIGHT[shop.mood][6]}  # indoors the air is clear
     bpy.context.view_layer.update()
+
+
+GOODS = ("box", "carton", "crate", "can", "tin", "bottle", "package", "sign", "book_", "calendar", "clock")  # what is printed on them tells what they are
+DRAWN = ("artwork", "canvas", "picture", "poster", "label", "leaves", "leaf", "map", "screen", "photo", "dial", "face")
+FABRICS = ("#A87B48", "#C98A2B", "#6FA39B", "#8E9C7C", "#3F6C92", "#CDA673")
+SOFT = ("sofa", "couch", "armchair", "ottoman", "pouf", "mattress", "cushion", "pillow", "loveseat")
+
+
+def _near_wall(st, lo, hi):
+    w, l, _ = st.size
+    return lo.x < -w / 2 + 0.12 or hi.x > w / 2 - 0.12 or hi.y > l / 2 - 0.12
 
 
 def _cover(s, spec, shop, was, folded):
@@ -1034,6 +1285,8 @@ def _cover(s, spec, shop, was, folded):
                 if what:
                     shell.setdefault(what, set()).update(x.name for x in o.data.materials if x)
     # What the shot is about is cut first: the walls take a paper it stands out from.
+    shared = {o.data.name for o in todo if o.name in room}
+    room |= {o.name for o in todo if o.data.name in shared and o.name not in asked}  # the library's own copy stands for all of them
     todo.sort(key=lambda o: (o.name not in asked, o.name in room))
     largest, uses = {}, {}
     for o in todo:
@@ -1043,6 +1296,8 @@ def _cover(s, spec, shop, was, folded):
     for o in todo:
         if wall is None and o.name in room:
             wall = cards.ground(shop.tone, shop.main())
+            if shell and max(st.size[:2]) > 11:  # the far end of a hall lies in the dark: it is cut from a lighter sheet
+                wall = cards.shade(wall, 1.12 if shop.mood in ("day", "cold") else 1.5)
         lo, hi = boxes[o.name]
         download = bool(o.get("asset")) or any(m and m not in mt._cache.values() and _shader(m) and _picture(_shader(m).inputs[0]) for m in o.data.materials) and not any(m and m.name.startswith(("ground", "windows", "leaf")) for m in o.data.materials)
         px = largest[o.data.name]  # one fold for all that share a mesh, fine enough for the nearest
@@ -1057,6 +1312,8 @@ def _cover(s, spec, shop, was, folded):
             o.data = done[key]
             continue
         if glow_of is None and o.type == "MESH" and o.data.materials and all(m and shop.is_paper(m) for m in o.data.materials):
+            if o.name in sc.objects and max(o.dimensions) < 0.5 and 0.0004 < min(o.dimensions) < 0.006:
+                o.scale.z *= 0.3  # loose sheets lie flat on each other: curled ones went through one another as dark thorns
             continue  # a typed page, a note of money: it is what it is
         if o.name in sc.objects and o.name not in masters:
             me = bpy.data.meshes.new_from_object(o.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
@@ -1069,11 +1326,36 @@ def _cover(s, spec, shop, was, folded):
             new = [c for _ in before] or [c]
         elif role:
             _, trim, floor = TONES[shop.tone]
-            c = {"wall": wall, "ceiling": cards.shade(wall, 1.12), "floor": floor}[role]
-            new = [card(c, min(shop.grain, 1.4), min(shop.edge, 0.2 * thin)) for _ in before]
+            dark = shop.main()[:1]
+            if dark and role == "floor" and cards.apart(floor, dark[0]) < 45 and cards.lab(cards.rgb(dark[0]))[0] < 40:
+                floor = cards.shade(floor, 1.3)  # a black thing on a brown floor is a hole in it
+            c = {"wall": wall, "ceiling": cards.shade(wall, 1.12), "floor": floor if max(st.size[:2]) < 11 else "#8E8B82"}[role]
+            new = [card(c, min(shop.grain, 1.4), min(shop.edge, 0.2 * thin), rough=1.6) for _ in before]
         else:
             shop.small = download and max(d) < 1.0
-            new = [shop.surface(m, me, download, thin, o.name in asked) for m in before] or [card(CREAM, shop.grain)]
+            plain = download and o.name in room and not any(w in f"{o.name} {o.get('asset')}".lower() for w in GOODS)
+            new, extra = [], []
+            for slot, m in enumerate(before):
+                b = _shader(m) if plain and m else None
+                node = _picture(b.inputs["Base Color"]) if b and b.type == "BSDF_PRINCIPLED" and not any(w in m.name.lower() for w in DRAWN) and _holes(b, me, m)[0] is None else None
+                got = None
+                if node:
+                    raw = np.maximum(_of_image(node.image), 1e-3)
+                    got = by_parts(me, slot, m, [c for c in cards.ROOM if c != "#DB9A82"], np.clip(average(b.inputs["Base Color"]) / raw, 0, 4), _mapping(node)[0])
+                if got:
+                    edge = min(shop.edge * 0.6, 0.12 * thin) if thin else shop.edge
+                    names, parts = got
+                    at = [slot] + [len(before) + len(extra) + i for i in range(len(names) - 1)]
+                    for ids, g in parts:
+                        for i in ids.tolist():
+                            me.polygons[i].material_index = at[g]
+                    new.append(card(names[0], shop.grain, edge, wear=0.5))
+                    extra += [card(c, shop.grain, edge, wear=0.5) for c in names[1:]]
+                else:
+                    new.append(shop.surface(m, me, download, thin, o.name in asked))
+            new = [*new, *extra] or [card(CREAM, shop.grain)]
+            if shell and o.name in room and wall and not download and o.name.startswith(dress.FIXED) and _near_wall(st, lo, hi):  # woodwork takes the colour of its wall
+                new = [card(cards.shade(wall, 0.72 if o.name.startswith(("Skirting", "Lower wall")) else 1.06 if o.name.startswith(("Panel", "Door")) else 1.18), shop.grain, min(shop.edge, 0.12 * thin)) if m.get("card") else m for m in new]
             house = {i for i, m in enumerate(before) if m and m.name.startswith("windows")}
             if house:
                 _lit_rooms(me, house, new, shop)
@@ -1084,9 +1366,26 @@ def _cover(s, spec, shop, was, folded):
                 if any(new):
                     _without(me, {i for i, m in enumerate(new) if m is None})
                 new = [m or card("#8FB0BF", shop.grain, min(shop.edge, 0.12 * thin)) for m in new]
-            if o.name in room and wall and not download:  # what would be lost against its wall, or swallow what stands on it, is cut from another sheet
-                stands_on = d.z < 0.06 or min(d.x, d.y) > 0.5  # a rug, a table: the subject is seen against it
-                new = [card(shop.beside(m["card"], [wall], shop.main()[:1] if stands_on else []), shop.grain, min(shop.edge, 0.12 * thin)) if m.get("card") else m for m in new]
+            elif o.name in asked and shop.taken and 0.35 < hi.z < 1.15 and any(w in o.name.lower() for w in ("table", "desk")):
+                for i, m in enumerate(new):  # the table two people talk over
+                    if m and m.get("card") and not m.get("printed") and cards.lab(cards.rgb(m["card"]))[0] < 66 and cards.lab(cards.rgb(m["card"]))[2] > 8:
+                        new[i] = card(dress.beneath(list(shop.taken.values()), cards.ground(shop.tone, list(shop.taken.values()))), shop.grain, min(shop.edge * 0.6, 0.12 * thin), wear=0.5)
+            elif shell and o.name in room and wall and max(d) > 0.3:
+                # What would be lost against its wall, or swallow who sits on it or what stands on it, is cut from another sheet.
+                stands_on, main = d.z < 0.06 or min(d.x, d.y) > 0.5, shop.main()[:2]
+                table = stands_on and 0.35 < hi.z < 1.15 and d.z < 0.2 or d.z < 1.0 and min(d.x, d.y) > 0.55 and "table" in o.name.lower() or o.name.startswith(("Top", "Desk", "Panel", "Drawer")) and hi.z < 1.1
+                for i, m in enumerate(new):
+                    if m is None or not m.get("card") or m.get("printed"):
+                        continue
+                    l, a_, b_ = cards.lab(cards.rgb(m["card"]))
+                    if any(w in o.name.lower() for w in SOFT):  # upholstery is cloth: a pale grey one would be a bathtub
+                        c = m["card"] if min([cards.apart(m["card"], x) for x in [wall, *main]]) > 24 and np.hypot(a_, b_) > 14 else max(FABRICS, key=lambda c: min(24, *[cards.apart(c, x) for x in [wall, *main]]))
+                    elif table and l < 66 and b_ > 8:  # wood
+                        c = dress.beneath(main, wall)
+                    else:
+                        c = shop.beside(m["card"], [wall], main if stands_on and hi.z < 1.15 or "chair" in o.name.lower() else [])
+                    if c != m["card"]:
+                        new[i] = card(c, shop.grain, min(shop.edge * (0.6 if download else 1), 0.12 * thin), wear=0.5 if download else 0.75)
         which = np.empty(len(me.polygons), np.int32)
         me.polygons.foreach_get("material_index", which)
         me.materials.clear()
@@ -1096,7 +1395,7 @@ def _cover(s, spec, shop, was, folded):
         kept = any(m is not None and m in before for m in new) or any(m and m.name.startswith("windows") for m in before)  # a house is made of straight pieces already
         scale = max(o.matrix_world.to_scale()) or 1.0
         if download:
-            me = model_of(me, int(max(120, min(9000, 60 + 4.6 * px))), 0.0002 * max(d) / scale, 5.0 / max(px, 1) * d.length / scale)
+            me = model_of(me, int(max(120, min(9000, 60 + 4.6 * px))), 0.0002 * max(d) / scale, 5.0 / max(px, 1) * d.length / scale, any(w in f"{o.name} {o.get('asset')}".lower() for w in SOFT) and max(d) > 0.3)
         elif not kept and len(me.polygons) > 40:
             me = few(me, int(max(48, min(1600, 24 + 1.1 * px))), 0.0, 0.0)
         elif not kept:
@@ -1116,6 +1415,7 @@ def _cover(s, spec, shop, was, folded):
             shop.keep = getattr(shop, "keep", []) + [o]
     for o in getattr(shop, "keep", []):
         o.hide_render = o.hide_viewport = True
+    shop.wall = wall
     log(f"paper: {len(todo)} pieces cut, {len(done)} of them different")
 
 
@@ -1451,13 +1751,13 @@ def _lights(s, spec, shop):
             _world(air_, k_air * 2.2, sky)
         night = shop.mood not in ("day", "late sun", "cold")
         lamps.append(light.lamp("SUN", "Key", t - way * 50, t, (1.5 if night else 3.0 if shop.mood != "cold" else 2.2), 1.6, "#C9D6E8" if night else key))
-        lamp("Fill", at(0.9, 0.35, 0.8, d), t, 0.9, 0.6, fill)
+        lamp("Fill", at(0.9, 0.35, 0.8, d), t, 1.5, 0.6, fill)
     else:
         dim = 0.05 if how == "silhouette" else 1.0
         lamp("Key", _free(s, shop, t, [at(*w, d) for w in ((-0.62, 0.72, 0.85), (-0.85, 0.55, 0.55), (-0.35, 0.60, 1.0), (0.62, 0.72, 0.85), (-0.95, 0.35, 0.25), (0.85, 0.50, 0.55), (-0.30, 0.22, 1.0), (0.45, 0.16, 1.0))]), t, k_key * dim, 0.17, key)
-        lamp("Fill", at(0.95, 0.30, 0.70, d), t, k_fill * (0.15 if dim < 1 else 1.0), 0.6, fill)
+        lamp("Fill", at(0.95, 0.30, 0.70, d), t, k_fill * (0.15 if dim < 1 else 0.75), 0.6, fill)
         # From behind, over the shoulder: a lit edge that lifts a dark suit or a black machine off what is behind it.
-        lamp("Rim", _free(s, shop, t, [at(*w, d) for w in ((0.60, 0.85, -0.80), (-0.60, 0.85, -0.80), (0.90, 0.70, -0.40), (-0.90, 0.70, -0.40), (0.25, 1.0, -0.60))]), t, k_key * 0.5, 0.22, "#F4F1EA")
+        lamp("Rim", _free(s, shop, t, [at(*w, d) for w in ((0.60, 0.85, -0.80), (-0.60, 0.85, -0.80), (0.90, 0.70, -0.40), (-0.90, 0.70, -0.40), (0.25, 1.0, -0.60))]), t, k_key * 0.65, 0.22, "#F4F1EA")
         big = max(shop.size.z, 0.5 * max(shop.size.x, shop.size.y), 0.05)
         # One on the wall or the sheets behind, from above the left edge: what stands before it stays readable.
         hit = s.cam and sc_ray(t + view * 0.6 * max(shop.size), view)
@@ -1467,7 +1767,12 @@ def _lights(s, spec, shop):
             w, l, h = st.size
             mx, my = min(1.2, w / 5), min(1.3, l / 5)
             p.x, p.y, p.z = max(mx - w / 2, min(w / 2 - mx, p.x)), max(-l / 2, min(l / 2 - my, p.y)), min(h - 0.15, p.z)
-        lamp("Wash", p, t + view * (gap + 0.4 * big), 7.0 if how == "silhouette" else 1.7, 0.45, "#FFE3B8" if how == "silhouette" else key)
+        lamp("Wash", p, t + view * (gap + 0.4 * big), 7.0 if how == "silhouette" else 1.7 if shop.mood == "day" else 2.2, 0.45, "#FFE3B8" if how == "silhouette" else key)
+        if room and max(st.size[:2]) > 11 and how != "silhouette":  # a hall goes on behind the subject, and is not a black hole
+            w, l, h = st.size
+            q = t + view * min(9.0, 0.45 * max(w, l))
+            q = Vector((max(1.5 - w / 2, min(w / 2 - 1.5, q.x)), max(1.5 - l / 2, min(l / 2 - 1.5, q.y)), h - 0.5))
+            lamp("Hall", q, t + view * min(12.0, 0.6 * max(w, l)) + Vector((0, 0, 0.5)), 3.2, 0.6, key)
         if how == "silhouette":
             bpy.context.scene.world.node_tree.nodes["Air"].inputs[1].default_value *= 0.25
             s.low_key = True
