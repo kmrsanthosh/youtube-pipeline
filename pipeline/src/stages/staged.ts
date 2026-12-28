@@ -8,6 +8,7 @@ import { z } from "zod";
 import { canMakePeople, makeStudio, peopleHash, studioHash, type ModelRow, type SceneReport, type Studio, type UsedAsset } from "../adapters/scene-studio";
 import type { findBlender } from "../adapters/blender";
 import { elsewhere, modelled, ownProp, PeopleJudgeLlm, personKey, roomKey, SceneJudgeLlm, sceneScore, stagedProblem, stageSpec, thingKey, type Cast, type Finding, type SceneJudge, type SceneOpts } from "../checks/staged";
+import { lookWords, type SceneLook } from "../checks/look";
 import { wrongCard } from "../core/gpu";
 import { stopsTheRun } from "../core/llm-call";
 import { log } from "../core/log";
@@ -79,6 +80,7 @@ export function sceneMaker(ctx: StageContext, bin: Bin, given?: Studio) {
   const { store, config } = ctx;
   const root = path.resolve(ctx.dataRoot, "data", "blender-cache");
   const gpu = config.gpu.require;
+  const words = lookWords(config.blender.look);
   const checked = async (...a: Parameters<Studio>) => {
     const [script, job, dir, o] = a;
     const r = await studio(script, { ...job, shelf: shelfOf(store) }, dir, o);
@@ -189,7 +191,7 @@ export function sceneMaker(ctx: StageContext, bin: Bin, given?: Studio) {
         const pictures: ContentPart[] = [];
         for (const [shot, pose] of [["full", "stand relaxed"], ["close", "stand"]] as const) {
           const dir = path.join(folder, `${j.id}-${shot}`);
-          const r = await checked("make_scene.py", { kind: "scene", place: "studio", mood: "day", things: [], people: [{ cast: j.who, look: j.look, file: path.resolve(store.path(file)), pose, face: "calm" }], camera: { on: "people", shot, angle: 20, eye: "eye", move: "static" }, frames: 1, fps: 24, width: shot === "full" ? 1280 : 960, height: 960, seed: 7, profile: "preview", stills: [1], gpu }, dir, { timeoutMs: TEST_MINUTES * 60_000 });
+          const r = await checked("make_scene.py", { kind: "scene", ...(config.blender.look === "paper" ? { look: "paper" } : {}), place: "studio", mood: "day", things: [], people: [{ cast: j.who, look: j.look, file: path.resolve(store.path(file)), pose, face: "calm" }], camera: { on: "people", shot, angle: 20, eye: "eye", move: "static" }, frames: 1, fps: 24, width: shot === "full" ? 1280 : 960, height: 960, seed: 7, profile: "preview", stills: [1], gpu }, dir, { timeoutMs: TEST_MINUTES * 60_000 });
           if (r.ok) pictures.push(await jpeg(path.join(dir, "still_1.png"), 720));
           else log.warn(`scenes3d: no picture of ${j.who}: ${r.error}`);
         }
@@ -202,7 +204,7 @@ export function sceneMaker(ctx: StageContext, bin: Bin, given?: Studio) {
         const input: ContentPart[] = group.flatMap((g, n) => [{ type: "text" as const, text: `Person ${n + 1}: "${g.who}". Asked for: ${JSON.stringify(g.look)}` }, ...g.pictures]);
         let said: z.infer<typeof PeopleJudgeLlm>["people"] = [];
         try {
-          said = (await ctx.llm.json({ role: "visual_planner", label: `scenes3d.people ${round}.${i / FACES_PER_CALL + 1}`, system: loadPrompt(ctx.root, "people-judge").text, input: [...input, { type: "text", text: `Judge ${group.map((g, n) => `${n + 1}. ${g.who}`).join("; ")}, in this order, one entry for each.` }], output: { name: "people_judge", schema: PeopleJudgeLlm } })).people;
+          said = (await ctx.llm.json({ role: "visual_planner", label: `scenes3d.people ${round}.${i / FACES_PER_CALL + 1}`, system: loadPrompt(ctx.root, "people-judge", words).text, input: [...input, { type: "text", text: `Judge ${group.map((g, n) => `${n + 1}. ${g.who}`).join("; ")}, in this order, one entry for each.` }], output: { name: "people_judge", schema: PeopleJudgeLlm } })).people;
         } catch (e) {
           if (stopsTheRun(e)) throw e;
           log.warn(`scenes3d: nobody could look at the new people (${(e as Error).message.slice(0, 160)})`);
@@ -232,7 +234,7 @@ export function sceneMaker(ctx: StageContext, bin: Bin, given?: Studio) {
     return { ...s, room: s.place === "room" && s.room ? (where[roomKey(s.room)] ?? s.room) : null, people: s.people.map((p) => ({ ...p, look: who[personKey(p)]?.look ?? p.look })) };
   };
 
-  const spec = (staged: Staged, known: Map<string, Cast>, o: SceneOpts) => stageSpec(staged, known, o, files());
+  const spec = (staged: Staged, known: Map<string, Cast>, o: SceneOpts) => stageSpec(staged, known, { ...o, look: config.blender.look }, files());
 
   /** Why a scene was given up, for whoever thinks of another. */
   const gaveUp = new Map<string, string>();
@@ -248,7 +250,7 @@ export function sceneMaker(ctx: StageContext, bin: Bin, given?: Studio) {
         await ctx.llm.json({
           role: "visual_planner",
           label: `scenes3d.again ${item.id}`,
-          system: loadPrompt(ctx.root, "scene-again").text,
+          system: loadPrompt(ctx.root, "scene-again", words).text,
           input: [{ type: "text", text: `${item.about}\n\nThe idea that failed:\n${JSON.stringify(settled(item.staged))}\n\nWhy it failed: ${gaveUp.get(item.id) ?? "it could not be built"}` }],
           output: { name: "scene_again", schema: StagedLlm },
         }),
@@ -309,7 +311,7 @@ export function sceneMaker(ctx: StageContext, bin: Bin, given?: Studio) {
         judge = await ctx.llm.json({
           role: "visual_planner",
           label: `scenes3d.judge ${item.id} ${round + 1}`,
-          system: loadPrompt(ctx.root, "scene-judge").text,
+          system: loadPrompt(ctx.root, "scene-judge", words).text,
           input: [
             { type: "text", text: `${last > 1 ? `One shot with its directed camera and action lasting in ${(last / item.opts.fps).toFixed(1)} seconds: near the start, the middle, near the end.` : "One picture, for a thumbnail."}` },
             ...(await Promise.all(stills.map((f) => jpeg(path.join(dir, `still_${f}.png`), 960)))),
@@ -391,7 +393,7 @@ const shelfOf = (store: StageContext["store"]) => path.join(os.tmpdir(), "scene-
 export const forgetModels = (store: StageContext["store"]): void => fs.rmSync(shelfOf(store), { recursive: true, force: true });
 
 /** The licence record of what went into a scene: one entry for each model that asks for credit. */
-export function modelCredits(used: UsedAsset[], today: string): LedgerEntry[] {
+export function modelCredits(used: UsedAsset[], today: string, look: SceneLook = "real"): LedgerEntry[] {
   return used
     .filter((u) => u.kind === "model" && !/^CC0/i.test(u.license ?? ""))
     .map((u) => ({
@@ -403,7 +405,7 @@ export function modelCredits(used: UsedAsset[], today: string): LedgerEntry[] {
       author: u.authors.join(", "),
       license: u.license ?? "unknown",
       licenseUrl: u.licenseUrl ?? null,
-      attribution: `3D model "${u.title}" by ${u.authors.join(", ")} (${u.source}), ${u.license}${u.licenseUrl ? ` (${u.licenseUrl})` : ""}, changed: placed, lit and scaled`,
+      attribution: `3D model "${u.title}" by ${u.authors.join(", ")} (${u.source}), ${u.license}${u.licenseUrl ? ` (${u.licenseUrl})` : ""}, changed: ${look === "paper" ? "simplified, covered in paper, " : ""}placed, lit and scaled`,
       allowsTvAndLicensing: true,
       aiGenerated: false,
       retrieved: today,

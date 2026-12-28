@@ -171,7 +171,7 @@ export const makeScenes3dStage = (studio: Studio | null = null): Stage => ({
         fs.copyFileSync(made.clip, store.path(rel));
         index[item.id] = rel;
         scenes[item.id] = { frames: item.opts.frames, ...sceneLabel(tested.staged, made.report.used), score: tested.score, place: tested.staged.place };
-        entries.push({ ...ownClip(`blender-${item.id}`, rel, "Built in Blender from a description, as a reconstruction", made.clip, today) }, ...modelCredits(made.report.used, today));
+        entries.push({ ...ownClip(`blender-${item.id}`, rel, "Built in Blender from a description, as a reconstruction", made.clip, today) }, ...modelCredits(made.report.used, today, config.blender.look));
         log.info(`scenes3d: ${item.id} ${made.cached ? "from cache" : "made"}${tested.score === null ? "" : `, scored ${tested.score.toFixed(1)} of 10`}`);
       }
     } finally {

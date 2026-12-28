@@ -19,6 +19,19 @@ Results go to a folder named after the scene: `still.png` or `f_0001.png…`, `r
 5. **Test pictures are judged** and the description improved (pipeline only, `src/stages/staged.ts`), then all frames are made. An interrupted render carries on with the frames that are missing.
 6. **The models are deleted** when the film's scenes are done. They are fetched again if a scene is ever made again.
 
+## Two looks
+
+`"look": "paper"` in a description makes the scene a diorama of cut paper, like the rest of the film. Without it the scene is lifelike. The pipeline sends it unless `blender.look` in `config.yaml` is `real`.
+
+Everything is built as for the lifelike look first: place, models, people, pose, camera. Then one step (`studio/paper.py`, `turn`) makes it all again in card, so a new place, model or garment gets the paper look without any work of its own:
+
+- **Colours** come from one box of about 30 cards (`studio/cards.py`), the same as in `render/palette.ts`. Each surface gets the nearest card; what has no colour stays without one. The picture on a model is reduced to a few cards. Walls take the tone of the mood (`MOOD_TONE`), so a room keeps its colour through the film, and change to another tone when the subject would run into them. `"paper": "steel"` names a tone.
+- **People** are folded: the face keeps most folds, a garment is one skin with few large ones, hair is one piece, irises are cut discs. A figure far away gets fewer folds.
+- **Models** are folded part by part, as finely as they are large in the picture. Parts too small to see are left out. Houses keep their windows, lit at night.
+- **Outdoors** the ground is folded sheets, small near the camera and large on the horizon; trees, clouds and waves are cut. The studio has torn sheets behind the subject, windows a paper town.
+- **Light** is one lamp from the upper left, a weak wide one, and one on the wall behind; outdoors a sun that reaches the subject. Lamps in the picture give a small warm pool. There is no mist.
+- **Lost in card:** labels, screens, glass, smoke, fine parts. The planner is told so (`src/checks/look.ts`), and the judge is told what is meant to look so.
+
 ## Clothes
 
 Clothes are stiff and pressed: they bend with the pose and have no folds, creases or wrinkles. This is a choice of style, for everybody in the cast. `studio/cloth.py` prepares them in a few seconds a person:
@@ -107,6 +120,7 @@ The planner describes who and where a story needs; the engine builds them once, 
 ## Tests
 
 - `python -m unittest discover -s scenes3d/tests`: search rules, licences, addresses, clean-up, looks and room plans, one Blender at a time. No Blender needed.
+- The same command runs `test_paper.py`: which card stands for which colour.
 - `npx vitest run test/staged.test.ts`: planning, choosing, judging, falling back, credits, thumbnails, with the engine played by a fake.
 - `python scenes3d/run_scenes.py scenes3d/examples/test-scenes.json --still 60 --profile preview`: the ten kinds of scene, for real. A few seconds each.
 

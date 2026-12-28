@@ -8,6 +8,7 @@ import path from "node:path";
 import { formatValue } from "../checks/format";
 import { looksReal, madeScenes, pictureLedger } from "../core/film";
 import { sourceName } from "./render";
+import { lookWords } from "../checks/look";
 import { insightClaims } from "../checks/insight";
 import { stopsTheRun } from "../core/llm-call";
 import { untracedNumbers } from "../checks/numbers";
@@ -79,6 +80,7 @@ async function runPackage(ctx: StageContext, suggest: SearchSuggest | null, fiel
     if (findRivals && !rivals && bible.kind !== "tutorial") log.warn("package: no real videos to compare with: sign in to YouTube or run the scout once");
     const pictures = bible.kind === "tutorial" ? [] : await showPhotos(ctx, photos);
     const prompt = loadPrompt(ctx.root, "package", {
+      ...lookWords(config.blender.look),
       hits: rivals?.hits.length ? "Real videos from channels like this one that got many times their channel's usual views in the last months follow as pictures. Work out what each one makes a stranger want to know. Learn from that; never copy a title, a phrase or a claim." : "",
       titleShapes: bible.title_shapes.join("; "),
       series: bible.series.join("; "),

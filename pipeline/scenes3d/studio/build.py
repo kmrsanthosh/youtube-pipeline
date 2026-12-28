@@ -11,7 +11,7 @@ import bpy
 from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Vector
 
-from . import aircraft, assets, camera, check, city, comp, core, data, geo, land, light, machines, maps, models, people, render, sets, stage
+from . import aircraft, assets, camera, check, city, comp, core, data, geo, land, light, machines, maps, models, paper, people, render, sets, stage
 from . import materials as mt
 
 KINDS = {}
@@ -51,6 +51,10 @@ def make(spec):
     assets.MISSING.clear()
     s = Scene(spec)
     KINDS[spec["kind"]](s, spec)
+    cut = spec.get("look") == "paper" and spec["kind"] == "scene"
+    bpy.context.scene["paper"] = cut  # render.configure develops it differently
+    if cut:
+        paper.turn(s, spec)
     finish(s)
     s.seconds = round(time.time() - t, 1)
     core.log(f"built: {spec['kind']} in {s.seconds}s")

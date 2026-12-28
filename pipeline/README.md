@@ -208,6 +208,7 @@ The policy check also flags risky jokes (`humor_risk`).
 ### Scenes built in Blender
 
 - **Any scene:** a shot of type `staged` describes one moment held still: a place, the things and people in it, the light, and a camera that moves through it. Nothing in the scene itself moves. `scenes3d/` builds it. How to describe one, and how the engine works: [scenes3d/README.md](scenes3d/README.md).
+- **Look:** `blender.look: paper` makes every scene a diorama of cut and folded paper, like the rest of the film; `real` is the lifelike look. A film keeps the scenes it has: the setting counts when its 3D stage runs.
 - **People and rooms:** made new for each film from the planner's description, checked in test pictures, and kept the same to the end of the film. When one doesn't come out well, a ready-made person or place takes over.
 - **Models:** looked for online as they are needed (CC BY and CC0 only, no account), pictured from four sides, chosen by the model that writes the film, and deleted again when the film's scenes are done. Whoever made them is credited on screen and in the description.
 - **Judged before it is rendered:** three quick pictures of every scene are scored on eight points plus the engine's own technical checks (`src/checks/staged.ts`: light 20, modelling, materials, camera and storytelling 14 each, environment 10, rendering 7, compositing 5, technical 2). Below `goodScore` the description is improved, up to `reviewRounds` times. A scene that stays below `leastScore` gets one more try with another idea altogether (`prompts/scene-again.md`); if that fails too, it is not used, and the photograph found in case takes its place. The scores are a language model's judgement, not a measurement: look at the storyboard yourself.
@@ -216,7 +217,7 @@ The policy check also flags risky jokes (`humor_risk`).
 - **Time:** at 1080p `standard` on the RTX 4050, 2 to 4 seconds a frame outdoors, about 9 with people on the dark stage (the mist is half of it), about 12 indoors: a 6-second shot takes 6 to 40 minutes. Frames are kept, so an interrupted scene carries on.
 - **How many, and where:** `maxScenes` is for a film of 15 minutes; other lengths get their share, 3 at least and one and a half times the number at most. The planner is told to aim for five in six of them (about 15 of 18), because some don't pass the check: an unbroken way in at the start and one or two short ones after it, one at each turn, one or two at the end, in three or four places that come back. `spreadProblems` in `src/checks/staged.ts` asks for a better plan when they are few, late, bunched or scattered over too many places; it never refuses one. Each takes about a quarter of an hour, so 15 are about four hours.
 - **Kept once made:** the picture check may take a finished scene out only for something that misleads or is broken, never because it could be better.
-- **Settings:** `maxScenes`, `sceneProfile`, `sceneHeight`, `sceneTimeoutMinutes`, `goodScore`, `leastScore`, `reviewRounds`, `newPeople`, `maxThumbnails` under `blender:` in `config.yaml`.
+- **Settings:** `maxScenes`, `sceneProfile`, `sceneHeight`, `sceneTimeoutMinutes`, `goodScore`, `leastScore`, `reviewRounds`, `newPeople`, `maxThumbnails`, `look` under `blender:` in `config.yaml`.
 
 ### Blender charts (tier-2 3D)
 

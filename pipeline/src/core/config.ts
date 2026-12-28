@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
+import { SCENE_LOOKS } from "../checks/look";
 import { DAYS } from "./schedule";
 import { MAX_SHORTS } from "./shorts";
 
@@ -173,6 +174,8 @@ export const ConfigSchema = z.object({
       /** Scenes built from a description (shot type "staged") in a film of 15 minutes; other lengths get their share. 0: none. */
       maxScenes: z.number().int().default(18),
       sceneProfile: z.enum(["preview", "development", "standard", "high", "final"]).default("standard"),
+      /** paper: everything folded from card, like the rest of the film. real: lifelike people, things and light. */
+      look: z.enum(SCENE_LOOKS).default("paper"),
       /** Lines of picture height; the film scales it up like any clip. */
       sceneHeight: z.number().int().default(1080),
       sceneTimeoutMinutes: z.number().default(180),
@@ -187,7 +190,7 @@ export const ConfigSchema = z.object({
       /** Scenes made upright for each Short. 0: none. */
       shortScenes: z.number().int().default(6),
     })
-    .default({ enabled: false, command: "auto", maxShots: 4, samples: 48, timeoutMinutes: 20, maxScenes: 18, sceneProfile: "standard", sceneHeight: 1080, sceneTimeoutMinutes: 180, goodScore: 7.5, leastScore: 5.5, reviewRounds: 2, newPeople: true, maxThumbnails: 2, shortScenes: 6 }),
+    .default({ enabled: false, command: "auto", maxShots: 4, samples: 48, timeoutMinutes: 20, maxScenes: 18, sceneProfile: "standard", look: "paper", sceneHeight: 1080, sceneTimeoutMinutes: 180, goodScore: 7.5, leastScore: 5.5, reviewRounds: 2, newPeople: true, maxThumbnails: 2, shortScenes: 6 }),
   gpu: z
     .object({
       /** Part of the graphics card's name that must do the drawing. Empty accepts any card. */

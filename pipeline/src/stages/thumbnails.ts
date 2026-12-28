@@ -145,7 +145,7 @@ export async function buildThumbScenes(ctx: StageContext, ideas: { n: number; id
       if (!report) continue;
       const s = report.subject ?? { x: 0.5, y: 0.5, width: 0.6, height: 0.7 };
       pictures.set(x.n, { file, width: 1920, height: 1080, focus: { x: unit(s.x), y: unit(s.y) }, subject: unit(s.height), wide: unit(s.width) });
-      credits.push(...modelCredits(report.used, new Date().toISOString().slice(0, 10)));
+      credits.push(...modelCredits(report.used, new Date().toISOString().slice(0, 10), config.blender.look));
     }
   } catch (e) {
     if (stopsTheRun(e)) throw e;

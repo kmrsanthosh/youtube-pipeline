@@ -18,6 +18,7 @@ LOOKS = {
     "overcast": dict(contrast=0.08, sat=0.82, shadow="#7F919E", light="#F4F1E8", tint=0.22, bloom=0.08, vignette=0.24, grain=0.025),
     "golden": dict(contrast=0.065, sat=0.96, shadow="#748BA4", light="#FFE2BB", tint=0.22, bloom=0.12, vignette=0.24, grain=0.025),
     "blueprint": dict(contrast=0.05, sat=0.9, shadow="#7F95A8", light="#FFFFFF", tint=0.1, bloom=0.12, vignette=0.3, grain=0.02),
+    "paper": dict(contrast=0.0, sat=1.0, shadow="#FFFFFF", light="#FFFFFF", tint=0.0, bloom=0.03, vignette=0.10, grain=0.0),  # the card has its own grain
 }
 
 

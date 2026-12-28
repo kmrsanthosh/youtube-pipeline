@@ -1,6 +1,7 @@
 // Staged scenes: what the planner may ask Blender for, turned into the description that
 // scenes3d/studio/stage.py builds, and how a finished scene is scored.
 import { z } from "zod";
+import type { SceneLook } from "./look";
 import { LookLlm, StagedLlm, type Look, type Room, type Staged } from "../schemas";
 
 export const MAX_THINGS = 6;
@@ -143,6 +144,7 @@ export interface SceneOpts {
   width: number;
   height: number;
   seed: number;
+  look?: SceneLook;
   /** Room for words on one side of a thumbnail. */
   space?: "left" | "right" | null;
 }
@@ -171,6 +173,7 @@ export function stageSpec(s: Staged, cast: Map<string, Cast>, o: SceneOpts, peop
   const cold = s.mood === "day" || s.mood === "cold";
   return {
     kind: "scene",
+    ...(o.look === "paper" ? { look: "paper" } : {}),
     place: s.place,
     ...(s.place === "assembly" ? { product: s.product } : {}),
     ...(s.things.some((t) => t.does === "turn") ? { alive: true } : {}),
@@ -219,8 +222,8 @@ const mark = (what: string) => z.number().describe(`0 to 10: ${what}`);
 export const SceneJudgeLlm = z.object({
   seen: z.string().describe("One sentence: what a viewer sees, before thinking about what was asked for"),
   scores: z.object({
-    modelling: mark("things and people have the right shapes, detailed enough for how close the camera is, to scale with each other; a pose and a face look like a real person's"),
-    materials: mark("surfaces read as what they are: metal, paint, paper, cloth, skin"),
+    modelling: mark("things and people have the right shapes, detailed enough for how close the camera is, to scale with each other; a pose and a face read at once as somebody's"),
+    materials: mark("surfaces are convincing for the look your instructions describe"),
     lighting: mark("the subject stands out, light has a direction and a reason, nothing important is lost"),
     camera: mark("framing, height, lens and the camera's move serve the point; nothing is cut off or in the way"),
     environment: mark("the place is believable and belongs to the story"),
@@ -241,7 +244,7 @@ export type SceneJudge = z.infer<typeof SceneJudgeLlm>;
 export const PeopleJudgeLlm = z.object({
   people: z.array(z.object({
     who: z.string(),
-    verdict: z.enum(["good", "passable", "bad"]).describe("good: a viewer would take them for a real person of this age, job and time. passable: something is off, but in a scene most viewers wouldn't notice. bad: broken, or plainly somebody else than was asked for"),
+    verdict: z.enum(["good", "passable", "bad"]).describe("good: a viewer would take them for somebody of this age, job and time. passable: something is off, but in a scene most viewers wouldn't notice. bad: broken, or plainly somebody else than was asked for"),
     problem: z.string().describe("What is wrong, in a few words; empty when good"),
     look: LookLlm.nullable().describe("When not good: the look to try instead, changed where the problem is. Null to try another face with the same look"),
   })),

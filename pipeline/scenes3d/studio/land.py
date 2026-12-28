@@ -170,8 +170,11 @@ def terrain(kind="mountains", size=900.0, height=190.0, n=768, seed=1, coll=None
     o["height"] = height
 
     def at(x, y):
-        i, j = (np.clip((np.array((x, y)) + size / 2) / size * (n - 1), 0, n - 1)).astype(int)
-        return float(h[i, j] * height)
+        # Between the points of the grid: they are metres apart, and somebody on a slope would hover over it.
+        u, w = np.clip((np.array((x, y)) + size / 2) / size * (n - 1), 0, n - 1.001)
+        i, j = int(u), int(w)
+        u, w = u - i, w - j
+        return float(((h[i, j] * (1 - u) + h[i + 1, j] * u) * (1 - w) + (h[i, j + 1] * (1 - u) + h[i + 1, j + 1] * u) * w) * height)
 
     return o, at
 

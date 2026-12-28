@@ -2,6 +2,7 @@
 // them to the narration, checks every reference, and measures the mix rules.
 import { dateKey } from "../../render/shots/dates";
 import { chartProblem } from "../checks/chart-data";
+import { lookWords } from "../checks/look";
 import { insightClaims } from "../checks/insight";
 import { findNumbers, untracedNumbers } from "../checks/numbers";
 import { formatValue } from "../checks/format";
@@ -76,7 +77,7 @@ export const makeVisualPlanStage = (images: () => ImageSearch | null = () => nul
       openShots: Math.round(v.opening.seconds / v.opening.average),
       maxShot: v.shotSeconds[1],
       types: v.enabledTypes.filter((t) => t !== "staged" || stages3d).join(", "),
-      staged: stages3d ? loadPrompt(ctx.root, "staged-scenes", { maxScenes: budget.most, aim: budget.aim }).text : "",
+      staged: stages3d ? loadPrompt(ctx.root, "staged-scenes", { maxScenes: budget.most, aim: budget.aim, ...lookWords(ctx.config.blender.look) }).text : "",
       thumbnail: outline.thumbnail || "(none planned)",
       max3d: MAX_3D,
       things: THINGS.join(", "),

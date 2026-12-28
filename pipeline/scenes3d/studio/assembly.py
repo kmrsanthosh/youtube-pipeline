@@ -16,6 +16,8 @@ def build(s, spec):
     black = mt.rubber()
     shell = mt.plastic("#252C33", 0.23)
     lens = mt.plastic("#080D12", 0.10)
+    if spec.get("look") == "paper":  # card has no gleam that would lift a dark product off a dark line
+        shell = mt.plastic("#F2EAD8", 0.5)
     kraft = mt.paint("#B48154", 0.86, edge=0.08, grime=0.1)
     white = mt.emit("#C4E6FF", 1.7)
     amber = mt.emit("#FF7924", 5)

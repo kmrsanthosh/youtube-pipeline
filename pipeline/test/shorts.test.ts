@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { pictureUrl } from "../src/adapters/aerial";
 import { bestFile } from "../src/adapters/stock-video";
+import { lookWords } from "../src/checks/look";
 import { captionPhrases, closingFrom, lookId, lookProblems, PACE, phraseIn, shotFaults, timeLook, type LookRules } from "../src/checks/short-look";
 import { loadConfig } from "../src/core/config";
 import { loadPrompt } from "../src/core/prompts";
@@ -133,6 +134,6 @@ describe("upright pictures", () => {
   });
   it("fills in every blank of the planner's prompt", () => {
     const names = ["longest", "average", "words", "scenes", "staged", "moments", "pictures", "claims"];
-    expect(loadPrompt(ROOT, "shorts-pictures", Object.fromEntries(names.map((n) => [n, "x"]))).text).not.toMatch(/\{\{/);
+    expect(loadPrompt(ROOT, "shorts-pictures", { ...Object.fromEntries(names.map((n) => [n, "x"])), ...lookWords("paper") }).text).not.toMatch(/\{\{/);
   });
 });

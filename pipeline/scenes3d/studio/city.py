@@ -249,7 +249,7 @@ def city(blocks=(9, 9), night=0.35, seed=1, coll=None, tall=1.0, era="modern", b
             for row in (-1, 1):
                 x = -bw / 2 + 1.0
                 while x < bw / 2 - 12:
-                    k = r.choice((0, 0, 1, 1, 2, 3) if out > 0.25 else (0, 1, 2, 3, 3, 4))
+                    k = min(len(kinds) - 1, r.choice((0, 0, 1, 1, 2, 3) if out > 0.25 else (0, 1, 2, 3, 3, 4)))  # not every building may have arrived
                     w, d, h = foot[k]
                     if x + w > bw / 2:
                         break

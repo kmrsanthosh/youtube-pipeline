@@ -50,8 +50,9 @@ def configure(width=1920, height=1080, fps=30, frames=120, profile="standard", e
     r.use_motion_blur, r.motion_blur_shutter = motion_blur, 0.5
     r.compositor_device = "GPU"
     r.threads_mode = "AUTO"  # every processor thread
-    sc.view_settings.view_transform = "AgX"
-    sc.view_settings.look = look
+    paper = bool(sc.get("paper"))  # AgX rolls every colour off towards grey, as film does; card keeps the colour it was dyed
+    sc.view_settings.view_transform = "Khronos PBR Neutral" if paper else "AgX"
+    sc.view_settings.look = "None" if paper else look
     sc.view_settings.exposure = exposure
     kind, name = card()
     if need and need.lower() not in (name or "").lower():
@@ -75,7 +76,9 @@ def configure(width=1920, height=1080, fps=30, frames=120, profile="standard", e
         c.blur_glossy = 1.0
         c.use_light_tree = True
         c.seed = seed
-        c.use_animated_seed = True
+        c.use_animated_seed = not paper  # the grain of the card must not swim
+        if paper:
+            c.sample_clamp_indirect = 4.0
         c.use_auto_tile = False
         r.use_simplify = True
         c.texture_limit_render = {"1k": "1024", "2k": "2048", "4k": "4096"}[p["res"]]

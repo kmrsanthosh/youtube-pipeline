@@ -11,6 +11,7 @@ import type { Studio } from "../adapters/scene-studio";
 import type { SfxEvent } from "../audio/mix";
 import { WHOOSH_PEAK } from "../audio/sfx";
 import { formatValue } from "../checks/format";
+import { lookWords } from "../checks/look";
 import type { insightClaims } from "../checks/insight";
 import { captionPhrases, closingFrom, EARLY_MS, lookId, lookProblems, PACE, phraseIn, timeLook, type LookRules, type SpokenAt, type TimedShot } from "../checks/short-look";
 import { findAnchor } from "../checks/visual";
@@ -132,11 +133,12 @@ export async function planLook(ctx: StageContext, w: LookInput, film: FilmPictur
   const moments = [...new Map((store.has("shots.json") ? filmShots(store) : []).flatMap((s) => (s.type === "staged" && s.staged ? [[tableau(store.id, s.staged), s.staged] as const] : []))).values()];
   const long = w.cuts.find((c) => c.name === "long")!;
   const system = loadPrompt(ctx.root, "shorts-pictures", {
+    ...lookWords(config.blender.look),
     longest: PACE.longest,
     average: PACE.average,
     words: Math.round((long.words.length / (long.totalMs / 1000)) * 2.6),
     scenes: scenes ? `plan ${Math.min(4, scenes)} to ${scenes} of them` : "none can be built for this one, so don't use this kind",
-    staged: scenes ? loadPrompt(ctx.root, "staged-scenes", { maxScenes: scenes, aim: Math.min(5, scenes) }).text : "(no scenes this time)",
+    staged: scenes ? loadPrompt(ctx.root, "staged-scenes", { maxScenes: scenes, aim: Math.min(5, scenes), ...lookWords(config.blender.look) }).text : "(no scenes this time)",
     moments: moments.length ? moments.map((m) => JSON.stringify(m)).join("\n") : "(none)",
     pictures: film.length ? film.map((f) => `${f.id} | ${f.kind} | ${f.what} | ${shapeName(f.aspect)}`).join("\n") : "(none)",
     claims: dossier.claims.map((c) => `${c.id} | ${c.kind} | ${c.value ?? ""}${c.unit ? ` ${c.unit}` : ""} | ${c.text} | "${c.quote.replace(/\s+/g, " ").slice(0, 400)}"`).join("\n"),
@@ -269,7 +271,7 @@ export async function makeLook(ctx: StageContext, w: LookInput, sources: Sources
       // The size of the phone itself; the planner's cost is in the frames, and these are few.
       const optsFor = (s: Listed) => {
         const sec = Math.max(moment(w.cuts, shots, s.id).seconds, s.id === shots[0]?.id ? closing(w.cuts) : 0);
-        return { frames: Math.ceil(sec * fps) + 4, fps, width: 1080, height: 1920, seed: tableau(store.id, s.shot.scene!) };
+        return { frames: Math.ceil(sec * fps) + 4, fps, width: 1080, height: 1920, seed: tableau(store.id, s.shot.scene!), look: config.blender.look };
       };
       const file = `${w.dir}/scenes.json`;
       const saved = store.has(file) ? store.readJson<Record<string, { key: string; tested: TestedScene }>>(file) : {};

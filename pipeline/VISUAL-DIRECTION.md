@@ -26,7 +26,9 @@ There are two grounds:
 - **Cream paper** for anything the viewer reads or compares: numbers, statements, quotes, charts, flows, timelines, tables, maps. It is the same through the whole film.
 - **Dark coloured paper** for everything else that has no picture of its own: chapter cards, small photographs, drawn 3D scenes. Its colour is the chapter's tone (`TONES`): ember, brass, steel, verdigris or oxblood.
 
-Full-frame photographs, footage and built scenes keep their own light.
+Full-frame photographs and footage keep their own light.
+
+Scenes built in Blender, their people and Blender thumbnails are dioramas of the same paper (`blender.look: paper`): folded from card in the same colours, with torn sheets or paper walls behind, under one lamp. How it is made: `scenes3d/README.md`, "Two looks". `blender.look: real` brings back lifelike scenes for films made from then on.
 
 | Role | Color | Use |
 | --- | --- | --- |

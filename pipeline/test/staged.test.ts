@@ -243,6 +243,8 @@ describe("from description to clip", () => {
     const ledger = store.read("scenes3d/ledger.json", LedgerSchema).entries;
     expect(ledger.map((e) => e.kind)).toEqual(["own_work", "model3d"]); // the sky is CC0 and asks for nothing
     expect(ledger[1]!.attribution).toContain('"Model 1" by Ann');
+    expect(ledger[1]!.attribution).toContain("covered in paper"); // CC BY asks to say what was changed
+    expect(jobs.slice(1).every((j) => j.job.look === "paper")).toBe(true);
     const { props, publicFiles } = buildRenderProps(ctx);
     const shot = props.shots.find((s) => s.id === id)!;
     expect(shot.data).toMatchObject({ type: "staged", src: `${id}.mp4`, label: "3D illustration", credit: "Models: Ann / CC BY" });
