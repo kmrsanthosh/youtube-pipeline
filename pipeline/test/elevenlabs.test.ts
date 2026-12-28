@@ -51,6 +51,21 @@ describe("ElevenLabs adapter", () => {
     expect(new ElevenLabsTts({ voiceId: "v1", modelId: "eleven_multilingual_v2", stability: null, directions: true }).directions).toBe(false);
   });
 
+  it("asks again when ElevenLabs is busy, and never settles for less sound because of it", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      asked.push(url.split("output_format=")[1]!);
+      return asked.length < 3 ? new Response("too_many_concurrent_requests", { status: 429 }) : new Response(JSON.stringify({ audio_base64: mp3b64, alignment: chars("Fees rose.") }), { status: 200 });
+    });
+    const tts = new ElevenLabsTts({ voiceId: "v1", modelId: "eleven_v4", stability: null, directions: false });
+    const done = tts.synthesize("Fees rose.", path.join(tmp, "busy.audio"));
+    await vi.advanceTimersByTimeAsync(8000);
+    vi.useRealTimers();
+    await done;
+    expect(asked).toEqual(["mp3_44100_192", "mp3_44100_192", "mp3_44100_192"]);
+  });
+
   it("refuses to run without a voice", () => {
     expect(() => new ElevenLabsTts({ voiceId: "", modelId: "eleven_v4", stability: null, directions: false })).toThrow(/voice-design/);
   });

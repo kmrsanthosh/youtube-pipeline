@@ -715,10 +715,10 @@ export function partKeys(ctx: Pick<StageContext, "config">, props: RenderProps, 
 /** A change to the Remotion components re-renders videos on the next run. */
 export function renderCodeHash(): string {
   const dir = path.dirname(ENTRY);
-  // Thumbnail, tutorial and sample code don't affect the documentary, so changing them never re-renders one.
+  // Thumbnail, tutorial, Shorts and sample code don't affect the documentary, so changing them never re-renders one.
   const files = fs
     .readdirSync(dir, { recursive: true, encoding: "utf8" })
-    .filter((f) => /\.(tsx?|css|png)$/.test(f) && !/Thumbnail\.tsx$|Tutorial\.tsx$|Short\.tsx$|sample\.ts$/.test(f))
+    .filter((f) => /\.(tsx?|css|png)$/.test(f) && !/Thumbnail\.tsx$|Tutorial\.tsx$|Short\.tsx$|TallShots\.tsx$|sample\.ts$/.test(f))
     .sort();
   return sha256(files.map((f) => `${f}:${sha256(fs.readFileSync(path.join(dir, f)))}`).join("|"));
 }

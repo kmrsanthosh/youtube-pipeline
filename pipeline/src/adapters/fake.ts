@@ -354,7 +354,10 @@ export class FakeLlm implements LlmClient {
         return done({
           checks: [
             // One verdict per citation: the stage blocks on any it doesn't get.
-            ...[["p1", "c10"], ["p1", "c1"], ["p1", "c2"], ["p2", "c7"], ["p2", "c3"], ["p3", "c12"], ["p4", "c6"], ["p4", "c4"], ["p4", "c5"]].map(([paragraph, claim]) => ({ paragraph, claim, verdict: "supported", note: "" })),
+            ...(/^## Paragraph s\d/m.test(all)
+              ? all.split(/^## Paragraph /m).slice(1).flatMap((x) => [...x.matchAll(/^ {2}Claim (c\d+) /gm)].map((m) => [/^\w+/.exec(x)![0], m[1]!]))
+              : [["p1", "c10"], ["p1", "c1"], ["p1", "c2"], ["p2", "c7"], ["p2", "c3"], ["p3", "c12"], ["p4", "c6"], ["p4", "c4"], ["p4", "c5"]]
+            ).map(([paragraph, claim]) => ({ paragraph, claim, verdict: "supported", note: "" })),
             { paragraph: "p3", claim: "c10", verdict: flagged ? "partly_supported" : "supported", note: flagged ? "The 80% figure is not in the source." : "" },
           ],
           uncitedFacts: flagged ? [{ paragraph: "p3", sentence: "Around 80% of members said they did not mind." }] : [],
@@ -454,33 +457,52 @@ export class FakeLlm implements LlmClient {
         if (/Write Short 2 of/.test(all))
           return done({
             segments: [
-              { text: "For seven years, one of the biggest warehouse clubs in the country didn't touch the price of its card. Then it did.", claims: ["c10"], shot: "v11", cut: "both" },
-              { text: "In September 2024, Northgate Wholesale raised its basic membership from $60 to $65. That was the first rise since 2017.", claims: ["c10"], shot: "v11", cut: "both" },
-              { text: "You might expect people to walk away. But the fee does something odd to the people who pay it.", claims: [], shot: "v2", cut: "both" },
-              { text: "In a survey of 2,000 members, 41% said it made them shop there more often. They had paid to get in, so they went.", claims: ["c12"], shot: "v12", cut: "both" },
-              { text: "Analysts reckon the average shopper turns up 2.4 times a month. Each visit makes the card feel a little more like a bargain, and a little less like a bill.", claims: ["c11"], shot: "v7", cut: "long" },
-              { text: "The regulator had a look at how those cards renew themselves, and closed its inquiry in March 2025 without taking action. So the card keeps renewing, quietly, once a year.", claims: ["c9"], shot: "v14", cut: "long" },
-              { text: "So what is the card really selling you? The full story is in the video linked below.", claims: [], shot: "v17", cut: "both" },
+              { text: "For seven years, one of the biggest warehouse clubs in the country never touched the price of its card.", claims: ["c10"], cut: "both" },
+              { text: "In September 2024, Northgate Wholesale raised its basic membership from $60 to $65. That was the first rise since 2017.", claims: ["c10"], cut: "both" },
+              { text: "You might expect people to walk away. But the fee does something odd to the people who pay it.", claims: [], cut: "both" },
+              { text: "In a survey of 2,000 members, 41% said it made them shop there more often. They had paid to get in, so they went.", claims: ["c12"], cut: "both" },
+              { text: "Analysts reckon the average shopper turns up 2.4 times a month. Each visit makes the card feel a little more like a bargain, and a little less like a bill.", claims: ["c11"], cut: "long" },
+              { text: "The regulator had a look at how those cards renew themselves, and closed its inquiry in March 2025 without taking action. So the card keeps renewing, quietly, once a year.", claims: ["c9"], cut: "long" },
+              { text: "So what is the card really selling the people who carry it?", claims: [], cut: "both" },
             ],
             title: "Why Northgate waited seven years to charge more",
-            onScreenHook: "Seven years, one price",
             caption: "The fee that makes you shop more. #business #retail #explained",
           });
         return done({
           segments: [
-            { text: "Northgate Wholesale made $3.3 billion last year before anyone put a single thing in a cart. How?", claims: ["c1"], shot: "v3", cut: "both" },
-            { text: "That money is membership fees. Its operating income was $4.9 billion, so the fees equal about 67 percent of the profit.", claims: ["c1", "c2"], shot: "v4", cut: "both" },
-            { text: "The company says it keeps its markup on goods at or below 14 percent. On purpose, apparently.", claims: ["c7"], shot: "v7", cut: "both" },
-            { text: "The groceries get you through the door. The card is the thing you are really buying, and you buy it again every year.", claims: [], shot: "v2", cut: "both" },
-            { text: "The basic fee went from $60 to $65 in September 2024, the first rise since 2017.", claims: ["c10"], shot: "v11", cut: "long" },
-            { text: "And in one survey of 2,000 members, 41% said the fee made them shop more often. To get their money's worth.", claims: ["c12"], shot: "v12", cut: "long" },
-            { text: "Its chief executive put it plainly: we are a membership business that happens to sell groceries. That was no slip of the tongue. It is the whole model, said out loud to investors.", claims: ["c6"], shot: "v14", cut: "long" },
-            { text: "So is it a grocery store at all? The full story is in the video linked below.", claims: [], shot: "v17", cut: "both" },
+            { text: "Northgate Wholesale made $3.3 billion last year before anyone put a single thing in a cart. How?", claims: ["c1"], cut: "both" },
+            // The percentage is the film's own calculation, so a Short without a film has to do without it.
+            { text: `That money is membership fees. Its operating income was $4.9 billion, so ${/There is no long film/.test(all) ? "without the cards, most of the profit would be gone" : "the fees equal about 67 percent of the profit"}.`, claims: ["c1", "c2"], cut: "both" },
+            { text: "The company says it keeps its markup on goods at or below 14 percent. On purpose, apparently.", claims: ["c7"], cut: "both" },
+            { text: "The groceries get you through the door. The card is the thing you are really buying, and you buy it again every year.", claims: [], cut: "both" },
+            { text: "The basic fee went from $60 to $65 in September 2024, the first rise since 2017.", claims: ["c10"], cut: "long" },
+            { text: "And in one survey of 2,000 members, 41% said the fee made them shop more often. To get their money's worth.", claims: ["c12"], cut: "long" },
+            { text: "Its chief executive put it plainly: we are a membership business that happens to sell groceries. That was no slip of the tongue. It is the whole model, said out loud to investors, who had presumably worked it out for themselves.", claims: ["c6"], cut: "long" },
+            { text: "Which raises a question about the shelves, and what they are really there for.", claims: [], cut: "both" },
           ],
           title: "The $3.3 billion you pay before shopping",
-          onScreenHook: "Paid before you shop",
           caption: "Northgate's real product isn't on the shelves. #business #retail #explained",
         });
+      // One picture for about every eight words, of each kind that needs nothing from an archive.
+      case "short_look": {
+        const none = { scene: null, film: null, focus: null, photoQuery: null, caption: null, places: [], close: null, paper: null, compare: [], figure: null, label: null, move: "in", enter: "cut" };
+        const kinds = [
+          { kind: "photo", photoQuery: "warehouse store", caption: "A warehouse store" },
+          { kind: "map", places: [{ name: "Seattle", region: "Washington", country: "United States", label: null }], close: "region" },
+          { kind: "photo", photoQuery: "membership card", figure: { claim: "c1", label: "in fees" } },
+          { kind: "paper", paper: { claim: "c6", words: "a membership business" } },
+          { kind: "photo", photoQuery: "shopping cart", figure: { claim: "c2", label: "operating income" }, move: "left" },
+          { kind: "compare", compare: [{ claim: "c1", label: "Fees" }, { claim: "c2", label: "Operating income" }] },
+        ];
+        let k = 0;
+        const shots = [...all.matchAll(/^(s\d+) \(.*?\): (.+)$/gm)].flatMap(([, segment, text]) => {
+          const w = text!.split(/\s+/);
+          return Array.from({ length: Math.max(1, Math.round(w.length / 8)) }, (_, i, a = Math.max(1, Math.round(w.length / 8))) => ({ ...none, segment, anchor: w.slice(Math.floor((i * w.length) / a), Math.floor((i * w.length) / a) + 3).join(" "), ...(k < kinds.length ? kinds[k++] : kinds[0]) }));
+        });
+        return done({ shots });
+      }
+      case "short_judge":
+        return done({ shots: [...(/Judge (.+), one entry/.exec(all)?.[1] ?? "").matchAll(/S\d+-\d+/g)].map((m) => ({ id: m[0], problem: null, focus: null, search: null, film: null, dropLabel: false, drop: false })) });
       case "judgement": {
         const sc = { accuracy: 8, clarity: 8, voice: 7, hook: 7, pacing: 8 };
         return done({ a: sc, b: sc, preferred: "tie", why: "demo: identical scripts" });
@@ -560,10 +582,12 @@ function shot(paragraph: string, anchor: string, type: string, o: { scene?: { ki
 export class FakeTts implements TtsClient {
   readonly name = "fake";
   readonly license = { text: "Silent test narration (scratch, testing only)", allowsPublishing: false };
+  /** `per`: how long each word takes, in ms. */
+  constructor(private readonly per = 350) {}
   async synthesize(text: string, outFile: string): Promise<TtsResult & { outFile: string }> {
     const wav = outFile.replace(/\.\w+$/, ".wav");
     const tokens = tokenize(text);
-    const per = 350;
+    const { per } = this;
     const durationMs = tokens.length * per + 200;
     await ffmpeg(["-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono", "-t", String(durationMs / 1000), "-c:a", "pcm_s16le", wav]);
     return {

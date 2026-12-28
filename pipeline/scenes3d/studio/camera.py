@@ -17,6 +17,13 @@ SHOTS = {
     "hero": (0.75, 32, 4.0), "over the shoulder": (1.5, 50, 2.0),
 }
 SENSOR = 36.0
+# An upright picture (a Short) is narrow: at the same lens the camera would have to stand far too close to fill it.
+UPRIGHT = 1.5
+
+
+def lens_for(lens, aspect):
+    """The lens that gives an upright picture the perspective this one gives a wide picture."""
+    return lens * UPRIGHT if aspect < 1 else lens
 
 
 def distance_for(size, lens, fill, aspect=16 / 9):
@@ -28,6 +35,7 @@ def distance_for(size, lens, fill, aspect=16 / 9):
 def make(lens=45, fstop=2.8, name="Camera"):
     d = bpy.data.cameras.new(name)
     d.lens, d.sensor_width, d.clip_start, d.clip_end = lens, SENSOR, 0.02, 20000
+    d.sensor_fit = "HORIZONTAL"  # the lens means the picture's width, upright ones included: all framing counts on it
     d.dof.use_dof = fstop < 22
     d.dof.aperture_fstop = fstop
     d.dof.aperture_blades = 7

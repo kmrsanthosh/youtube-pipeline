@@ -152,7 +152,7 @@ export async function buildThumbScenes(ctx: StageContext, ideas: { n: number; id
     // The other ideas still make thumbnails.
     log.warn(`thumbnails: no scenes from Blender: ${(e as Error).message.slice(0, 200)}`);
   } finally {
-    forgetModels();
+    forgetModels(ctx.store);
   }
   return { pictures, credits };
 }

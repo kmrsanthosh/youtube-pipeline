@@ -63,7 +63,9 @@ export async function findRivals(dataRoot: string, radar: TopicRadar | null, opt
       const bytes = (await fetcher(`https://i.ytimg.com/vi/${f.id}/hq720.jpg`)) ?? (await fetcher(`https://i.ytimg.com/vi/${f.id}/mqdefault.jpg`));
       if (!bytes) return [];
       fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(file, bytes);
+      // Whole or not there: another film may be reading it.
+      fs.writeFileSync(`${file}.${process.pid}`, bytes);
+      fs.renameSync(`${file}.${process.pid}`, file);
     }
     return [{ title: f.title, file, views: f.views, times: f.times }];
   };

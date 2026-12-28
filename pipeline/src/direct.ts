@@ -21,7 +21,7 @@ const norm = (w: string) => w.toLowerCase().normalize("NFD").replace(/[^\p{L}\p{
 const STOP = new Set(["the", "and", "for", "with", "from", "that", "this", "its", "their", "was", "were", "are", "has", "had", "per", "year", "fiscal", "total", "into", "than"]);
 
 /** Where a number is spoken: the word it starts on, or -1. */
-function numberAt(display: string, words: SpokenWord[], used: Set<number>): number {
+export function numberAt(display: string, words: SpokenWord[], used: Set<number>): number {
   const want = findNumbers(display.replace("−", "-"))[0];
   if (!want) return -1;
   const starts: number[] = [];

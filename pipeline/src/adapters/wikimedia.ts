@@ -49,7 +49,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
  */
 export const wikimediaPerMinute = (userAgent: string) => (/https?:\/\/\S+|[^\s@]+@[^\s@]+\.\w+/.test(userAgent) ? 120 : 9);
 let agent = "";
-const pace = new Pace(() => wikimediaPerMinute(agent));
+const pace = new Pace("wikimedia", () => wikimediaPerMinute(agent));
 
 function api(userAgent: string, params: Record<string, string>): Promise<Response> {
   agent = userAgent;

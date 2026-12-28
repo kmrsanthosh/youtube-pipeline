@@ -6,9 +6,11 @@ import { CodexLlm } from "./adapters/codex";
 import { EdgarConnector } from "./adapters/edgar";
 import { HttpFetcher } from "./adapters/http-fetcher";
 import { loadBible, loadConfig, pipelineRoot, type Bible, type Config } from "./core/config";
+import { videoLimit } from "./core/ai";
 import { appendHistory, readHistory } from "./core/history";
 import { Llm } from "./core/llm-call";
 import { FileCostSink, runStages, type Stage, type StageContext } from "./core/runner";
+import { onlyShorts } from "./core/shorts";
 import type { VideoStore } from "./core/store";
 import type { DataConnector, Fetcher } from "./ports/fetcher";
 import type { LlmClient } from "./ports/llm";
@@ -35,7 +37,7 @@ import { editorStage } from "./stages/editor";
 import { tutorialRenderStage } from "./tutorial/render";
 import { codifyStage, exploreStage, makeDocsStage, recordStage, specReviewStage, specStage, tutorialScriptStage, tutorialVerifyStage } from "./tutorial/stages";
 import { exportStage } from "./stages/export";
-import { finalStage, makeQaStage } from "./stages/qa";
+import { finalStage, makeQaStage, shortsFinalStage } from "./stages/qa";
 import { ownedStage } from "./stages/owned";
 import { makeUploadStage } from "./stages/upload";
 import { authedClient, keyedApi, signedIn, signedInApi, YouTubePublisher, type Publisher } from "./adapters/youtube";
@@ -87,12 +89,26 @@ export function documentaryStages(adapters: Adapters): Stage[] {
     finalStage,
     makePackageStage(adapters.suggest ?? null, adapters.field ?? null, adapters.rivals ?? null),
     ownedStage,
-    makeShortsStage(adapters.tts),
+    makeShortsStage(adapters.tts, { ...sources, ...(adapters.upright ?? {}) }),
     makeUploadStage(adapters.youtube),
   ];
   if (stages.map((s) => s.name).join() !== STAGE_NAMES.join()) throw new Error("stage list and STAGE_NAMES disagree");
   return stages;
 }
+
+/** Shorts on a topic of their own, with no long film: the same research, the same Shorts, and the final check on them. */
+export const SHORTS_STAGE_NAMES = ["research", "shorts", "final", "upload"] as const;
+
+export function shortsStages(adapters: Adapters): Stage[] {
+  const all = new Map(documentaryStages(adapters).map((s) => [s.name, s]));
+  return SHORTS_STAGE_NAMES.map((n) => (n === "final" ? shortsFinalStage : all.get(n)!));
+}
+
+/** What a finished film still goes through when only its Shorts are made. */
+export const JUST_SHORTS: readonly string[] = ["shorts", "upload"];
+
+/** The steps this project has. */
+export const stageNamesOf = (store: Pick<VideoStore, "state">, tutorial = false): readonly string[] => (tutorial ? TUTORIAL_STAGE_NAMES : onlyShorts(store) ? SHORTS_STAGE_NAMES : STAGE_NAMES);
 
 /** The tutorial channel (plan: Tutorial pipeline), sharing the editor, checks, voice, QA and packaging. */
 export const TUTORIAL_STAGE_NAMES = ["docs", "spec", "specreview", "explore", "codify", "script", "editor", "factcheck", "review", "export", "voice", "record", "verify", "render", "qa", "final", "package", "owned", "upload"] as const;
@@ -131,6 +147,8 @@ export interface Adapters {
   images: () => ImageSearch | null;
   /** Archival footage; missing in the demo and tests. */
   footage?: () => FootageSearch | null;
+  /** Where Shorts look for pictures: like the two above, with upright ones first. Missing in the demo and tests. */
+  upright?: { images: () => ImageSearch | null; footage: () => FootageSearch | null };
   /** Photographs source pages; missing in the demo and tests, where the page is typeset instead. */
   pages?: () => PageCamera | null;
   /** Satellite and aerial pictures for zooms; missing in the demo and tests, where a printed map is shown. */
@@ -233,6 +251,26 @@ export function realAdapters(config: Config): Adapters {
       ...(coverr ? [rememberSearches(new CoverrFootage(coverr), answers, DAY)] : []),
       ...(dvids ? [rememberSearches(new DvidsFootage(dvids, ua), answers, WEEK)] : []),
       rememberSearches(new WikimediaFootage(ua), answers, WEEK), rememberSearches(new PrelingerFootage(ua), answers, WEEK)]),
+    // For Shorts: upright stock first, and whatever is large enough for a strip of it to fill a phone.
+    upright: {
+      images: () => new CombinedSearch([
+        new OwnPhotos(path.join(pipelineRoot(), config.assets.photosDir)),
+        rememberSearches(new WikimediaSearch(ua), answers, WEEK),
+        ...(config.assets.openverse ? [rememberSearches(new OpenverseSearch(ua, ovId && ovSecret ? { id: ovId, secret: ovSecret } : undefined), answers, WEEK)] : []),
+        ...(europeana ? [rememberSearches(new EuropeanaSearch(europeana, ua), answers, WEEK)] : []),
+        ...(smithsonian ? [rememberSearches(new SmithsonianSearch(smithsonian, ua), answers, WEEK)] : []),
+        ...(pexels ? [rememberSearches(new PexelsPhotos(pexels, true), answers, DAY)] : []),
+        ...(pixabay ? [rememberSearches(new PixabayPhotos(pixabay, true), answers, DAY)] : []),
+      ]),
+      footage: () => new CombinedFootage([
+        new OwnFootage(path.join(pipelineRoot(), config.assets.footageDir)),
+        ...(pexels ? [rememberSearches(new PexelsFootage(pexels, true), answers, DAY)] : []),
+        ...(coverr ? [rememberSearches(new CoverrFootage(coverr, true), answers, DAY), rememberSearches(new CoverrFootage(coverr), answers, DAY)] : []),
+        ...(pixabay ? [rememberSearches(new PixabayFootage(pixabay), answers, DAY)] : []),
+        ...(dvids ? [rememberSearches(new DvidsFootage(dvids, ua), answers, WEEK)] : []),
+        rememberSearches(new WikimediaFootage(ua), answers, WEEK),
+      ]),
+    },
     pages: () => (config.assets.pageShots ? new BrowserPageCamera() : null),
     aerial: () => (config.assets.aerial ? new OpenAerial(config.assets.wikimediaUserAgent) : null),
     earth: () => new EarthStudio(path.join(pipelineRoot(), "data", "browser", "earth-studio")),
@@ -265,16 +303,21 @@ export function buildContext(root: string, store: VideoStore, adapters: Adapters
     config,
     bible,
     store,
-    llm: new Llm(adapters.llm, config, costs, config.budgets.perVideoUsd),
+    llm: new Llm(adapters.llm, config, costs, videoLimit(config)),
     fetcher: adapters.fetcher,
     data: adapters.data,
     history: () => readHistory(store.root),
     appendHistory: (row) => appendHistory(store.root, row),
     notesFor: (stage) => store.state().notes[stage] ?? [],
-    stages: overrides?.tutorial ? tutorialStages(adapters, config) : documentaryStages(adapters),
+    stages: overrides?.tutorial ? tutorialStages(adapters, config) : onlyShorts(store) ? shortsStages(adapters) : documentaryStages(adapters),
   };
 }
 
 export async function runVideo(ctx: RunContext, opts: { until?: string } = {}) {
-  return runStages(ctx, ctx.stages, opts);
+  const { store } = ctx;
+  if (!store.state().justShorts) return runStages(ctx, ctx.stages, opts);
+  // The film is done, and may be older than today's way of making films: running all of it would make it anew.
+  const r = await runStages(ctx, ctx.stages.filter((s) => JUST_SHORTS.includes(s.name)), opts);
+  if (r.stopped === "complete") store.updateState((s) => void delete s.justShorts);
+  return r;
 }

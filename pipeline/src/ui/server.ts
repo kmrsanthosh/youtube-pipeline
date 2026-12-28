@@ -11,6 +11,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { pipeline } from "node:stream";
+import { aiFor, aiOf, AIS, choiceOf, isAiChoice, videoLimit } from "../core/ai";
 import { loadBible, loadConfig, pipelineRoot } from "../core/config";
 import { keyStatus, saveKey } from "../core/env";
 import { MARK, WORD } from "../../render/brand";
@@ -18,14 +19,16 @@ import { applySettings, badSetting, SETTINGS } from "../core/settings";
 import { readLive, readTimings } from "../core/progress";
 import { readCosts } from "../core/runner";
 import { videoSlots } from "../core/schedule";
-import { madeShorts, SHORT_NUMBERS, shortDir, shortFile, shortRecord } from "../core/shorts";
+import { madeShorts, onlyShorts, setShortsOff, SHORT_NUMBERS, shortDir, shortFile, shortRecord, shortsOff, shortsWanted } from "../core/shorts";
 import { OWN_WORK, HAND_SITES, type Wanted, foundFor, keepFound, kindOf, searchesFor } from "../core/wanted";
 import { isHeld, setHeld, uploadsItself } from "../stages/upload";
 import { VideoStore } from "../core/store";
 import { continuesAt, pausedStep, PAUSED_EXIT } from "../core/usage-limit";
 import type { PublishRecord } from "../schemas";
-import { STAGE_NAMES, TUTORIAL_STAGE_NAMES } from "../pipeline";
-import { estimator, filmMinutes, label, nextStep, PHASES, track, TUTORIAL_PHASES } from "./tracking";
+import { signedIn, signInExpired } from "../adapters/youtube";
+import { syncPublished } from "../ops";
+import { STAGE_NAMES, stageNamesOf, TUTORIAL_STAGE_NAMES } from "../pipeline";
+import { estimator, filmMinutes, label, nextStep, PHASES, phasesWith, SHORT_MINUTES, SHORTS_PHASES, track, TUTORIAL_PHASES } from "./tracking";
 
 const root = pipelineRoot();
 const PORT = Number(process.env.UI_PORT ?? 4321);
@@ -42,14 +45,13 @@ interface Scope {
 }
 const scopeOf = (q: URLSearchParams): Scope => ({ tutorial: q.get("ch") === "tut", demo: q.get("demo") === "1" });
 const dataRootOf = (s: Scope) => path.join(s.demo ? path.join(root, "demo") : root, s.tutorial ? "tutorials" : "");
-const namesOf = (s: Scope): readonly string[] => (s.tutorial ? TUTORIAL_STAGE_NAMES : STAGE_NAMES);
 const relOf = (abs: string) => path.relative(root, abs).replace(/\\/g, "/");
 
 // ---------- jobs: CLI runs started from the panel ----------
 
-const COMMANDS = new Set(["doctor", "scout", "new", "run", "approve", "rerun", "retake", "status", "costs", "youtube-auth", "publish", "publish-check", "analytics", "memo", "appeal-kit", "dashboard", "voice-design", "voice-file", "earth", "earth-login", "golden", "eval", "browser-login", "drift"]);
+const COMMANDS = new Set(["doctor", "scout", "new", "run", "shorts", "approve", "rerun", "retake", "status", "costs", "youtube-auth", "publish", "publish-check", "analytics", "memo", "appeal-kit", "dashboard", "voice-design", "voice-file", "earth", "earth-login", "golden", "eval", "browser-login", "drift"]);
 const UNSCOPED = new Set(["doctor", "scout", "voice-design", "eval"]);
-const VIDEO_COMMANDS = new Set(["run", "approve", "rerun", "retake", "publish", "publish-check", "voice-file", "earth", "appeal-kit", "analytics"]);
+const VIDEO_COMMANDS = new Set(["run", "shorts", "approve", "rerun", "retake", "publish", "publish-check", "voice-file", "earth", "appeal-kit", "analytics"]);
 
 interface Job {
   id: string;
@@ -206,6 +208,41 @@ function carryOn() {
   }
 }
 
+// ---------- what is really on YouTube ----------
+
+/** The answer to the last time YouTube was asked. Until the first one is in, nothing here claims to know what is public. */
+interface Asked {
+  state: "asking" | "ok" | "unreachable" | "signin";
+  /** When YouTube last answered. */
+  at: string | null;
+  why: string | null;
+}
+const asked: Record<"doc" | "tut", Asked | null> = { doc: null, tut: null };
+const askedOf = (s: Scope) => (s.demo ? null : asked[s.tutorial ? "tut" : "doc"]);
+
+/** Asks YouTube about every upload of both channels: on starting, and every half hour, because Studio can change them at any time. */
+async function askYouTube() {
+  for (const tutorial of [false, true]) {
+    const key = tutorial ? "tut" : "doc";
+    const dataRoot = dataRootOf({ tutorial, demo: false });
+    if (!signedIn(dataRoot)) {
+      asked[key] = null;
+      continue;
+    }
+    if (asked[key]?.state === "asking") continue;
+    const at = asked[key]?.at ?? null;
+    asked[key] = { state: "asking", at, why: null };
+    try {
+      await syncPublished(dataRoot);
+      asked[key] = { state: "ok", at: new Date().toISOString(), why: null };
+    } catch (e) {
+      const why = (e as Error).message.split("\n")[0]!.slice(0, 200);
+      asked[key] = { state: signInExpired(e) ? "signin" : "unreachable", at, why };
+      console.error(`YouTube couldn't be asked what is published: ${why}`);
+    }
+  }
+}
+
 // ---------- reading videos ----------
 
 /** Parsed JSON, read again only when the file changes: the page asks every two seconds. */
@@ -225,6 +262,8 @@ function readOnce<T>(file: string, pick: (raw: never) => T): T | null {
 
 function minutesOf(dir: string): { minutes: number; measured: boolean } {
   const config = loadConfig(root);
+  const alone = readOnce(path.join(dir, "state.json"), (s: { shortsOnly?: number }) => s.shortsOnly ?? 0);
+  if (alone) return { minutes: alone * SHORT_MINUTES, measured: false };
   const voice = readOnce(path.join(dir, "voice", "timings.json"), (t: { durationMs: number }) => t.durationMs);
   const words = readOnce(path.join(dir, "script.json"), (s: { paragraphs: { text: string }[] }) => s.paragraphs.reduce((n, p) => n + p.text.split(/\s+/).length, 0));
   return { minutes: filmMinutes(voice, words, config.script, config.visuals.wordsPerMinute), measured: voice !== null };
@@ -233,7 +272,7 @@ function minutesOf(dir: string): { minutes: number; measured: boolean } {
 /** Learns from every timed film in this scope; the demo has its own, because its steps are pretend. */
 const estimatorFor = (scope: Scope) => {
   const dataRoot = dataRootOf(scope);
-  return estimator(VideoStore.list(dataRoot).map((id) => path.join(dataRoot, "videos", id)).map((dir) => ({ minutes: minutesOf(dir).minutes, timings: readTimings(dir) })));
+  return estimator(VideoStore.list(dataRoot).map((id) => path.join(dataRoot, "videos", id)).map((dir) => ({ minutes: minutesOf(dir).minutes, timings: readTimings(dir), shorts: madeShorts({ has: (rel) => fs.existsSync(path.join(dir, rel)) }).length })));
 };
 
 function summary(scope: Scope, id: string, estimate = estimatorFor(scope)) {
@@ -241,20 +280,27 @@ function summary(scope: Scope, id: string, estimate = estimatorFor(scope)) {
   const config = loadConfig(root);
   const st = store.state();
   const live = readLive(store.dir);
+  const ai = aiOf(store, config);
   const cost = readCosts(store.path("costs.jsonl")).reduce((n, c) => n + c.usd, 0);
   const job = busy(scope, id);
   const film = minutesOf(store.dir);
   const uploads = uploadsItself(store, config);
   // A film that waits for you to upload it has no upload step to show.
-  const t = track({ names: namesOf(scope).filter((n) => n !== "upload" || uploads), state: st, live, timings: readTimings(store.dir), filmMinutes: film.minutes, estimate, auto: (["B", "C"] as const).filter((c) => config.checkpoints[c] === "auto") });
+  const alone = onlyShorts(store);
+  const off = !scope.tutorial && shortsOff(store);
+  const wanted = scope.tutorial ? 0 : shortsWanted(store, config);
+  const names = stageNamesOf(store, scope.tutorial).filter((n) => (n !== "upload" || uploads) && (n !== "shorts" || wanted > 0));
+  const t = track({ names, state: st, live, timings: readTimings(store.dir), filmMinutes: film.minutes, shorts: wanted, estimate, auto: (["B", "C"] as const).filter((c) => config.checkpoints[c] === "auto" && (!alone || config.checkpoints.B === "auto")) });
   const published = readOnce(store.path("publish.json"), (x: PublishRecord) => x);
-  const shorts = scope.tutorial ? [] : madeShorts(store).map((n) => ({ n, title: readOnce(store.path(shortFile(n)), (x: { title: string }) => x.title), published: readOnce(store.path(shortRecord(n)), (x: PublishRecord) => x) }));
+  // Switched off: the ones on YouTube are still there, and the others don't count.
+  const shorts = scope.tutorial ? [] : madeShorts(store).filter((n) => !off || store.has(shortRecord(n))).map((n) => ({ n, title: readOnce(store.path(shortFile(n)), (x: { title: string }) => x.title), published: readOnce(store.path(shortRecord(n)), (x: PublishRecord) => x) }));
   const sample = scope.demo && cost > 0;
   const isWorking = Boolean(job || live);
   const at = t.steps.find((s) => s.name === t.at);
   return {
     id,
-    limit: config.budgets.perVideoUsd,
+    limit: videoLimit(config, ai),
+    ai: { name: AIS[choiceOf(ai)].name, model: ai.model },
     sample,
     topic: st.topic,
     createdAt: st.createdAt,
@@ -263,12 +309,18 @@ function summary(scope: Scope, id: string, estimate = estimatorFor(scope)) {
     running: isWorking,
     /** The panel's own job, which it can stop; a run started in a terminal has none. */
     jobId: job?.id ?? null,
-    live: live ? { since: live.since, note: live.note } : null,
+    live: live ? { since: live.since, note: live.note, waiting: live.waiting?.for ?? null } : null,
     film,
     track: { ...t, running: isWorking },
-    next: nextStep({ sample, track: t, live: isWorking, published, shorts, hasAnalytics: store.has("analytics/latest.md") }),
+    next: nextStep({ sample, track: t, live: isWorking, published, shorts, hasAnalytics: store.has("analytics/latest.md"), alone: alone !== null, missing: shorts.some((s) => !s.published?.gone) || alone || config.voice.provider === "recorded" ? 0 : wanted }),
     published,
     shorts,
+    /** Shorts with no film: how many. Null for a film. */
+    alone,
+    shortsOff: off,
+    /** How many Shorts it has or will have. */
+    shortsWanted: wanted,
+    phases: phasesWith(scope.tutorial ? TUTORIAL_PHASES : alone ? SHORTS_PHASES : PHASES, names),
     /** It goes to YouTube by itself, now or once it passes the final check. */
     uploads,
     held: isHeld(store),
@@ -435,13 +487,19 @@ function openLocal(target: string) {
   } else spawn(process.platform === "darwin" ? "open" : "xdg-open", [target], { detached: true, stdio: "ignore" }).unref();
 }
 
+/** What a new film can be made with; the default first. */
+function aiChoices() {
+  const config = loadConfig(root);
+  const usual = choiceOf(config.llm.default);
+  return (Object.keys(AIS) as (keyof typeof AIS)[]).map((id) => ({ id, name: AIS[id].name, model: aiFor(config, id).model, usual: id === usual })).sort((a, b) => Number(b.usual) - Number(a.usual));
+}
+
 function voiceInfo() {
   const config = loadConfig(root);
   const lastFile = path.join(root, "data", "voice-design", "last.json");
   const last = fs.existsSync(lastFile) ? (JSON.parse(fs.readFileSync(lastFile, "utf8")) as { description: string; previews: { file: string }[] }) : null;
-  const llmChoice = config.llm.default.provider === "codex" ? "codex" : "claude";
   return {
-    llm: { choice: llmChoice, provider: config.llm.default.provider, model: config.llm.default.model, codexModel: config.llm.codex.model, codexMaxEffort: config.llm.codex.maxEffort },
+    llm: { choice: choiceOf(config.llm.default), held: config.llm.codex.maxEffort === "max" ? null : config.llm.codex.maxEffort },
     provider: config.voice.provider,
     model: config.voice.elevenlabs.modelId,
     voiceId: config.voice.elevenlabs.voiceId,
@@ -500,17 +558,19 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/overview" && req.method === "GET") {
       const estimate = estimatorFor(scope);
       const videos = VideoStore.list(dataRootOf(scope)).map((id) => summary(scope, id, estimate)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-      const phases = scope.tutorial ? TUTORIAL_PHASES : PHASES;
       return json(res, 200, {
         videos,
         jobs: jobs.map(jobView),
-        phases,
+        youtube: askedOf(scope),
+        /** Work on one Short, in seconds. */
+        shortSeconds: estimate("shorts", 0, 1).seconds,
         labels: Object.fromEntries([...STAGE_NAMES, ...TUTORIAL_STAGE_NAMES].map((n) => [n, label(n)])),
         other: glance({ ...scope, tutorial: !scope.tutorial }),
         slots: videoSlots(dataRootOf(scope), "", loadConfig(root).publish.schedule),
         schedule: loadConfig(root).publish.schedule,
         auto: loadConfig(root).publish.auto,
         checkpoints: loadConfig(root).checkpoints,
+        ais: aiChoices(),
         now: new Date().toISOString(),
       });
     }
@@ -570,28 +630,39 @@ const server = http.createServer(async (req, res) => {
       setHeld(new VideoStore(dataRootOf(s), b.id), b.held);
       return json(res, 200, { ok: true });
     }
+    if (p === "/api/shorts" && req.method === "POST") {
+      // Can be pressed while the film is being made: the run looks at it before each piece of work on a Short.
+      const b = JSON.parse(await body(req)) as { id: string; on: boolean; demo?: boolean };
+      const s: Scope = { tutorial: false, demo: b.demo === true };
+      if (typeof b.id !== "string" || typeof b.on !== "boolean") return json(res, 400, { error: "bad request" });
+      if (!VideoStore.list(dataRootOf(s)).includes(b.id)) return json(res, 404, { error: "no such video" });
+      const store = new VideoStore(dataRootOf(s), b.id);
+      if (onlyShorts(store)) return json(res, 400, { error: "this one is Shorts and nothing else" });
+      setShortsOff(store, !b.on);
+      return json(res, 200, { ok: true });
+    }
+    if (p === "/api/youtube" && req.method === "POST") {
+      await askYouTube();
+      return json(res, 200, { youtube: asked });
+    }
     if (p === "/api/voice" && req.method === "GET") return json(res, 200, voiceInfo());
     if (p === "/api/weekly" && req.method === "GET") return json(res, 200, weekly());
     if (p === "/api/llm" && req.method === "POST") {
-      // Which model does all the work, fact checks included: Claude (Claude Code) or GPT-6.3 Astra
-      // (Codex). Edits config.yaml and keeps its comments.
-      const b = JSON.parse(await body(req)) as { choice: string; maxEffort?: string };
-      if (!["claude", "codex"].includes(b.choice)) return json(res, 400, { error: "unknown choice" });
-      if (b.maxEffort && !["low", "medium", "high", "xhigh", "max"].includes(b.maxEffort)) return json(res, 400, { error: "unknown effort" });
-      if (jobs.some((j) => j.status === "running")) return json(res, 409, { error: "wait for running jobs to finish before switching models" });
+      // The AI for new films and for the work outside them (topics, the weekly memo). A film that was
+      // started keeps its own, so this can change while films are made. Edits config.yaml and keeps its comments.
+      const b = JSON.parse(await body(req)) as { choice: unknown };
+      if (!isAiChoice(b.choice)) return json(res, 400, { error: "unknown choice" });
       const { getYamlValue, setYamlValue } = await import("../core/yaml-edit");
       const file = path.join(root, "config.yaml");
       const before = fs.readFileSync(file, "utf8");
       let text = before;
-      const codexModel = String(getYamlValue(text, ["llm", "codex", "model"]) ?? "gpt-6.3-astra");
-      text = setYamlValue(text, ["llm", "default"], b.choice === "codex" ? { provider: "codex", model: codexModel } : { provider: "claude-code", model: "claude-opus-5-6" });
+      text = setYamlValue(text, ["llm", "default"], { ...aiFor(loadConfig(root), b.choice) });
       // One model does everything, the fact check included: no role keeps a provider of its own.
       const fc = getYamlValue(text, ["llm", "roles", "fact_checker"]) as Record<string, string | number | boolean | null> | undefined;
       if (fc && "provider" in fc) {
         const { provider: _, ...rest } = fc;
         text = setYamlValue(text, ["llm", "roles", "fact_checker"], rest);
       }
-      if (b.maxEffort) text = setYamlValue(text, ["llm", "codex", "maxEffort"], b.maxEffort);
       fs.writeFileSync(file, text);
       try {
         loadConfig(root);
@@ -713,6 +784,8 @@ server.listen(PORT, "127.0.0.1", () => {
 server.on("listening", () => {
   carryOn();
   setInterval(carryOn, 30_000);
+  void askYouTube();
+  setInterval(() => void askYouTube(), 30 * 60_000);
 });
 server.on("error", (e: NodeJS.ErrnoException) => {
   if (e.code === "EADDRINUSE") console.error(`Port ${PORT} is busy: the panel may already be running at http://127.0.0.1:${PORT}/ (or set UI_PORT).`);

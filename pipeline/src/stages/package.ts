@@ -365,7 +365,7 @@ export function fitDescription(text: string, sources?: () => string[]): string {
 }
 
 /** The sources the script's claims rest on, as the description lists them. */
-export function sourceLines(script: Script, dossier: Dossier): string[] {
+export function sourceLines(script: { paragraphs: { claims: string[] }[] }, dossier: Dossier): string[] {
   const used = new Set(script.paragraphs.flatMap((p) => p.claims));
   const sources = dossier.sources.filter((s) => dossier.claims.some((c) => used.has(c.id) && c.source === s.id));
   return [...sources.map((s) => `- ${sourceName(s.title, s.publisher)} (${s.publisher}): ${s.url}`), ...dossier.dataSeries.map((s) => `- ${s.title}: ${s.source.split(",")[0]}`)];

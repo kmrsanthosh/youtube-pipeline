@@ -2,7 +2,7 @@
 // so they stay put when the clocks change. Why these slots: README, "When to publish".
 import fs from "node:fs";
 import path from "node:path";
-import { shortRecord } from "./shorts";
+import { SHORT_NUMBERS, shortRecord } from "./shorts";
 
 export const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const;
 export interface Slot {
@@ -50,14 +50,31 @@ export function nextSlot(slot: Slot, timeZone: string, after: Date, taken: strin
 /** Written before an upload starts and removed once its record is saved: it holds the slot, and marks an upload that may have been cut off. */
 export const pendingOf = (record: string) => record.replace(/\.json$/, ".pending.json");
 
-/** Publish times already given to this channel's other videos, one whose upload is still under way included. */
-function takenTimes(dataRoot: string, file: string, exceptId: string): string[] {
+/** The publish time a video has, one whose upload is still under way included. One deleted on YouTube has none. */
+function timeOf(dir: string, file: string): string | null {
+  const f = [file, pendingOf(file)].map((x) => path.join(dir, x)).find((x) => fs.existsSync(x));
+  const r = f && (JSON.parse(fs.readFileSync(f, "utf8")) as { publishAt: string; gone?: boolean });
+  return r && !r.gone ? r.publishAt : null;
+}
+
+/** Publish times already given to this channel's other videos. */
+function takenTimes(dataRoot: string, files: string[], exceptId: string): string[] {
   const dir = path.join(dataRoot, "videos");
   if (!fs.existsSync(dir)) return [];
-  return fs.readdirSync(dir).flatMap((id) => {
-    const f = [file, pendingOf(file)].map((x) => path.join(dir, id, x)).find((x) => fs.existsSync(x));
-    return id !== exceptId && f ? [(JSON.parse(fs.readFileSync(f, "utf8")) as { publishAt: string }).publishAt] : [];
+  return fs.readdirSync(dir).filter((id) => id !== exceptId).flatMap((id) => files.flatMap((f) => timeOf(path.join(dir, id), f) ?? []));
+}
+
+const WEEK_MS = 7 * DAY_MS;
+/** The weekly slot a Short takes up: the one nearest to its time, so a Short that was moved by a day still fills it. */
+function slotOf(iso: string, slots: Slot[], timeZone: string): number {
+  const at = new Date(iso).getTime();
+  const inWeek = (((at + offsetMs(at, timeZone) + 4 * DAY_MS) % WEEK_MS) + WEEK_MS) % WEEK_MS; // from Sunday midnight
+  const apart = slots.map(({ day, time }) => {
+    const [h, m] = time.split(":").map(Number) as [number, number];
+    const d = Math.abs(inWeek - (DAYS.indexOf(day) * DAY_MS + h * HOUR + m * 60_000));
+    return Math.min(d, WEEK_MS - d);
   });
+  return apart.indexOf(Math.min(...apart));
 }
 
 /** The clock every time is shown on. Slots are still kept on the audience's clock (`publish.schedule.timeZone`). */
@@ -73,13 +90,29 @@ export const homeStamp = (at: Date | string) => new Date(at).toLocaleString("sv-
 /**
  * The next free slots for a video and its Shorts, which always follow it. Each Short has a weekly slot of its
  * own (`shorts[0]` is Short 1's) and takes the first free one: a film out in midweek may get its second Short first.
+ * Shorts with no film have nothing to wait for: each takes the first weekly slot that is free.
  */
 export function videoSlots(dataRoot: string, id: string, schedule: { timeZone: string; video: Slot; shorts: Slot[] }, now = new Date()): { video: string; shorts: string[] } {
   const earliest = new Date(now.getTime() + LEAD_MS);
-  const own = path.join(dataRoot, "videos", id, "publish.json");
-  const video = fs.existsSync(own)
-    ? new Date((JSON.parse(fs.readFileSync(own, "utf8")) as { publishAt: string }).publishAt)
-    : nextSlot(schedule.video, schedule.timeZone, earliest, takenTimes(dataRoot, "publish.json", id));
-  const shorts = schedule.shorts.map((slot, i) => nextSlot(slot, schedule.timeZone, video > earliest ? video : earliest, takenTimes(dataRoot, shortRecord(i + 1), id)));
-  return { video: video.toISOString(), shorts: shorts.map((s) => s.toISOString()) };
+  const { timeZone, shorts: slots } = schedule;
+  const dir = path.join(dataRoot, "videos", id);
+  const own = path.join(dir, "publish.json");
+  const sent = id && fs.existsSync(own) ? (JSON.parse(fs.readFileSync(own, "utf8")) as { publishAt: string; gone?: boolean }) : null;
+  const video = sent && !sent.gone ? new Date(sent.publishAt) : nextSlot(schedule.video, timeZone, earliest, takenTimes(dataRoot, ["publish.json"], id));
+  if (!slots.length) return { video: video.toISOString(), shorts: [] };
+
+  const state = path.join(dir, "state.json");
+  const alone = id && fs.existsSync(state) ? ((JSON.parse(fs.readFileSync(state, "utf8")) as { shortsOnly?: number }).shortsOnly ?? 0) : 0;
+  const from = alone || video < earliest ? earliest : video;
+  const others = takenTimes(dataRoot, SHORT_NUMBERS.map(shortRecord), id);
+  const mine = SHORT_NUMBERS.map((n) => (id ? timeOf(dir, shortRecord(n)) : null));
+  const given: string[] = [];
+  const shorts = Array.from({ length: alone || slots.length }, (_, i) => {
+    const busy = [...others, ...mine.filter((t, k): t is string => t !== null && k !== i), ...given];
+    const free = slots.map((slot, k) => nextSlot(slot, timeZone, from, busy.filter((t) => slotOf(t, slots, timeZone) === k)));
+    const at = (alone ? free.reduce((a, b) => (b < a ? b : a)) : free[i]!).toISOString();
+    if (!mine[i]) given.push(at);
+    return at;
+  });
+  return { video: video.toISOString(), shorts };
 }

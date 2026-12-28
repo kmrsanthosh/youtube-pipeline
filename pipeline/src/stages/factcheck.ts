@@ -52,8 +52,8 @@ export const factcheckStage: Stage = {
     for (;;) {
       const code = codeChecks(ctx, script, dossier, outline);
       // One checker: the model selected for the fact_checker role (the control panel's AI model).
-      const fc = await claimCheck(ctx, script, dossier, round);
-      const policy = await policyCheck(ctx, script, round);
+      const fc = await claimCheck(ctx, script, dossier, `factcheck.claims r${round}`);
+      const policy = await policyCheck(ctx, script, `factcheck.policy r${round}`);
       const latest: Checked = { script, issues: [...code.issues, ...fc.issues, ...policy], checks: fc.checks, similarity: code.similarity };
       if (!best || worse(latest, best) <= 0) best = latest;
 
@@ -172,7 +172,10 @@ export function codeChecks(
   return { issues, similarity: { maxOverlap, against } };
 }
 
-async function claimCheck(ctx: StageContext, script: Script, dossier: Dossier, round: number) {
+/** What the checkers need of a text: a film's paragraphs, or a Short's segments. */
+type Told = { paragraphs: { id: string; text: string; claims: string[] }[] };
+
+export async function claimCheck(ctx: StageContext, script: Told, dossier: Dossier, name: string) {
   const byId = new Map(dossier.claims.map((c) => [c.id, c]));
   const sourceText = new Map<string, string>();
   const textOf = (sid: string) => {
@@ -200,7 +203,7 @@ async function claimCheck(ctx: StageContext, script: Script, dossier: Dossier, r
   // No channel brief and no writer context: the checker starts fresh.
   const ask = (label: string, text: string) =>
     ctx.llm.json({ role: "fact_checker", label, system: prompt.text, input: [{ type: "text", text }], output: { name: "claim_checks", schema: ClaimCheckLlm } });
-  const out = await ask(`factcheck.claims r${round}`, "Check every paragraph.");
+  const out = await ask(name, "Check every paragraph.");
 
   // Silence is not approval: every citation needs a verdict of its own.
   const id = (s: string) => /[a-z]+\d+/i.exec(s)?.[0] ?? s;
@@ -211,8 +214,8 @@ async function claimCheck(ctx: StageContext, script: Script, dossier: Dossier, r
   };
   let left = unanswered();
   if (left.length) {
-    log.warn(`factcheck: ${left.length} of ${pairs.length} citations got no verdict; asking again`);
-    const more = await ask(`factcheck.claims r${round} (missed)`, `Give one verdict for each of these paragraph and claim pairs, and nothing else: ${left.join("; ")}.`);
+    log.warn(`${name}: ${left.length} of ${pairs.length} citations got no verdict; asking again`);
+    const more = await ask(`${name} (missed)`, `Give one verdict for each of these paragraph and claim pairs, and nothing else: ${left.join("; ")}.`);
     out.checks.push(...more.checks);
     left = unanswered();
   }
@@ -234,14 +237,14 @@ async function claimCheck(ctx: StageContext, script: Script, dossier: Dossier, r
   return { checks: out.checks, issues };
 }
 
-async function policyCheck(ctx: StageContext, script: Script, round: number): Promise<Issue[]> {
+export async function policyCheck(ctx: StageContext, script: Told, name: string): Promise<Issue[]> {
   const prompt = loadPrompt(ctx.root, "factcheck-policy", {
     alarmWords: ctx.bible.alarm_words.join(", "),
     script: script.paragraphs.map((p) => `[${p.id}] ${p.text}`).join("\n\n"),
   });
   const out = await ctx.llm.json({
     role: "policy_linter",
-    label: `factcheck.policy r${round}`,
+    label: name,
     system: channelBrief(ctx.bible) + "\n\n" + prompt.text,
     input: [{ type: "text", text: "Review the script." }],
     output: { name: "policy_flags", schema: PolicyLlm },

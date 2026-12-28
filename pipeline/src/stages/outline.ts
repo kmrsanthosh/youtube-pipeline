@@ -7,7 +7,9 @@ import { describeField, type SearchField } from "../adapters/search-gap";
 import { stopsTheRun } from "../core/llm-call";
 import { channelBrief, loadPrompt } from "../core/prompts";
 import { bestOf, storyPanel } from "../core/story-panel";
+import { inTheWorks } from "../core/history";
 import type { Stage, StageContext } from "../core/runner";
+import { inTurn } from "../core/turns";
 import { DossierSchema, OutlineLlm, type Dossier, type Outline, type OutlineLlmT } from "../schemas";
 
 export const makeOutlineStage = (suggest: SearchSuggest | null = null, field: SearchField | null = null): Stage => ({
@@ -18,10 +20,11 @@ export const makeOutlineStage = (suggest: SearchSuggest | null = null, field: Se
   configKeys: ["script"],
   // Channel history is read but deliberately not hashed: the rotation is fixed when the outline is
   // written, so approving another video never re-opens this one.
-  run: async (ctx) => {
+  // One film plans at a time, so that the next one sees what this one chose.
+  run: (ctx) => inTurn("outline", "the story plan", async () => {
     const dossier = ctx.store.read("dossier.json", DossierSchema);
     const state = ctx.store.state();
-    const history = ctx.history().filter((h) => h.id !== state.id);
+    const history = [...ctx.history().filter((h) => h.id !== state.id), ...inTheWorks(ctx.dataRoot, state.id)];
     const allIds = ctx.bible.structures.map((s) => s.id);
     const allowed = allowedStructures(allIds, history.map((h) => h.structure), ctx.bible.rotation);
     const notes = ctx.notesFor("outline");
@@ -92,7 +95,7 @@ export const makeOutlineStage = (suggest: SearchSuggest | null = null, field: Se
       status: "done",
       message: `structure ${outline.structure}; insight = ${formatNumber(result)} ${outline.computedInsight.resultUnit}${good.length > 1 ? `; best of ${good.length} plans` : ""}`,
     };
-  },
+  }),
 });
 
 export const outlineStage = makeOutlineStage();

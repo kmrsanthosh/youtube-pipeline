@@ -22,12 +22,12 @@ import { forgetModels, modelCredits, sceneLabel, sceneMaker, type SceneItem } fr
 import { cuesOf, lead } from "../../render/timing";
 import { buildRenderProps, directionHash } from "./render";
 
-const ownClip = (id: string, file: string, source: string, clip: string, today: string): LedgerEntry => ({
+export const ownClip = (id: string, file: string, source: string, clip: string, today: string): LedgerEntry => ({
   id, kind: "own_work", file, source, sourceUrl: null, author: null, license: "Own work", licenseUrl: null, attribution: null, allowsTvAndLicensing: true, aiGenerated: false, retrieved: today, sha256: sha256(fs.readFileSync(clip)),
 });
 
 /** The same people and things in the same place are the same moment: every shot of it is dressed alike, only the camera stands elsewhere. */
-const tableau = (video: string, s: Staged) => parseInt(sha256(JSON.stringify([video, s.place, s.room?.name, s.things.map((t) => t.id), s.people.map((p) => p.who)])).slice(0, 6), 16);
+export const tableau = (video: string, s: Staged) => parseInt(sha256(JSON.stringify([video, s.place, s.room?.name, s.things.map((t) => t.id), s.people.map((p) => p.who)])).slice(0, 6), 16);
 
 /** `studio`: how scenes are built; tests give one that draws nothing. */
 export const makeScenes3dStage = (studio: Studio | null = null): Stage => ({
@@ -104,6 +104,7 @@ export const makeScenes3dStage = (studio: Studio | null = null): Stage => ({
         const r = await runBlender(bin, settingsFile, frameDir, config.blender.timeoutMinutes * 60_000, config.gpu.require);
         // Not a reason for the flatter Remotion version: the card has to be put right.
         if (r.wrongCard) throw new Error(wrongCard("Blender", r.gpu ?? "unknown", config.gpu.require));
+        if (r.busy) throw new Error("another 3D scene has held the graphics card for hours: look for a Blender that hangs, then run this again");
         if (!r.ok) {
           log.warn(`scenes3d: ${shot.id} failed (${r.error}); it falls back to the Remotion 3D version`);
           continue;
@@ -162,7 +163,7 @@ export const makeScenes3dStage = (studio: Studio | null = null): Stage => ({
         log.info(`scenes3d: ${item.id} ${made.cached ? "from cache" : "made"}${tested.score === null ? "" : `, scored ${tested.score.toFixed(1)} of 10`}`);
       }
     } finally {
-      forgetModels();
+      forgetModels(store);
     }
     const got = Object.keys(scenes).length;
     return finish(`${got} of ${items.length} scene(s) built in Blender${wanted.length ? `; ${Object.keys(index).length - got} of ${wanted.length} 3D chart(s)` : ""}`);

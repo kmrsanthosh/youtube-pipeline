@@ -17,6 +17,8 @@ export interface Site {
 export interface AerialCamera {
   /** Saves the pictures in `dir` and says what they show, or returns null when the site can't be placed for certain. */
   capture(site: Site, dir: string): Promise<(Aerial & { sourceUrl: string; attribution: string; license: string }) | null>;
+  /** Upright pictures of one spot from space, each so many metres wide on the map (Mercator), for a Short. */
+  above?(at: { lon: number; lat: number }, widths: number[], dir: string): Promise<{ layers: { file: string; width: number }[]; credit: string; license: string; attribution: string; sourceUrl: string }>;
 }
 
 export interface Hit {
@@ -105,11 +107,12 @@ export function widths(wide: number, close: number): number[] {
 /** Closer than this the free pictures turn to blocks. A smaller building is ringed instead. */
 const MIN_CLOSE = 700;
 
-const [W, H] = [2560, 1440];
+const WIDE: [number, number] = [2560, 1440];
+const UPRIGHT: [number, number] = [1440, 2560];
 const USGS = "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/export";
 const GIBS = "https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi";
 
-export function pictureUrl(lon: number, lat: number, width: number, us: boolean): string {
+export function pictureUrl(lon: number, lat: number, width: number, us: boolean, [W, H]: [number, number] = WIDE): string {
   const [x, y] = mercator(lon, lat);
   const half = (width * stretch(lat)) / 2;
   const v = (half * H) / W;
@@ -120,17 +123,17 @@ export function pictureUrl(lon: number, lat: number, width: number, us: boolean)
 }
 
 // OpenStreetMap's own search allows one request a second, for light use, with an app name.
-const pace = new Pace(() => 40);
-let last = 0;
+const pace = new Pace("nominatim", () => 40);
 
 export class OpenAerial implements AerialCamera {
   constructor(private readonly userAgent: string) {}
 
   private async find(q: string): Promise<Hit[]> {
     return pace.run(async () => {
-      await new Promise((r) => setTimeout(r, Math.max(0, last + 1100 - Date.now())));
-      last = Date.now();
+      // Its turn is held until a second has passed, so no other film asks sooner either.
+      const second = new Promise((r) => setTimeout(r, 1100));
       const res = await fetch(`https://nominatim.openstreetmap.org/search?${new URLSearchParams({ q, format: "jsonv2", polygon_geojson: "1", addressdetails: "1", limit: "8", "accept-language": "en" })}`, { headers: { "User-Agent": this.userAgent }, signal: AbortSignal.timeout(30_000) });
+      await second;
       if (!res.ok) throw new Error(`OpenStreetMap search answered HTTP ${res.status}`);
       return (await res.json()) as Hit[];
     });
@@ -154,6 +157,20 @@ export class OpenAerial implements AerialCamera {
       }
     }
     throw new Error(`no picture from ${new URL(url).hostname} (${why})`);
+  }
+
+  async above(at: { lon: number; lat: number }, widths: number[], dir: string) {
+    fs.mkdirSync(dir, { recursive: true });
+    const layers = widths.map((w, i) => ({ file: `${i}.jpg`, width: Math.round(w) }));
+    // All from NASA: the sharper American pictures are blank over the sea and beyond the border, and a town is close enough here.
+    for (let i = 0; i < layers.length; i += 2) await Promise.all(layers.slice(i, i + 2).map((l) => this.picture(pictureUrl(at.lon, at.lat, l.width / stretch(at.lat), false, UPRIGHT), path.join(dir, l.file))));
+    return {
+      layers,
+      credit: "Imagery: NASA",
+      license: "Public domain imagery",
+      attribution: "Satellite imagery: NASA Global Imagery Browse Services, part of NASA's ESDIS; Landsat data from USGS (public domain)",
+      sourceUrl: "https://earthdata.nasa.gov/gibs",
+    };
   }
 
   async capture(site: Site, dir: string) {

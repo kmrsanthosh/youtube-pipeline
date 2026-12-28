@@ -41,7 +41,15 @@ describe("reading the notice", () => {
     expect(continuesAt(readLimit("Claude", SAID, utc("19:59")))).toBe(utc("20:09"));
     expect(continuesAt({ ...readLimit("Claude", SAID, now), auto: false })).toBeNull();
     for (const s of ["You've hit your weekly limit · resets 1:30am (Asia/Kolkata)", "You've hit your Opus limit · resets 1:30am (Asia/Kolkata)", "You've hit your monthly spend limit", "You've hit your 5-hour limit"]) expect(continuesAt(readLimit("Claude", s, now)), s).toBeNull();
-    expect(readLimit("OpenAI", "You've hit your usage limit. Try again at 1:30am.", now).kind).toBe("other");
+  });
+  it("reads when Codex can go on: today by the clock, another day by its date, on this computer's time", () => {
+    const now = new Date(2026, 11, 25, 22, 30).getTime();
+    const said = (when: string) => readLimit("OpenAI", `You've hit your usage limit. Upgrade to Pro, or try again at ${when}.`, now);
+    expect(said("11:45 PM")).toMatchObject({ by: "OpenAI", kind: "session", resetsAt: new Date(2026, 11, 25, 23, 45).toISOString() });
+    expect(said("Dec 26th, 2026 1:30 AM").resetsAt).toBe(new Date(2026, 11, 26, 1, 30).toISOString());
+    expect(continuesAt(said("Dec 26th, 2026 1:30 AM"))).toBe(new Date(2026, 11, 26, 1, 32).getTime());
+    // The weekly limit, days away, waits for you.
+    for (const s of ["Dec 29th, 2026 1:30 AM", "9:00 AM", "some later time"]) expect(said(s), s).toMatchObject({ kind: "other", resetsAt: null });
   });
 });
 
@@ -171,5 +179,5 @@ describe("the Claude Code adapter", () => {
     vi.stubEnv("FAKE_CLAUDE_FAIL", "Not logged in");
     await expect(run()).rejects.toThrow(/claude -p failed/);
     vi.doUnmock("node:child_process");
-  });
+  }, 30_000); // it starts real programs, which takes a while on a busy computer
 });

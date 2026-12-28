@@ -1,15 +1,34 @@
-// Vertical Shorts (9:16): the long video's own shots, re-timed and laid out for an upright phone, with
-// big captions (most Shorts are watched muted at first), an on-screen hook in the first two seconds,
-// and a pointer to the full video in the last five.
+// Shorts (9:16). Not the long film in a box: a Short has its own pictures (src/stages/short-look.ts), each made
+// or cut for a phone held upright and filling it. They change on the words that name them, the camera is
+// always moving, one short line of caption stands in one place, and the last picture runs back into the first.
 import React from "react";
 import { AbsoluteFill, Audio, Sequence, interpolate, staticFile, useCurrentFrame } from "remotion";
-import { ShotFrame } from "./shots/Frame";
-import { portrait } from "./shots/PortraitShots";
-import { BLACK, IN_LIGHT, Room } from "./room";
-import { Finish, Sheet, ShotContext } from "./stage";
-import { CUT, cuesOf } from "./timing";
-import { C, sans, serif, WRAP_CSS } from "./theme";
-import type { RenderShot, ShotData } from "./types";
+import { BLACK, type Tone } from "./room";
+import { Finish, ease } from "./stage";
+import { sans, serif, WRAP_CSS } from "./theme";
+import { ACCENT, CAPTION_Y, LIGHT, SAFE, SHADOW, TALL, Tall, type TallMove, type TallPicture } from "./shots/TallShots";
+import { fit } from "./shots/layout";
+
+export interface ShortShotProps {
+  id: string;
+  startFrame: number;
+  durationInFrames: number;
+  picture: TallPicture;
+  move: TallMove;
+  tone: Tone;
+  /** rush: the camera races from the last picture into this one. */
+  enter: "cut" | "rush";
+  /** When each part of the picture is spoken (places, columns, the marked words), in frames from its start. */
+  cues: number[];
+  /** One figure over the picture, landing on the word. */
+  figure: { display: string; label: string; at: number } | null;
+  /** The name of what is seen. */
+  label: string | null;
+  /** The small print: who took it, or that it is made. */
+  credit: string;
+  /** The opening picture again, played back to its first frame. */
+  back?: boolean;
+}
 
 export interface ShortProps {
   [key: string]: unknown;
@@ -18,103 +37,77 @@ export interface ShortProps {
   height: number;
   durationInFrames: number;
   narration: string;
-  hook: string;
-  longTitle: string;
-  shots: RenderShot[];
+  shots: ShortShotProps[];
   pages: { from: number; to: number; words: { text: string; from: number; to: number }[] }[];
-  pointerFrom: number;
+  /** A few words over the last picture that say where the film is, or null where there is no link to it. */
+  pointer: string | null;
 }
 
-export const shortSample: ShortProps = {
-  fps: 30,
-  width: 1080,
-  height: 1920,
-  durationInFrames: 90,
-  narration: "",
-  hook: "Two thirds before you shop",
-  longTitle: "The Card Behind the Groceries",
-  shots: [],
-  pages: [],
-  pointerFrom: 60,
+export const shortSample: ShortProps = { fps: 30, width: TALL.w, height: TALL.h, durationInFrames: 90, narration: "", shots: [], pages: [], pointer: null };
+
+/** Frames of a rush on either side of the cut. */
+const RUSH = 6;
+
+/** Between two pictures: a cut, with the new one still arriving for a moment, or a rush through both. */
+const Joined: React.FC<{ shot: ShortShotProps; next?: ShortShotProps; children: React.ReactNode }> = ({ shot, next, children }) => {
+  const f = useCurrentFrame();
+  const left = shot.durationInFrames - f;
+  let scale = 1;
+  let blur = 0;
+  if (shot.startFrame > 0) {
+    if (shot.enter === "rush") {
+      const p = ease(f, 0, RUSH + 5);
+      scale *= 1 + 0.55 * (1 - p);
+      blur = 16 * (1 - ease(f, 0, RUSH));
+    } else if (!shot.back) scale *= 1 + 0.035 * (1 - ease(f, 0, 9));
+  }
+  if (next?.enter === "rush" && left <= RUSH) {
+    const p = 1 - left / RUSH;
+    scale *= 1 + 0.7 * p * p;
+    blur = Math.max(blur, 16 * p * p);
+  }
+  return <AbsoluteFill style={{ transform: scale === 1 ? undefined : `scale(${scale.toFixed(4)})`, transformOrigin: "50% 45%", filter: blur > 0.3 ? `blur(${blur.toFixed(1)}px)` : undefined }}>{children}</AbsoluteFill>;
 };
 
-/** The picture's place on the phone: below the apps' top bar, above the captions. */
-const TOP = 210;
-const TALL = 1150;
-/** How much of the wide frame matters for each kind of shot: it is framed that close, and no closer. */
-const WIDTH: Partial<Record<ShotData["type"], number>> = { chart: 1590, scene3d: 1500, scene: 1560, insight: 1450, document: 1300, footage: 1080, staged: 1080, map: 1500, flow: 1800, timeline: 1860, doodle: 1500 };
-
-const Wide: React.FC<{ shot: RenderShot }> = ({ shot }) => {
-  const k = 1080 / (WIDTH[shot.data.type] ?? 1600);
+/** One figure, as large as the phone allows, over the picture it belongs to. In a scene it stands lower, clear of the face. */
+const Figure: React.FC<{ of: NonNullable<ShortShotProps["figure"]>; low: boolean }> = ({ of, low }) => {
+  const f = useCurrentFrame();
+  const size = fit(of.display, 330, 940, /%/.test(of.display) ? 0.66 : 0.55);
+  const land = interpolate(f, [of.at - 3, of.at + 3, of.at + 9], [1.35, 0.985, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const drift = 1 + 0.0007 * Math.max(0, f - of.at);
   return (
-    <div style={{ position: "absolute", left: (1080 - 1920 * k) / 2, top: TOP + TALL / 2 - (1080 * k) / 2, width: 1920, height: 1080, transform: `scale(${k})`, transformOrigin: "top left", ...(shot.data.type === "scene3d" ? { maskImage: SOFT, WebkitMaskImage: SOFT } : {}) }}>
-      <ShotFrame shot={{ ...shot, enter: CUT, sourceTag: null }} />
+    <div style={{ position: "absolute", left: 40, width: 1000, top: low ? 800 : 560, textAlign: "center", transform: `scale(${land * drift})`, opacity: f >= of.at - 3 ? 1 : 0 }}>
+      <div style={{ fontFamily: serif, fontWeight: 600, fontSize: size, lineHeight: 1, letterSpacing: "-0.03em", color: ACCENT, whiteSpace: "nowrap", fontVariantNumeric: "lining-nums", textShadow: "0 6px 40px rgba(0,0,0,0.65), 0 0 120px rgba(255,122,51,0.35)" }}>{of.display}</div>
+      <div style={{ margin: "26px auto 0", width: 820, fontFamily: sans, fontWeight: 600, fontSize: of.label.length > 34 ? 52 : 62, lineHeight: 1.12, color: LIGHT, textShadow: SHADOW, opacity: ease(f, of.at + 2, of.at + 12) }}>{of.label}</div>
     </div>
   );
 };
 
-const Upright: React.FC<{ shot: RenderShot; children: React.ReactNode }> = ({ shot, children }) => {
+/** A name written into the picture, with a short line of light over it. */
+const Label: React.FC<{ text: string }> = ({ text }) => {
   const f = useCurrentFrame();
-  const drift = 1 + 0.03 * Math.min(1, f / Math.max(1, shot.durationInFrames));
-  // While the hook is up, the first picture sits below it, whole; then it takes the room the hook leaves.
-  const open = shot.startFrame === 0;
-  const k = open ? interpolate(f, [HOOK - 9, HOOK + 5], [0.72, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: (t) => 1 - Math.pow(1 - t, 3) }) : 1;
-  // Muted and mid-scroll, nobody waits for the figure to be spoken.
-  const lone = open && ((shot.data.type === "cutout" && shot.data.items.length === 1) || shot.data.type === "number");
+  const p = ease(f, 3, 15);
   return (
-    <ShotContext.Provider value={{ id: shot.id, pre: 0, dur: shot.durationInFrames, cues: lone ? [-30] : cuesOf(shot), noteAt: 9999, enter: CUT, first: shot.startFrame === 0, tone: shot.tone ?? "ember" }}>
-      <div style={{ ...IN_LIGHT, position: "absolute", left: 0, top: TOP, width: 1080, height: TALL, transform: `scale(${drift * k})`, transformOrigin: open ? "50% 100%" : "50% 50%" }}>{children}</div>
-    </ShotContext.Provider>
+    <div style={{ position: "absolute", left: SAFE.side, top: SAFE.top + 24, width: 860, color: LIGHT, textShadow: SHADOW, opacity: p }}>
+      <div style={{ width: 120 * p, height: 7, background: ACCENT, marginBottom: 24 }} />
+      <div style={{ fontFamily: serif, fontWeight: 600, fontSize: fit(text, 112, 860, 0.5), lineHeight: 1, letterSpacing: "-0.01em", whiteSpace: "nowrap", transform: `translateX(${(1 - p) * -26}px)` }}>{text}</div>
+    </div>
   );
 };
 
-/** A Blender clip has a desk of its own; its edges melt into ours. */
-const SOFT = "linear-gradient(to bottom, transparent 0%, #000 10%, #000 96%, transparent 100%)";
-
-const Hook: React.FC<{ text: string }> = ({ text }) => {
-  // There from the first frame (most people see it muted, mid-scroll), then out of the picture's way.
-  const f = useCurrentFrame();
-  const size = text.length > 26 ? 104 : 124;
-  const lines = Math.ceil((text.length * size * 0.5) / 840);
-  const h = lines * size * 1.06 + 90;
-  const away = interpolate(f, [HOOK - 9, HOOK], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: (t) => t * t });
-  return (
-    <AbsoluteFill style={{ transform: `translateY(${-away * 1100}px) rotate(${away * -5}deg)` }}>
-      <Sheet x={50} y={215} w={980} h={h} stock="card" seed="hook" tilt={-1.4} land={false} fix="tape">
-        <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: "0 44px", fontFamily: serif, fontWeight: 700, fontSize: size, lineHeight: 1.04, color: C.ink, textAlign: "center" }}>{text}</div>
-      </Sheet>
-    </AbsoluteFill>
-  );
-};
-const HOOK = 57;
-
-/** The accent, light enough to read as text on the dark desk (the logo's coin). */
-const BRIGHT = "#F07A3A";
-
-/** Whole phrases, so the eye reads once and goes back to the picture. Only figures take the accent. */
+/** One short line, always in the same place. A word is dim until it is spoken; figures take the accent. */
 const Captions: React.FC<{ pages: ShortProps["pages"] }> = ({ pages }) => {
   const f = useCurrentFrame();
   const page = pages.find((p) => f >= p.from && f < p.to);
   if (!page) return null;
-  const long = page.words.map((w) => w.text).join(" ").length > 30;
+  const text = page.words.map((w) => w.text).join(" ");
   return (
-    <div style={{ position: "absolute", top: 1376, left: 64, width: 850, textAlign: "center", fontFamily: sans, fontWeight: 700, fontSize: long ? 66 : 76, lineHeight: 1.12, textShadow: "0 2px 14px rgba(0,0,0,0.75)" }}>
-      {page.words.map((w, i) => (
-        <span key={i} style={{ color: /\d/.test(w.text) ? BRIGHT : C.sheet }}>
-          {w.text}{" "}
-        </span>
-      ))}
-    </div>
-  );
-};
-
-const Pointer: React.FC<{ title: string }> = ({ title }) => {
-  const f = useCurrentFrame();
-  const y = interpolate(f, [0, 10], [-300, 0], { extrapolateRight: "clamp", easing: (t) => 1 - Math.pow(1 - t, 3) });
-  return (
-    <div style={{ position: "absolute", left: 60, width: 850, top: 60, transform: `translateY(${y}px) rotate(-1deg)`, background: C.sheet, padding: "26px 32px", boxShadow: "0 16px 34px rgba(60,45,25,0.25)" }}>
-      <div style={{ fontFamily: sans, fontWeight: 600, fontSize: 30, color: C.signal, letterSpacing: "0.06em" }}>THE FULL STORY ↓</div>
-      <div style={{ fontFamily: serif, fontWeight: 600, fontSize: 50, lineHeight: 1.1, color: C.ink, marginTop: 8 }}>{title}</div>
+    <div style={{ position: "absolute", left: 0, width: TALL.w, top: CAPTION_Y - 50, height: 100, display: "flex", alignItems: "center", justifyContent: "center", whiteSpace: "nowrap", fontFamily: sans, fontWeight: 600, fontSize: fit(text, 74, 840, 0.54), letterSpacing: "-0.005em", transform: `scale(${0.95 + 0.05 * ease(f, page.from, page.from + 4)})`, textShadow: "0 0 3px rgba(0,0,0,0.9), 0 3px 6px rgba(0,0,0,0.85), 0 0 30px rgba(0,0,0,0.7)" }}>
+      <div>
+        {page.words.map((w, i) => (
+          <span key={i} style={{ color: /\d/.test(w.text) ? ACCENT : LIGHT, opacity: f >= w.from - 1 ? 1 : 0.5 }}>{w.text}{i < page.words.length - 1 ? " " : ""}</span>
+        ))}
+      </div>
     </div>
   );
 };
@@ -122,24 +115,31 @@ const Pointer: React.FC<{ title: string }> = ({ title }) => {
 export const Short: React.FC<ShortProps> = (p) => (
   <AbsoluteFill style={{ background: BLACK }}>
     <style>{WRAP_CSS}</style>
-    <Room tone={p.shots[0]?.tone ?? "ember"} seed={p.longTitle} width={1080} height={1920} />
-    {/* Hard cuts: a Short has no time for camera moves between shots. */}
-    {p.shots.map((s) => {
-      const upright = portrait(s.data);
-      return (
-        <Sequence key={s.id} from={s.startFrame} durationInFrames={s.durationInFrames} name={`${s.id} ${s.data.type}`}>
-          {upright ? <Upright shot={s}>{upright}</Upright> : <Wide shot={s} />}
-        </Sequence>
-      );
-    })}
-    <Sequence durationInFrames={HOOK}>
-      <Hook text={p.hook} />
-    </Sequence>
+    {p.shots.map((s, i) => (
+      <Sequence key={s.id} from={s.startFrame} durationInFrames={s.durationInFrames} name={`${s.id} ${s.picture.kind}`}>
+        <Joined shot={s} next={p.shots[i + 1]}>
+          <Tall picture={s.picture} info={{ id: s.id, dur: s.durationInFrames, move: s.move, tone: s.tone, cues: s.cues, back: s.back, dimFrom: s.figure?.at ?? null }} />
+        </Joined>
+        {/* The words need some ground of their own, whatever is behind them. */}
+        <AbsoluteFill style={{ background: "linear-gradient(0deg, rgba(8,6,4,0.72) 0%, rgba(8,6,4,0.46) 24%, transparent 42%)" }} />
+        {s.label ? <><AbsoluteFill style={{ background: "linear-gradient(180deg, rgba(8,6,4,0.6) 0%, rgba(8,6,4,0.36) 18%, transparent 34%)" }} /><Label text={s.label} /></> : null}
+        {s.figure ? <Figure of={s.figure} low={s.picture.kind === "scene"} /> : null}
+        {s.credit ? <div style={{ position: "absolute", left: SAFE.side, top: SAFE.bottom - 34, width: 780, fontFamily: sans, fontSize: 20, lineHeight: 1.2, color: LIGHT, opacity: 0.5, textShadow: "0 1px 3px rgba(0,0,0,0.9)" }}>{s.credit}</div> : null}
+        {p.pointer && s.back ? <Pointer text={p.pointer} dur={s.durationInFrames} /> : null}
+      </Sequence>
+    ))}
     <Finish />
     <Captions pages={p.pages} />
-    <Sequence from={p.pointerFrom}>
-      <Pointer title={p.longTitle} />
-    </Sequence>
     {p.narration ? <Audio src={staticFile(p.narration)} /> : null}
   </AbsoluteFill>
 );
+
+/** Gone before the last frame, which is the first one again. */
+const Pointer: React.FC<{ text: string; dur: number }> = ({ text, dur }) => {
+  const f = useCurrentFrame();
+  return (
+    <div style={{ position: "absolute", left: 0, width: TALL.w, top: SAFE.top + 40, display: "flex", justifyContent: "center", opacity: ease(f, 4, 14) * (1 - ease(f, dur - 9, dur - 2)) }}>
+      <div style={{ padding: "16px 34px 19px", borderRadius: 60, background: "rgba(12,10,8,0.62)", boxShadow: "inset 0 0 0 1.5px rgba(255,240,218,0.28)", fontFamily: sans, fontWeight: 600, fontSize: 42, color: LIGHT }}>{text}</div>
+    </div>
+  );
+};

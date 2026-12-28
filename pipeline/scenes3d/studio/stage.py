@@ -162,8 +162,8 @@ class _Top:
         return max((core.bbox([x]) for x in parts), key=wide) if parts else core.bbox([self.o])
 
 
-def _furniture(st, name):
-    """The piece of the set called this (the desk of the office, the counter of the shop), widest first."""
+def _furniture(st, name, home=None):
+    """The piece of the set called this (the desk of the office, the counter of the shop): the widest, and of several alike the nearest."""
     if not name:
         return []
     word = str(name).lower()
@@ -173,7 +173,49 @@ def _furniture(st, name):
         a, b = t.box()
         return (b.x - a.x) * (b.y - a.y) if min(b.x - a.x, b.y - a.y) > 0.3 else 0
 
-    return sorted((t for t in found if wide(t) > 0), key=wide, reverse=True)[:1]
+    def far(t):
+        a, b = t.box()
+        return ((a + b) / 2 - home).to_2d().length if home else 0
+
+    return sorted((t for t in found if wide(t) > 0), key=lambda t: (-round(wide(t), 1), far(t)))[:1]
+
+
+def _make_room(st, top, box):
+    """What the place itself has lying on its bench is cleared away where something of the story goes."""
+    a, b = top.box()
+    own = {o.name for o in (top.o, *top.o.children_recursive)}
+    gone = 0
+    for o in list(st.coll.all_objects):
+        if o.type != "MESH" or o.name in own or o.hide_render:
+            continue
+        lo, hi = core.bbox([o])
+        on_it = lo.z > b.z - 0.03 and lo.z < b.z + 0.1 and hi.z > b.z + 0.03 and lo.x > a.x - 0.3 and hi.x < b.x + 0.3 and lo.y > a.y - 0.3 and hi.y < b.y + 0.3
+        if on_it and _clash((lo, hi), box):
+            for part in (o, *([] if o.parent is None else o.parent.children_recursive)):
+                part.hide_render = part.hide_viewport = True
+            gone += 1
+    return gone
+
+
+def _surface(top, at, size):
+    """How high something of this size stands on a piece of furniture or another thing at this place. Only that piece
+    counts, and what lies flat on it (a blotter, a sheet): not the lamp or the vacuum cleaner that stands there too."""
+    a, b = top.box()
+    own = {o.name for o in (top.objs if isinstance(top, Thing) else (top.o, *top.o.children_recursive))}
+    deps, found = bpy.context.evaluated_depsgraph_get(), []
+    for dx in (-0.35, 0, 0.35):
+        for dy in (-0.35, 0, 0.35):
+            z = b.z + 0.5
+            for _ in range(12):
+                ok, hit, _n, _i, o, _m = bpy.context.scene.ray_cast(deps, Vector((at.x + dx * size.x, at.y + dy * size.y, z)), Vector((0, 0, -1)), distance=z - a.z)
+                if not ok:
+                    break
+                if o.name in own or b.z - 0.01 < hit.z < b.z + 0.02:
+                    if hit.z > a.z + 0.5 * (b.z - a.z):
+                        found.append(hit.z)
+                    break
+                z = hit.z - 0.0005
+    return max(found) if found else b.z
 
 
 def _root(objs, name, coll):
@@ -382,9 +424,9 @@ def _points(objs, centre, size, most=2500):
     return np.array([[centre.x + x * h.x, centre.y + y * h.y, centre.z + z * h.z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)])
 
 
-def _fit(pts, centre, way, lens, share, aspect):
+def _fit(pts, centre, way, lens, share, aspect, sides=1.0):
     """How far the camera must stand, on the side `way` points to, for the subject to fill this share
-    of the frame: of its height, or of its width when it is a wide thing."""
+    of the frame: of its height, or of its width when it is a wide thing. `sides`: how much of that width counts."""
     import numpy as np
 
     q = way.to_track_quat("Z", "Y").to_matrix()
@@ -400,7 +442,7 @@ def _fit(pts, centre, way, lens, share, aspect):
         if z.min() <= d * 0.05:
             lo = d
             continue
-        w, h = np.ptp(v[:, 0] / z) / (2 * hw), np.ptp(v[:, 1] / z) / (2 * hh)
+        w, h = sides * np.ptp(v[:, 0] / z) / (2 * hw), np.ptp(v[:, 1] / z) / (2 * hh)
         if max(w, h) > share:
             lo = d
         else:
@@ -473,7 +515,7 @@ def _over(s, st, indoors):
     side = Vector((-way.y, way.x, 0))
     deps = bpy.context.evaluated_depsgraph_get()
     own = {o.name for o in s.people[0].everything()}
-    lens = max(35, min(60, 34 * gap))
+    lens = camera.lens_for(max(35, min(60, 34 * gap)), s.aspect)
     half = math.atan(camera.SENSOR / 2 / lens)
     best = None
     for sign in (1, -1):
@@ -535,6 +577,8 @@ def _shoot(s, spec, things, st, room, indoors):
     lens = c.get("lens") or camera.SHOTS[shot][1]
     if indoors and shot in ("wide", "establishing", "full"):
         lens = min(lens, 30)
+    lens = camera.lens_for(lens, s.aspect)
+    upright = s.aspect < 1
     wide = max(size.x, size.y)
     box = (centre - size / 2, centre + size / 2)
     deps = bpy.context.evaluated_depsgraph_get()
@@ -543,6 +587,10 @@ def _shoot(s, spec, things, st, room, indoors):
         rise = max(rise, 0.6)
     w, d = st.size[0] / 2 - 0.25, st.size[1] / 2 - 0.25
     want, best = float(c.get("angle", 32)), None
+    faces = [p.root.matrix_world.to_3x3() @ Vector((0, -1, 0)) for p in s.people if p.parts["body"] in objs] if of_people else []
+    show = abs(want) <= 100 and c.get("light") != "silhouette"  # their faces are part of the picture
+    if len(faces) == 1:  # round somebody from their own front, whichever way they stand in the room
+        want += math.degrees(math.atan2(faces[0].x, -faces[0].y))
     pts3 = _points(objs, centre, size)
     if of_people and shot in BUST:
         lo, hi = box[0] - Vector((0.02, 0.02, 0.02)), box[1] + Vector((0.02, 0.02, 0.02))
@@ -559,7 +607,7 @@ def _shoot(s, spec, things, st, room, indoors):
         for up in (rise, rise + 0.14, rise + 0.32):
             a = math.radians(want + off)
             way = Vector((math.sin(a), -math.cos(a), up)).normalized()
-            dist = _fit(pts3, centre, way, lens, share, s.aspect)
+            dist = _fit(pts3, centre, way, lens, share, s.aspect, 0.82 if upright and of_people and shot in BUST else 1.0)  # in a narrow picture elbows may touch the sides
             eye = centre + way * dist
             floor = getattr(s, "floor_at", None)
             z0 = floor(eye.x, eye.y) if floor else 0.0
@@ -576,6 +624,9 @@ def _shoot(s, spec, things, st, room, indoors):
                 good -= 1.2 * _out(eye, centre, lens, s.aspect, -st.size[1] / 2, deps)
             if heads_count:
                 good -= 0.15 * _heads(s, eye, centre, lens, main)
+            if show and faces:  # from behind their ear on, a face is lost
+                look = Vector((eye.x - centre.x, eye.y - centre.y, 0)).normalized()
+                good -= 0.6 * sum(max(0.0, math.degrees(math.acos(max(-1.0, min(1.0, f.dot(look))))) - 75) for f in faces) / 105 / len(faces)
             if best is None or good > best[0]:
                 best = (good, seen, eye, dist, off)
         if best[1] > 0.93 and best[0] > 0.85:
@@ -599,8 +650,13 @@ def _shoot(s, spec, things, st, room, indoors):
         eye = centre + (eye - centre) * 1.1
         if indoors:
             eye = Vector((max(-w, min(w, eye.x)), max(-d - 2.5, min(d, eye.y)), min(eye.z, st.size[2] - 0.3)))
-    if shot in ("wide", "establishing") and spec.get("place") != "air":
+    if shot in ("wide", "establishing") and spec.get("place") != "air" and not upright:
         aim.z += 0.04 * dist
+    if upright and share <= 1:  # the words of a Short stand in its lower part: what it is about, a little above the middle
+        half = dist * 18 / lens / s.aspect
+        up = (eye - aim).to_track_quat("Z", "Y").to_matrix().col[1]
+        top = max((Vector(p) - aim).dot(up) for p in pts3[:: max(1, len(pts3) // 400)]) / half
+        aim.z -= min(0.13, 0.74 - top) * half  # and air above the highest part of it
     if space in ("left", "right"):
         side = (centre - eye).cross(Vector((0, 0, 1))).normalized()
         aim += side * dist * (18 / lens) * (-0.42 if space == "left" else 0.42)
@@ -980,21 +1036,20 @@ def scene(s, spec):
         root.rotation_euler.z = turn
         lo, hi = _foot(objs)
         size = hi - lo
-        stand = [ref] if t.get("on") in things else _furniture(st, t.get("on"))
+        stand = [ref] if t.get("on") in things else _furniture(st, t.get("on"), home)
         if stand:
             a, b = stand[0].box()
             core.log(f"stage: {t['id']} goes on '{t['on']}', {tuple(round(v, 2) for v in a)} to {tuple(round(v, 2) for v in b)}")
             c = (a + b) / 2
             want = Vector((c.x, c.y, 0)) + (Vector((float(t["at"][0]), float(t["at"][1]), 0)) if isinstance(t.get("at"), (list, tuple)) else Vector((0, 0, 0)))
-            ok, hit, *_ = bpy.context.scene.ray_cast(bpy.context.evaluated_depsgraph_get(), Vector((want.x, want.y, b.z + 0.5)), Vector((0, 0, -1)), distance=b.z + 1)
-            if t.get("on") in things and things[t["on"]].flat:
-                z = things[t["on"]].flat
-            else:
-                z = hit.z if ok and hit.z > a.z + 0.5 * (b.z - a.z) else b.z
+            z = (things[t["on"]].flat if t["on"] in things else None) or b.z
             if t.get("beside") in things and things[t["beside"]] is not stand[0]:  # two papers on one table are two papers
                 q, w = things[t["beside"]].box()
                 dx, dy = SIDES.get(t.get("side", "right"), (1, 0))
                 gap = max(0.05, 0.18 * max(size.x, size.y))
+                need = (w.x - q.x + gap + size.x, w.y - q.y + gap + size.y)
+                if dx and need[0] > b.x - a.x and need[1] <= b.y - a.y or dy and need[1] > b.y - a.y and need[0] <= b.x - a.x:
+                    dx, dy = dy, dx  # along a narrow bench, not over its edge
                 want = Vector(((q.x + w.x) / 2 + dx * ((w.x - q.x + size.x) / 2 + gap), (q.y + w.y) / 2 + dy * ((w.y - q.y + size.y) / 2 + gap), 0))
                 # Both move over, so that the pair and not the first of them lies in the middle, and neither hangs over the edge.
                 back = Vector((dx * (size.x + gap) / 2, dy * (size.y + gap) / 2, 0))
@@ -1017,12 +1072,20 @@ def scene(s, spec):
             c, gap = (a + b) / 2, t.get("gap") if t.get("gap") is not None and not t.get("count") else 0.12 * max(size)
             want = Vector((c.x + dx * ((b.x - a.x + size.x) / 2 + gap), c.y + dy * ((b.y - a.y + size.y) / 2 + gap), 0))
         spots = _spots(t, size, r)
+        if stand:  # a row runs the way the bench does
+            a, b = stand[0].box()
+            wide, deep = (max(p[i] for p in spots) - min(p[i] for p in spots) + size[i] for i in (0, 1))
+            if wide > b.x - a.x and b.y - a.y > b.x - a.x or deep > b.y - a.y and b.x - a.x > b.y - a.y:
+                k = max(size.x, size.y) / max(1e-6, min(size.x, size.y))
+                spots = [(y * k, x * k, extra) for x, y, extra in spots]
         for i, (x, y, extra) in enumerate(spots):
             if i == 0:
                 rt, group = root, objs
             else:
                 rt, group = _copy(root, objs, coll)
             p = want + Vector((x, y, 0))
+            if stand and not (t["on"] in things and things[t["on"]].flat):
+                z = _surface(stand[0], p, size)  # measured where it ends up
             if place != "air" and not t.get("on") and not t.get("exact"):
                 p, shifted = _free(p, size, taken, room, r)
                 if shifted and i == 0:
@@ -1031,6 +1094,8 @@ def scene(s, spec):
             rt.location = (p.x, p.y, z + ground + float(t.get("up", -0.14 * size.z if place == "land sea" and not t.get("on") else 0)))  # a ship lies in the water, not on it
             rt.rotation_euler.z = turn + math.radians(extra + (r.uniform(-1, 1) * float(t.get("loose", 2 if len(spots) > 1 else 0))))
             b = _foot(group)
+            if stand and t["on"] not in things and _make_room(st, stand[0], b):
+                s.notes.append(f"the {t['on']} was cleared for {t['id']}")
             if t.get("own") != "railway":
                 taken.append(b)
             if i:

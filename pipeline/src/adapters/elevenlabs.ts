@@ -12,6 +12,7 @@
 // Not yet tested against the live API: it needs your key.
 import fs from "node:fs";
 import path from "node:path";
+import { log } from "../core/log";
 import { durationMs } from "../core/media";
 import type { TtsClient, TtsContext, TtsResult } from "../ports/tts";
 
@@ -31,15 +32,29 @@ function apiKey(): string {
   return key;
 }
 
+/** Between tries when ElevenLabs is busy or this account has too many requests under way, as with two films at once. */
+const AGAIN_MS = [2_000, 5_000, 10_000, 20_000, 30_000, 60_000];
+
 async function post(pathname: string, body: unknown, timeoutMs = 5 * 60 * 1000): Promise<unknown> {
-  const res = await fetch(`${API}${pathname}`, {
+  for (let tries = 0; ; tries++) {
+    const res = await send(pathname, body, timeoutMs);
+    if (res.ok) return res.json();
+    const said = `ElevenLabs HTTP ${res.status} on ${pathname}: ${(await res.text()).slice(0, 400)}`;
+    // Only "not now" is worth asking again. A 500 may already have been paid for.
+    const pause = res.status === 429 || res.status === 503 ? AGAIN_MS[tries] : undefined;
+    if (pause === undefined) throw new Error(said);
+    log.info(`ElevenLabs is busy: trying again in ${pause / 1000}s`);
+    await new Promise((r) => setTimeout(r, pause));
+  }
+}
+
+function send(pathname: string, body: unknown, timeoutMs: number): Promise<Response> {
+  return fetch(`${API}${pathname}`, {
     method: "POST",
     headers: { "xi-api-key": apiKey(), "Content-Type": "application/json" },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(timeoutMs),
   });
-  if (!res.ok) throw new Error(`ElevenLabs HTTP ${res.status} on ${pathname}: ${(await res.text()).slice(0, 400)}`);
-  return res.json();
 }
 
 export interface ElevenOptions {
@@ -83,7 +98,7 @@ export class ElevenLabsTts implements TtsClient {
       this.format = wanted;
     } catch (e) {
       // Higher-quality formats need a higher plan (192 kbps: Creator; PCM 44.1 kHz: Pro).
-      if (wanted === "mp3_44100_128" || !/HTTP 4\d\d/.test((e as Error).message)) throw e;
+      if (wanted === "mp3_44100_128" || !/HTTP 4(?!29)\d\d/.test((e as Error).message)) throw e; // being busy says nothing about the plan
       data = (await post(url("mp3_44100_128"), body)) as typeof data;
       this.format = "mp3_44100_128";
       console.warn(`ElevenLabs: ${wanted} isn't available on this plan; using mp3_44100_128 (set voice.elevenlabs.outputFormat to skip this check).`);

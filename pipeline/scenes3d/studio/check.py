@@ -136,9 +136,8 @@ def scene(frames=120, subject=None, people=(), missing=(), allow_near=0.12, samp
         if ok and over.name.split(".")[0] in ("Sea", "Water", "Terrain", "Ground"):
             sunk.append((f, over.name))
         for p in people:
-            lo, hi = bbox(p.everything())
-            c = (lo + hi) / 2
-            top, chest = (world_to_camera_view(sc, cam, Vector((c.x, c.y, z))) for z in (hi.z, lo.z + 0.72 * (hi.z - lo.z)))
+            h = p.head()  # not the middle of the whole body: arms that reach forward would move it towards the camera
+            top, chest = (world_to_camera_view(sc, cam, h + Vector((0, 0, z))) for z in (0.12, -0.40))
             if chest.z > 1.1 and 0 < chest.x < 1 and 0 < chest.y < 1 and top.y > 1.03:
                 headless.append((f, p.name))
         for u in (-0.9, -0.45, 0, 0.45, 0.9):

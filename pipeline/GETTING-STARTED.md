@@ -41,9 +41,9 @@ You should see `config.yaml OK`, `prompts OK`, and a line starting `Claude Code:
 **Optional: OpenAI's GPT-6.3 Astra.** If you have a ChatGPT plan, the pipeline can use it through the Codex CLI:
 1. Run `npm install -g @openai/codex`.
 2. Run `codex login` to sign in with your ChatGPT account.
-3. Pick it in the control panel under **Setup → AI model**, or edit `llm.default` in `config.yaml`.
+3. Pick **OpenAI** when you start a video. To make it the default for new ones, use **Setup → AI model**.
 
-Whichever model you pick does everything, including the fact check.
+Whichever you pick makes that whole video, including the fact check. You can start several videos at once, some on Claude and some on OpenAI: they take turns on the graphics card.
 
 Already installed on this PC: Node, the packages, Playwright's browser, Remotion's renderer and Blender. The first real run also downloads whisper.cpp and its model (about 150 MB, once) the first time it needs word alignment.
 
@@ -144,6 +144,16 @@ Or, from the scout's slate:
 ```
 npm run pipe -- new --from-slate 2026-12-21 --pick 3
 ```
+
+You choose what is made. In the control panel it's **What to make** in the "New video" window:
+
+| What you get | In a terminal |
+|---|---|
+| The film and its two Shorts | `npm run pipe -- new "..."` |
+| The film alone | `npm run pipe -- new "..." --no-shorts` |
+| Shorts alone, no film | `npm run pipe -- new "..." --shorts-only --count 1` (1, 2 or 3) |
+
+You can change your mind about a film's Shorts while it's being made: press **Turn Shorts off** or **Make Shorts too** on its page.
 
 The pipeline now researches (web search, saving every source), writes the outline, drafts the script, runs the editor pass for voice and humor, then fact-checks. It prints progress as it goes. A script that passes every check approves itself and the film is made; one that doesn't pass **stops at checkpoint B**.
 
@@ -281,6 +291,10 @@ The pipeline then packages the video, builds the newsletter draft and the writte
 | `shorts\`, `shorts\2\` | Two different Shorts, each as a YouTube cut and a TikTok/Facebook cut, plus `posting.md` |
 
 > The Shorts are voiced by the same narrator, so they cost a few thousand more credits.
+> 
+> Each Short gets its own full-screen pictures, made for an upright phone, with up to six 3D scenes. That makes this the longest step of all: about three hours for each Short on an RTX 4050 laptop, measured on one with five scenes, most of it filming them. `blender.shortScenes` in `config.yaml` sets how many it may have (0 for none).
+
+**Shorts for a film that's already finished:** open it in the control panel and press **Make the Shorts**, or run `npm run pipe -- shorts <id>`. The film stays as it is.
 
 **Congratulations: that's your first video.**
 
@@ -330,7 +344,7 @@ Nothing waits for your approval here. You have until the publish time, at least 
 - **To watch every film before it uploads,** tick "Wait for me to watch and approve each finished film first" in Setup, YouTube.
 - **To change the days or times, or turn this off,** open Setup, YouTube. Dates already set don't move.
 - **To move one video,** open it and use "Change the time".
-- **To see what YouTube says,** press "Check with YouTube". It picks up dates you changed in Studio, and tells you if a video was rejected.
+- **What YouTube says counts.** The pipeline asks it when it starts, and the control panel every half hour as well: dates you changed in Studio, videos you published early or deleted, films you uploaded by hand. A video you delete there is never uploaded again by itself. "Check with YouTube" asks at once.
 - The thumbnail, captions and playlist are set automatically.
 
 By hand, in a terminal, starting with a dry run that sends nothing:
@@ -405,6 +419,10 @@ npm run pipe -- new --tutorial --tool Notely --task "create a tagged note and ex
 | Continue after a stop or a usage limit | `npm run pipe -- run <id>` |
 | Approve whatever is waiting (B, C, or S for tutorials) | `npm run pipe -- approve <id>` |
 | Redo from a stage with directions | `npm run pipe -- rerun <id> --from <stage> --note "..."` |
+| Make Shorts for a finished film | `npm run pipe -- shorts <id>` |
+| Make its Shorts again, with directions | `npm run pipe -- shorts <id> --again --note "..."` |
+| Switch a film's Shorts off or on | `npm run pipe -- shorts <id> off` (or `on`) |
+| Shorts on a topic of their own | `npm run pipe -- new "..." --shorts-only` |
 | Re-voice a few paragraphs | `npm run pipe -- retake <id> p7 p12` |
 | Try new narrator voices | `npm run pipe -- voice-design "description"` |
 | Keep one as the narrator | `npm run pipe -- voice-design --save <n> --name "Name"` |

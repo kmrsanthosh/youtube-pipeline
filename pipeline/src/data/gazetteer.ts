@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { geoCentroid } from "d3-geo";
+import { geoArea, geoBounds, geoCentroid } from "d3-geo";
 import { feature } from "topojson-client";
 import type { GeometryCollection, Topology } from "topojson-specification";
 import usAtlas from "us-atlas/states-10m.json" with { type: "json" };
@@ -32,6 +32,18 @@ const ALIAS: Record<string, string> = {
   "czech republic": "czechia", uae: "united arab emirates", "new york city": "new york", "washington dc": "washington", "washington d c": "washington",
 };
 const key = (s: string) => ALIAS[norm(s)] ?? norm(s);
+
+/** The country or state that goes by this atlas name: which atlas, and where its mainland lies, in metres on the map (Mercator). Islands and lands overseas would push the middle out to sea. */
+export function shapeOf(name: string, us: boolean): { atlas: "world" | "us"; name: string; west: number; east: number; south: number; north: number } | null {
+  const f = (us ? states : countries).find((x) => x.properties.name === name);
+  if (!f) return null;
+  const parts = f.geometry.type === "MultiPolygon" ? f.geometry.coordinates.map((coordinates) => ({ type: "Polygon" as const, coordinates })) : [f.geometry];
+  const main = parts.map((p) => ({ p, a: geoArea(p as never) })).sort((x, y) => y.a - x.a)[0]!.p;
+  const [[w, s], [e, n]] = geoBounds(main as never);
+  const x = (lon: number) => (6378137 * lon * Math.PI) / 180;
+  const y = (lat: number) => 6378137 * Math.log(Math.tan(Math.PI / 4 + (Math.max(-80, Math.min(80, lat)) * Math.PI) / 360));
+  return { atlas: us ? "us" : "world", name, west: x(w), east: x(e < w ? e + 360 : e), south: y(s), north: y(n) };
+}
 
 export function locate(name: string, region: string | null, country: string): Located | null {
   const n = key(name);

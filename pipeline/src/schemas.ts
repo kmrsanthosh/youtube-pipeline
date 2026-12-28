@@ -788,6 +788,8 @@ export const PublishRecordSchema = z.object({
   public: z.boolean().optional(),
   /** Something on YouTube's side that needs you: rejected, deleted, or private with no date. */
   problem: z.string().nullable().optional(),
+  /** YouTube no longer has it (you deleted it, or are signed in to another account). It holds no slot and isn't uploaded again by itself. */
+  gone: z.boolean().optional(),
 });
 export type PublishRecord = z.infer<typeof PublishRecordSchema>;
 
@@ -797,12 +799,51 @@ export const ShortLlm = z.object({
     z.object({
       text: z.string(),
       claims: z.array(z.string()),
-      shot: z.string().nullable().describe("Shot id from the long video, or null"),
       cut: z.enum(["both", "long"]).describe("both = in every cut; long = only in the 61-90 second cut"),
     }),
   ),
   title: z.string(),
-  onScreenHook: z.string(),
   caption: z.string(),
 });
 export type ShortLlmT = z.infer<typeof ShortLlm>;
+
+const SpotLlm = z.object({ x: z.number(), y: z.number() });
+/** The pictures of a Short: a shot list of its own, made for an upright phone (src/stages/short-look.ts). */
+export const ShortShotLlm = z.object({
+  segment: z.string().describe("Id of the segment it belongs to: s1, s2…"),
+  anchor: z.string().describe("The exact words in that segment where the picture changes (1 to 5 words, copied exactly)"),
+  kind: z.enum(["scene", "film", "photo", "footage", "map", "paper", "compare"]),
+  scene: StagedLlm.nullable().describe("scene: the moment to build in 3D, framed for an upright picture; otherwise null"),
+  film: z.string().nullable().describe("film: the id of the long film's picture to use; otherwise null"),
+  focus: SpotLlm.nullable().describe("film: the middle of the upright strip that is cut out of the wide picture, 0 to 1 from its left and top; otherwise null"),
+  photoQuery: z.string().nullable().describe("photo and footage: what to search the archives for (2 to 5 words). scene: the real thing, shown if the scene can't be built. Otherwise null"),
+  caption: z.string().nullable().describe("photo and footage: what the picture should show, at most 9 words; otherwise null"),
+  places: z.array(z.object({
+    name: z.string().describe("City, US state or country"),
+    region: z.string().nullable().describe("US state or province for a city, or null"),
+    country: z.string().nullable(),
+    label: z.string().nullable().describe("At most 4 words under the name, or null"),
+  })).describe("map: 1 to 3 places in the order they are spoken; otherwise empty"),
+  close: z.enum(["country", "region", "town"]).nullable().describe("map: how far down the camera falls; otherwise null"),
+  paper: z.object({ claim: z.string(), words: z.string().describe("The 3 to 12 words of the claim's quote that are marked, copied exactly") }).nullable().describe("paper only; otherwise null"),
+  compare: z.array(z.object({ claim: z.string(), label: z.string().describe("At most 4 words") })).describe("compare: 2 or 3 amounts of the same kind; otherwise empty"),
+  figure: z.object({ claim: z.string(), label: z.string().describe("At most 6 words: what the figure counts") }).nullable().describe("One figure standing large over the picture as it is spoken, or null. Not with compare"),
+  label: z.string().nullable().describe("At most 4 words written into the picture: the name of a person, place, thing or date shown. Null for most shots"),
+  move: z.enum(["in", "out", "left", "right", "up", "down"]).describe("How the camera moves over a flat picture. In a scene its own camera decides"),
+  enter: z.enum(["cut", "rush"]).describe("rush: the camera races from the last picture into this one. At most 3 in a Short, where the story turns or jumps to another place"),
+});
+export type ShortShot = z.infer<typeof ShortShotLlm>;
+export const ShortLookLlm = z.object({ shots: z.array(ShortShotLlm) });
+
+/** What someone who only sees the frames finds wrong with a Short's pictures. */
+export const ShortJudgeLlm = z.object({
+  shots: z.array(z.object({
+    id: z.string(),
+    problem: z.string().nullable().describe("What is wrong with this picture, in a few words, or null when it is good"),
+    focus: SpotLlm.nullable().describe("When only the crop is wrong: the middle of the strip that should be shown, 0 to 1 of the whole picture; otherwise null"),
+    search: z.string().nullable().describe("When the picture itself is wrong: 2 to 5 words to find a better photograph; otherwise null"),
+    film: z.string().nullable().describe("When the picture itself is wrong and one of the long film's pictures fits: its id; otherwise null"),
+    dropLabel: z.boolean().describe("True when the words written into the picture are wrong, unreadable or in the way"),
+    drop: z.boolean().describe("True when the shot is better left out: the one before it then runs on"),
+  })),
+});

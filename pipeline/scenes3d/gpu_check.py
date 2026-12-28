@@ -19,7 +19,7 @@ def stop(out, result):
     done = os.path.join(out, "done.json")
     with open(done + ".tmp", "w", encoding="utf-8") as fh:
         json.dump({"ok": False, **result}, fh)
-    os.replace(done + ".tmp", done)
+    load.replace(done + ".tmp", done)
     os._exit(1)
 
 
@@ -41,9 +41,9 @@ def main():
     if want.lower() not in f"{vendor} {name}".lower():
         stop(out, {"wrongCard": True, "error": f"Blender chose {name}"})
     try:
-        load.turn()
+        load.turn(out=out)
     except load.Busy as e:
-        stop(out, {"error": str(e)})
+        stop(out, {"busy": True, "error": str(e)})
 
 
 main()

@@ -9,14 +9,15 @@ llm:
   #   codex:       OpenAI's Codex CLI (`codex exec`) on your ChatGPT plan, e.g. GPT-6.3 Astra.
   #                Install: npm install -g @openai/codex   Sign in once: codex login
   #   anthropic:   the Claude API (API credits, billed per token).
-  # One model does everything, fact checks included. Switch in the control panel (Setup → AI
-  # model), or here: default: { provider: codex, model: gpt-6.3-astra }
+  # One model makes a whole film, fact checks included. This is the one for new films; each film can be started on
+  # the other (the panel asks; or: new "<topic>" --ai codex) and keeps its AI to the end, so both can work side by
+  # side. Switch the default in the control panel (Setup → AI model), or here: { provider: codex, model: gpt-6.3-astra }
   default: { provider: claude-code, model: claude-opus-5-6 }
   codex:
     model: gpt-6.3-astra
-    # The highest effort Codex is asked for; higher role efforts are capped to it. Per OpenAI's
-    # model page, GPT-6.3 Astra offers Light and Medium on Plus (low, medium); Pro offers more.
-    maxEffort: medium
+    # max: never held back, so a film gets the efforts below whichever AI makes it. If your ChatGPT plan refuses one,
+    # the run stops and says so. A lower value here saves usage, and makes the film weaker than one made with Claude.
+    maxEffort: max
     command: ""          # empty = find it automatically (npm global install)
   # Server-side refusal fallback (Claude API only). Set to false to turn it off.
   refusalFallback: true
@@ -212,6 +213,7 @@ blender:
   leastScore: 5.5        # …and a scene that stays below this is not used: the film shows a photograph instead
   reviewRounds: 2        # improvements tried per scene
   maxThumbnails: 2       # thumbnail ideas drawn in Blender per film
+  shortScenes: 6         # scenes made upright for each Short, 1.5 to 5 seconds each. 0: only photographs, film, maps and papers
 
 render:
   # Quality first. The design is 1920x1080; scale 2 renders it at 3840x2160, because YouTube

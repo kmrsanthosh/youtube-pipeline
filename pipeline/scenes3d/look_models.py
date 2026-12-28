@@ -13,6 +13,8 @@ sys.path.insert(0, HERE)
 
 
 def main():
+    from studio import load
+
     with open(sys.argv[sys.argv.index("--") + 1], encoding="utf-8") as fh:
         job = json.load(fh)
     out, started, seen = job["out_dir"], time.time(), {}
@@ -22,10 +24,11 @@ def main():
     try:
         import bpy
 
-        from studio import core, load, models, shelf
+        from studio import core, models, shelf
 
         core.log_to(os.path.join(out, "log.txt"))
-        load.turn()
+        shelf.ROOT = job.get("shelf") or shelf.ROOT
+        load.turn(out=out)
         todo, n = list(job.get("models", [])), 0
         for t in job.get("things", []):
             try:
@@ -56,11 +59,11 @@ def main():
             core.log(f"look: {m['id']} {seen[m['id']].get('error', 'ok')}")
     except Exception as e:
         traceback.print_exc()
-        done = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+        done = {"ok": False, "busy": type(e).__name__ == "Busy", "error": f"{type(e).__name__}: {e}"}
     done.update(seconds=round(time.time() - started, 1), models=seen)
     with open(os.path.join(out, "done.json.tmp"), "w", encoding="utf-8") as fh:
         json.dump(done, fh)
-    os.replace(os.path.join(out, "done.json.tmp"), os.path.join(out, "done.json"))
+    load.replace(os.path.join(out, "done.json.tmp"), os.path.join(out, "done.json"))
 
 
 main()

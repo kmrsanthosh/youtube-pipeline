@@ -13,8 +13,9 @@ process.env.FAKE_CODEX_LOG = logFile;
 const calls = () => fs.readFileSync(logFile, "utf8").trim().split("\n").map((l) => JSON.parse(l));
 afterEach(() => {
   fs.rmSync(logFile, { force: true });
-  delete process.env.FAKE_REFUSE_HIGH;
+  for (const k of ["FAKE_REFUSE_HIGH", "FAKE_RECONNECT", "FAKE_BUSY"]) delete process.env[k];
 });
+const ask = (llm: CodexLlm) => llm.run({ role: "writer", label: "t", system: "s", input: [{ type: "text", text: "x" }] }, { provider: "codex", model: "gpt-6.3-astra", effort: "high" });
 
 const Out = z.object({ title: z.string().min(1), note: z.string().optional(), items: z.array(z.string()).min(1) });
 
@@ -71,12 +72,34 @@ describe("Codex adapter", () => {
     expect(r.text).toBe("Plain answer.");
   });
 
-  it("retries at medium when the plan refuses a higher effort", async () => {
+  it("stops, rather than make a weaker film, when the plan refuses the effort", async () => {
     process.env.FAKE_REFUSE_HIGH = "1";
     const llm = new CodexLlm({ command: FAKE, maxEffort: "max" });
-    const r = await llm.run({ role: "writer", label: "t", system: "s", input: [{ type: "text", text: "x" }] }, { provider: "codex", model: "gpt-6.3-astra", effort: "high" });
-    expect(calls().map((c) => c.args.find((a: string) => a.startsWith("model_reasoning_effort")))).toEqual(['model_reasoning_effort="high"', 'model_reasoning_effort="medium"']);
-    expect(r.text).toBe("Plain answer.");
+    await expect(ask(llm)).rejects.toThrow(/refuses effort "high".*weaker/);
+    expect(calls()).toHaveLength(1);
+  });
+
+  it("takes an answer that came after Codex had to reconnect", async () => {
+    process.env.FAKE_RECONNECT = "1";
+    expect((await ask(new CodexLlm({ command: FAKE }))).text).toBe("Plain answer.");
+    expect(calls()).toHaveLength(1);
+  });
+
+  it("asks again when OpenAI is busy, and gives up in the end", async () => {
+    process.env.FAKE_BUSY = "2";
+    expect((await ask(new CodexLlm({ command: FAKE, againMs: [1, 1, 1] }))).text).toBe("Plain answer.");
+    expect(calls()).toHaveLength(3);
+    process.env.FAKE_BUSY = "99";
+    fs.rmSync(logFile);
+    await expect(ask(new CodexLlm({ command: FAKE, againMs: [1] }))).rejects.toThrow(/429/);
+    expect(calls()).toHaveLength(2);
+  });
+
+  it("leaves your own Codex settings, plugins and tools out", async () => {
+    await ask(new CodexLlm({ command: FAKE }));
+    const { args } = calls()[0];
+    for (const f of ["--ignore-user-config", "--ignore-rules", "--no-subagents", "--no-read-memories"]) expect(args).toContain(f);
+    expect(args.flatMap((a: string, i: number) => (args[i - 1] === "--disable" ? [a] : []))).toEqual(["plugins", "apps", "shell_tool"]);
   });
 });
 

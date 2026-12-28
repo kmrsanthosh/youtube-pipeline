@@ -53,7 +53,8 @@ describe("control panel: where a video is", () => {
     expect(t.stop?.stage).toBe("final");
     expect(t.stop!.seconds).toBeGreaterThan(500);
     expect(t.total).toBeGreaterThan(t.stop!.seconds);
-    expect(t.done).toBeGreaterThan(0.5);
+    expect(t.done).toBeLessThan(0.4); // two Shorts are still to come, about three hours each
+    expect(track({ ...base, shorts: 0, state: states(upTo("render")), live: live("render", 600, 0.5) }).done).toBeGreaterThan(0.5);
     expect(t.slow).toBe(false);
   });
   it("treats steps after a redone one as still to do, though they finished before", () => {

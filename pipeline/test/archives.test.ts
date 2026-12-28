@@ -21,7 +21,7 @@ const pic = (fingerprint: string) => ({ title: fingerprint, fingerprint, downloa
 describe("pacing", () => {
   it("never sends more than the limit in a minute, one at a time and in order", async () => {
     vi.useFakeTimers();
-    const pace = new Pace(() => 3);
+    const pace = new Pace("three", () => 3);
     const start = Date.now();
     const at: number[] = [];
     const all = Promise.all([1, 2, 3, 4, 5, 6, 7].map(() => pace.run(async () => void at.push(Date.now() - start))));
@@ -31,7 +31,7 @@ describe("pacing", () => {
   });
   it("rests when asked to, and goes on after a failure", async () => {
     vi.useFakeTimers();
-    const pace = new Pace(() => 100);
+    const pace = new Pace("hundred", () => 100);
     await expect(pace.run(async () => { throw new Error("no"); })).rejects.toThrow("no");
     pace.rest(5000);
     const fn = vi.fn(async () => 1);

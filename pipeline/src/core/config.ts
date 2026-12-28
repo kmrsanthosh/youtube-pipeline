@@ -53,10 +53,10 @@ export const ConfigSchema = z.object({
     codex: z
       .object({
         model: z.string().default("gpt-6.3-astra"),
-        maxEffort: EffortSchema.default("medium"),
+        maxEffort: EffortSchema.default("max"),
         command: z.string().default(""),
       })
-      .default({ model: "gpt-6.3-astra", maxEffort: "medium", command: "" }),
+      .default({ model: "gpt-6.3-astra", maxEffort: "max", command: "" }),
     roles: z.record(z.enum(ROLES), RoleRoute),
   }),
   prices: z
@@ -184,8 +184,10 @@ export const ConfigSchema = z.object({
       newPeople: z.boolean().default(true),
       /** Thumbnail ideas drawn in Blender for one film. */
       maxThumbnails: z.number().int().default(2),
+      /** Scenes made upright for each Short. 0: none. */
+      shortScenes: z.number().int().default(6),
     })
-    .default({ enabled: false, command: "auto", maxShots: 4, samples: 48, timeoutMinutes: 20, maxScenes: 18, sceneProfile: "standard", sceneHeight: 1080, sceneTimeoutMinutes: 180, goodScore: 7.5, leastScore: 5.5, reviewRounds: 2, newPeople: true, maxThumbnails: 2 }),
+    .default({ enabled: false, command: "auto", maxShots: 4, samples: 48, timeoutMinutes: 20, maxScenes: 18, sceneProfile: "standard", sceneHeight: 1080, sceneTimeoutMinutes: 180, goodScore: 7.5, leastScore: 5.5, reviewRounds: 2, newPeople: true, maxThumbnails: 2, shortScenes: 6 }),
   gpu: z
     .object({
       /** Part of the graphics card's name that must do the drawing. Empty accepts any card. */
@@ -287,11 +289,13 @@ export interface RouteFor {
   effort: Effort;
 }
 
+export const CLAUDE_MODEL = "claude-opus-5-6";
+
 /** The model a provider uses when a role names the provider but no model. */
 export function defaultModelFor(config: Config, provider: string): string {
   if (provider === config.llm.default.provider) return config.llm.default.model;
   if (provider === "codex") return config.llm.codex.model;
-  return "claude-opus-5-6";
+  return CLAUDE_MODEL;
 }
 
 export function routeFor(config: Config, role: Role): RouteFor {

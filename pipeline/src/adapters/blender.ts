@@ -5,6 +5,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { onTheCard } from "../core/turns";
 
 export const TEMPLATE_SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "scenes3d", "render_shot.py");
 
@@ -33,6 +34,8 @@ export interface BlenderResult {
   gpu?: string;
   /** It stopped before rendering, because Blender chose a card other than `gpu.require`. */
   wrongCard?: boolean;
+  /** It never got its turn at the card, which says nothing about the shot. */
+  busy?: boolean;
   blender?: string;
 }
 
@@ -57,10 +60,15 @@ export function findBlender(configured: string): { command: string; detached: bo
   return null;
 }
 
-export async function runBlender(bin: { command: string; detached: boolean }, settingsFile: string, outDir: string, timeoutMs: number, requireGpu: string): Promise<BlenderResult> {
+/** Blender itself waits too (scenes3d/studio/load.py), for one that outlived the run it belonged to. That wait doesn't use up its time. */
+export const waitsItself = (outDir: string) => fs.existsSync(path.join(outDir, "waiting"));
+
+export const runBlender = (...a: Parameters<typeof start>) => onTheCard(() => start(...a));
+
+async function start(bin: { command: string; detached: boolean }, settingsFile: string, outDir: string, timeoutMs: number, requireGpu: string): Promise<BlenderResult> {
   const done = path.join(outDir, "done.json");
   const gpuFile = path.join(outDir, "gpu.txt");
-  for (const f of [done, gpuFile]) fs.rmSync(f, { force: true });
+  for (const f of [done, gpuFile, path.join(outDir, "waiting")]) fs.rmSync(f, { force: true });
   const args = ["-b", "--factory-startup", "--python", GPU_CHECK, "--python", TEMPLATE_SCRIPT, "--", settingsFile, requireGpu];
   const child = spawn(bin.command, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   let log = "";
@@ -69,8 +77,9 @@ export async function runBlender(bin: { command: string; detached: boolean }, se
   const exited = new Promise<number | null>((resolve) => child.on("close", resolve));
   child.on("error", () => undefined);
 
-  const started = Date.now();
+  let started = Date.now();
   for (;;) {
+    if (waitsItself(outDir)) started = Date.now();
     if (fs.existsSync(done)) {
       try {
         const result = JSON.parse(fs.readFileSync(done, "utf8")) as BlenderResult;

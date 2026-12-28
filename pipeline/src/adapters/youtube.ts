@@ -140,6 +140,8 @@ export interface Publisher {
   setThumbnail(videoId: string, png: string): Promise<void>;
   addCaptions(videoId: string, srt: string, language: string): Promise<void>;
   addToPlaylist(videoId: string, playlistId: string): Promise<void>;
+  /** What reached the channel last, private videos included, newest first. */
+  latest(): Promise<{ videoId: string; title: string; uploadedAt: string }[]>;
   /** A video with exactly this title that reached the channel at or after `since`. */
   findRecent(title: string, since: string): Promise<string | null>;
   status(videoIds: string[]): Promise<Map<string, RemoteStatus>>;
@@ -224,14 +226,18 @@ export class YouTubePublisher implements Publisher {
     await this.yt.playlistItems.insert({ part: ["snippet"], requestBody: { snippet: { playlistId, resourceId: { kind: "youtube#video", videoId } } } });
   }
 
-  async findRecent(title: string, since: string): Promise<string | null> {
+  async latest() {
     const mine = await this.yt.channels.list({ part: ["contentDetails"], mine: true });
     const uploads = mine.data.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
-    if (!uploads) return null;
-    const list = await this.yt.playlistItems.list({ part: ["snippet"], playlistId: uploads, maxResults: 25 });
+    if (!uploads) return [];
+    const list = await this.yt.playlistItems.list({ part: ["snippet"], playlistId: uploads, maxResults: 50 });
+    return (list.data.items ?? []).flatMap(({ snippet: s }) => (s?.resourceId?.videoId ? [{ videoId: s.resourceId.videoId, title: s.title ?? "", uploadedAt: s.publishedAt ?? "" }] : []));
+  }
+
+  async findRecent(title: string, since: string): Promise<string | null> {
     // A minute's grace: this computer's clock and YouTube's differ a little.
     const from = Date.parse(since) - 60_000;
-    return list.data.items?.find((i) => i.snippet?.title === title && Date.parse(i.snippet.publishedAt ?? "") >= from)?.snippet?.resourceId?.videoId ?? null;
+    return (await this.latest()).find((v) => v.title === title && Date.parse(v.uploadedAt) >= from)?.videoId ?? null;
   }
 
   async status(videoIds: string[]): Promise<Map<string, RemoteStatus>> {

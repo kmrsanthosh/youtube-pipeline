@@ -52,10 +52,24 @@ export function sessionReset(text: string, now = Date.now()): string | null {
   }
 }
 
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/** Codex's "try again at 3:05 PM", or "at Dec 29th, 2026 1:30 AM" when that is another day, on this computer's clock. Null unless it is within hours. */
+export function codexReset(text: string, now = Date.now()): string | null {
+  const m = /try again at (?:([a-z]{3})[a-z]* (\d{1,2})(?:st|nd|rd|th)?,? (\d{4}),? )?(\d{1,2}):(\d{2}) ?([ap])m/i.exec(text);
+  if (!m) return null;
+  const hour = (Number(m[4]) % 12) + (m[6]!.toLowerCase() === "p" ? 12 : 0);
+  const today = new Date(now);
+  const month = m[1] ? MONTHS.indexOf(m[1].toLowerCase()) : today.getMonth();
+  if (month < 0) return null;
+  const at = new Date(m[3] ? Number(m[3]) : today.getFullYear(), month, m[2] ? Number(m[2]) : today.getDate(), hour, Number(m[5])).getTime();
+  return at > now - HOUR && at - now <= 5 * HOUR + 10 * MIN ? new Date(at).toISOString() : null;
+}
+
 export function readLimit(by: Limit["by"], said: string, now = Date.now()): Limit {
   // A dated reset ("resets Dec 28, 4am"), or a limit by the week, by model or in money, isn't back tonight.
   const session = by === "Claude" && /\byour (?:(?:5|five)[- ]hour |session |usage )?limit\b/i.test(said) && !/week|month/i.test(said);
-  const resetsAt = session ? sessionReset(said, now) : null;
+  const resetsAt = by === "OpenAI" ? codexReset(said, now) : session ? sessionReset(said, now) : null;
   return { by, said: said.trim(), kind: resetsAt ? "session" : "other", resetsAt, hitAt: new Date(now).toISOString(), auto: true };
 }
 

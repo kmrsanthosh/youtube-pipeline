@@ -26,14 +26,22 @@ import { readLimit } from "../core/usage-limit";
 import { UsageLimitError, type ContentPart, type LlmCapabilities, type LlmClient, type LlmRequest, type LlmResult } from "../ports/llm";
 
 const TIMEOUT_MS = 30 * 60 * 1000;
+/**
+ * Between tries when OpenAI couldn't be reached or was asked too much at once, which passes. Codex has by then tried
+ * for a while itself. Films made at the same time share one account.
+ */
+const AGAIN_MS = [15_000, 45_000, 120_000, 300_000];
+const PASSES = /\b(429|5\d\d)\b|too many requests|reconnecting|stream (disconnected|error)|connection (reset|closed|failed)|timed? ?out waiting|overloaded|at capacity|high demand|error sending request/i;
 const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
 
 export interface CodexOptions {
   /** The codex executable or its codex.js; found automatically when installed with npm. */
   command?: string;
-  /** The highest reasoning effort your plan allows for the model (GPT-6.3 Astra: medium on Plus). */
+  /** Never ask for more than this. Normally the highest, so that Codex works with the same effort as Claude. */
   maxEffort?: Effort;
   cwd?: string;
+  /** Waits between tries, in ms; shorter in tests. */
+  againMs?: number[];
 }
 
 /** How to start Codex: a native executable, or the npm package's codex.js run with this Node. */
@@ -145,6 +153,8 @@ export function parseEvents(stdout: string): Parsed {
       if (item.type === "agent_message" && typeof item.text === "string") p.finalText = item.text;
       if (item.type === "web_search") p.webSearches++;
     } else if (type === "turn.completed") {
+      // It got there in the end: "Reconnecting... 1/5" on the way was not the outcome.
+      p.failure = null;
       const u = (e.usage ?? {}) as Json;
       // OpenAI counts cached input inside input_tokens, and reasoning inside output_tokens.
       p.usage.input += Number(u.input_tokens ?? 0);
@@ -178,10 +188,12 @@ export class CodexLlm implements LlmClient {
   private readonly bin: { file: string; pre: string[] };
   private readonly cwd: string;
   private readonly maxEffort: Effort;
+  private readonly againMs: number[];
 
   constructor(opts: CodexOptions = {}) {
     this.bin = resolveCodex(opts.command);
-    this.maxEffort = opts.maxEffort ?? "medium";
+    this.maxEffort = opts.maxEffort ?? "max";
+    this.againMs = opts.againMs ?? AGAIN_MS;
     // An empty folder, so Codex finds no AGENTS.md or project config to follow.
     this.cwd = opts.cwd ?? fs.mkdtempSync(path.join(os.tmpdir(), "pipeline-codex-"));
   }
@@ -193,14 +205,20 @@ export class CodexLlm implements LlmClient {
   async run(req: LlmRequest, route: { provider?: string; model: string; effort: Effort }): Promise<LlmResult> {
     for (const p of req.input) if (p.type === "pdf") throw new Error(`The codex adapter can't send PDF input ("${req.label}")`);
     const effort = this.clamp(route.effort);
-    try {
+    for (let tries = 0; ; tries++) try {
       return await this.once(req, route.model, effort);
     } catch (e) {
-      // A plan that doesn't offer this effort for the model: retry once at medium.
+      const pause = this.againMs[tries];
+      if (pause !== undefined && !(e instanceof UsageLimitError) && PASSES.test((e as Error).message) && !/codex exec timed out/.test((e as Error).message)) {
+        log.info(`${req.label}: OpenAI is busy, trying again in ${Math.round(pause / 1000)}s`);
+        await new Promise((r) => setTimeout(r, pause));
+        continue;
+      }
+      // A plan that doesn't offer this effort for the model. Going on with less would make a weaker film without
+      // saying so: the run stops, and nothing done so far is lost.
       const msg = (e as Error).message;
-      if (effort !== "medium" && effort !== "low" && /effort|reasoning/i.test(msg) && /support|invalid|allowed|unavailable|not available/i.test(msg)) {
-        log.warn(`codex: effort "${effort}" refused for ${route.model} on this plan; retrying at medium. Set llm.codex.maxEffort: medium in config.yaml to skip this.`);
-        return this.once(req, route.model, "medium");
+      if (/effort|reasoning/i.test(msg) && /support|invalid|allowed|unavailable|not available/i.test(msg)) {
+        throw new Error(`your ChatGPT plan refuses effort "${effort}" for ${route.model}, so this film would come out weaker than on Claude. Run it again once the plan offers it, or accept less with llm.codex.maxEffort in config.yaml. (${msg.slice(0, 200)})`, { cause: e });
       }
       throw e;
     }
@@ -224,6 +242,12 @@ export class CodexLlm implements LlmClient {
       "--json",
       "--ephemeral",
       "--skip-git-repo-check",
+      // Your own Codex settings, plugins and tools are for your work: a film gets the prompt and nothing else, as with Claude.
+      "--ignore-user-config",
+      "--ignore-rules",
+      "--no-subagents",
+      "--no-read-memories",
+      ...["plugins", "apps", "shell_tool"].flatMap((f) => ["--disable", f]),
       "--sandbox", "read-only",
       "-C", this.cwd,
       "-m", model,

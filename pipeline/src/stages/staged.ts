@@ -67,6 +67,8 @@ export interface TestedScene {
   score: number | null;
   judge: SceneJudge | null;
   findings: Finding[];
+  /** A test picture from the middle of it. */
+  still: string;
 }
 
 type Thing = ReturnType<typeof modelled>[number];
@@ -78,7 +80,9 @@ export function sceneMaker(ctx: StageContext, bin: Bin, given?: Studio) {
   const root = path.resolve(ctx.dataRoot, "data", "blender-cache");
   const gpu = config.gpu.require;
   const checked = async (...a: Parameters<Studio>) => {
-    const r = await studio(...a);
+    const [script, job, dir, o] = a;
+    const r = await studio(script, { ...job, shelf: shelfOf(store) }, dir, o);
+    if (r.busy) throw new Error("another 3D scene has held the graphics card for hours: look for a Blender that hangs, then run this again");
     // Not a reason to go without: the card has to be put right.
     if (r.wrongCard) throw new Error(wrongCard("Blender", r.gpu ?? "unknown", gpu));
     return r;
@@ -319,7 +323,7 @@ export function sceneMaker(ctx: StageContext, bin: Bin, given?: Studio) {
       }
       const blocked = judge?.problems.some((p) => p.severity === "block") ?? false;
       const score = judge ? sceneScore(judge.scores, findings).total - (blocked ? 3 : 0) : null;
-      const now: TestedScene = { item, staged, spec: s, score, judge, findings };
+      const now: TestedScene = { item, staged, spec: s, score, judge, findings, still: path.join(dir, `still_${stills[Math.floor(stills.length / 2)]}.png`) };
       if (!best || (score ?? 0) > (best.score ?? 0)) best = now;
       store.writeJson(`scenes3d/tests/${item.id}-${round + 1}/review.json`, { score, parts: judge ? sceneScore(judge.scores, findings).parts : null, judge, findings, staged });
       if (!judge || (score! >= config.blender.goodScore && !blocked) || round === config.blender.reviewRounds) break;
@@ -380,11 +384,11 @@ export function sceneMaker(ctx: StageContext, bin: Bin, given?: Studio) {
   return { cast, people, test, film, picture };
 }
 
+/** Each film borrows its models into a folder of its own, so one that is done never takes them from another that isn't. */
+const shelfOf = (store: StageContext["store"]) => path.join(os.tmpdir(), "scene-studio-models", sha256(path.resolve(store.dir)).slice(0, 16));
+
 /** Downloaded models are only borrowed: they are fetched again if a scene is ever made again. */
-export function forgetModels(): void {
-  const dir = path.join(os.tmpdir(), "scene-studio-models");
-  fs.rmSync(dir, { recursive: true, force: true });
-}
+export const forgetModels = (store: StageContext["store"]): void => fs.rmSync(shelfOf(store), { recursive: true, force: true });
 
 /** The licence record of what went into a scene: one entry for each model that asks for credit. */
 export function modelCredits(used: UsedAsset[], today: string): LedgerEntry[] {

@@ -19,6 +19,13 @@ process.stdin.on("end", () => {
     ev({ type: "error", message: `reasoning effort ${effort} is not supported for this model on your plan` });
     process.exit(1);
   }
+  const busy = { type: "error", message: "Reconnecting... 1/5 (exceeded retry limit, last status: 429 Too Many Requests)" };
+  if (process.env.FAKE_RECONNECT) ev(busy);
+  if (fs.readFileSync(process.env.FAKE_CODEX_LOG, "utf8").trim().split("\n").length <= Number(process.env.FAKE_BUSY || 0)) {
+    ev(busy);
+    ev({ type: "turn.failed", error: { message: "exceeded retry limit, last status: 429 Too Many Requests" } });
+    process.exit(1);
+  }
   if (configs.includes('web_search="live"')) ev({ type: "item.completed", item: { id: "w", type: "web_search", query: "x" } });
   const answer = schemaFile ? JSON.stringify({ title: "Fees", note: null, items: ["a", "b"] }) : "Plain answer.";
   ev({ type: "item.completed", item: { id: "m", type: "agent_message", text: answer } });

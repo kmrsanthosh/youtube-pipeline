@@ -6,7 +6,8 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { Finding } from "../checks/staged";
-import { TEMPLATE_SCRIPT } from "./blender";
+import { onTheCard } from "../core/turns";
+import { TEMPLATE_SCRIPT, waitsItself } from "./blender";
 
 const HOME = path.dirname(TEMPLATE_SCRIPT);
 export type StudioScript = "make_scene.py" | "look_models.py" | "make_people.py";
@@ -38,6 +39,8 @@ export interface StudioDone {
   seconds?: number;
   gpu?: string | null;
   wrongCard?: boolean;
+  /** It never got its turn at the graphics card, which says nothing about the scene. */
+  busy?: boolean;
   /** make_scene.py */
   findings?: Finding[];
   /** look_models.py: what was found, by number. */
@@ -84,19 +87,22 @@ export function studioHash(): string {
 /** Changes when people would come out differently. */
 export const peopleHash = () => createHash("sha256").update(studioHash() + fileHash(path.join(HOME, "make_people.py"))).digest("hex");
 
-export const makeStudio = (bin: { command: string; detached: boolean }): Studio => async (script, job, dir, o) => {
+export const makeStudio = (bin: { command: string; detached: boolean }): Studio => (...a) => onTheCard(() => make(bin, ...a));
+
+async function make(bin: { command: string; detached: boolean }, ...[script, job, dir, o]: Parameters<Studio>): Promise<StudioDone> {
   // Absolute: Blender works from its own folder.
   const out = path.resolve(dir);
   fs.mkdirSync(out, { recursive: true });
   const [done, state, file] = ["done.json", "state.json", "job.json"].map((f) => path.join(out, f)) as [string, string, string];
-  for (const f of [done, state]) fs.rmSync(f, { force: true });
+  for (const f of [done, state, path.join(out, "waiting")]) fs.rmSync(f, { force: true });
   fs.writeFileSync(file, JSON.stringify({ ...job, out_dir: out }, null, 1));
   const people = script === "make_people.py"; // the only script that needs an add-on, from a profile that has nothing else in it
   const child = spawn(bin.command, ["-b", ...(people ? [] : ["--factory-startup"]), "--python-exit-code", "1", "--python", path.join(HOME, script), "--", file], { windowsHide: true, stdio: "ignore", env: people ? { ...process.env, BLENDER_USER_RESOURCES: GENERATOR } : process.env });
   let failed: string | null = null;
   child.on("error", (e) => (failed = e.message));
-  const started = Date.now();
+  let started = Date.now();
   for (;;) {
+    if (waitsItself(out)) started = Date.now();
     const result = read<StudioDone>(done);
     if (result) return result;
     const now = read<{ pid: number; frame?: number; frames?: number }>(state);
@@ -112,7 +118,7 @@ export const makeStudio = (bin: { command: string; detached: boolean }): Studio 
     }
     await new Promise((r) => setTimeout(r, 700));
   }
-};
+}
 
 const alive = (pid: number) => {
   try {

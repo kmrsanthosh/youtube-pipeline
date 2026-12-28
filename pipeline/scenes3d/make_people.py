@@ -287,15 +287,15 @@ def work(file):
     with open(os.path.join(out, "state.json"), "w", encoding="utf-8") as fh:
         json.dump({"pid": os.getpid()}, fh)
     try:
-        load.turn()
+        load.turn(out=out)
         made = main(out, None, {p["id"]: looks.recipe(p["look"], p["seed"]) for p in job["people"]}, patient=True)
         done = {"ok": True, "people": {k: {"ok": "error" not in v, "error": v.get("error")} for k, v in made.items()}}
     except Exception as e:
         traceback.print_exc()
-        done = {"ok": False, "error": f"{type(e).__name__}: {e}"[:600]}
+        done = {"ok": False, "busy": isinstance(e, load.Busy), "error": f"{type(e).__name__}: {e}"[:600]}
     with open(os.path.join(out, "done.json.tmp"), "w", encoding="utf-8") as fh:
         json.dump(done, fh)
-    os.replace(os.path.join(out, "done.json.tmp"), os.path.join(out, "done.json"))
+    load.replace(os.path.join(out, "done.json.tmp"), os.path.join(out, "done.json"))
 
 
 def expressions(body, parts, faces, HumanService, TargetService):

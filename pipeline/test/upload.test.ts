@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { YouTubePublisher, type Publisher, type RemoteStatus, type UploadRequest } from "../src/adapters/youtube";
+import { YouTubePublisher, type Publisher } from "../src/adapters/youtube";
 import { loadBible, loadConfig, type Config } from "../src/core/config";
 import type { StageContext } from "../src/core/runner";
 import { nextSlot, videoSlots } from "../src/core/schedule";
@@ -17,6 +17,7 @@ import { bytes, DESCRIPTION_BYTES, fitDescription, packageStage, shortCredits } 
 import { disclosure, disclosureKeys } from "../src/core/disclosure";
 import { FINAL_FILES, finalStage } from "../src/stages/qa";
 import { makeUploadStage, setHeld, uploadsItself } from "../src/stages/upload";
+import { FakeYouTube } from "./fixtures/youtube";
 
 vi.mock("../src/stages/owned", async (real) => ({ ...(await real<object>()), writeGuide: async () => {} }));
 
@@ -31,34 +32,6 @@ beforeEach(() => {
   roots.push(root);
 });
 afterAll(() => roots.forEach((r) => fs.rmSync(r, { recursive: true, force: true })));
-
-class FakeYouTube implements Publisher {
-  uploads: UploadRequest[] = [];
-  moved: [string, string][] = [];
-  remote = new Map<string, RemoteStatus>();
-  recent: string | null = null;
-  fail: Error | null = null;
-  async upload(r: UploadRequest, onProgress?: (pct: number) => void) {
-    if (this.fail) throw this.fail;
-    onProgress?.(100);
-    this.uploads.push(r);
-    const id = `vid${this.uploads.length}`;
-    this.remote.set(id, { privacy: "private", publishAt: r.publishAt, upload: "uploaded", reason: null });
-    return id;
-  }
-  async setThumbnail() {}
-  async addCaptions() {}
-  async addToPlaylist() {}
-  async findRecent() {
-    return this.recent;
-  }
-  async status(ids: string[]) {
-    return new Map([...this.remote].filter(([id]) => ids.includes(id)));
-  }
-  async move(id: string, at: string) {
-    this.moved.push([id, at]);
-  }
-}
 
 /** A finished, packaged film with its Shorts, approved with or without the word to upload it. */
 function film(topic: string, upload: boolean | undefined, shorts = 1): VideoStore {
@@ -104,6 +77,18 @@ describe("uploading by itself", () => {
     // Again: everything is up, so nothing is sent.
     await run(a, yt);
     expect(yt.uploads).toHaveLength(4);
+  });
+
+  it("gives two films that finish at the same moment a week each", async () => {
+    const yt = new FakeYouTube();
+    const send = yt.upload.bind(yt);
+    yt.upload = async (r, p) => (await new Promise((ok) => setTimeout(ok, 60)), send(r, p));
+    const films = [film("left", true), film("right", true)];
+    await Promise.all(films.map((s) => run(s, yt)));
+    const [a, b] = films.map((s) => Date.parse(rec(s).publishAt)) as [number, number];
+    expect(Math.abs(a - b)).toBeGreaterThan(6 * 86_400_000);
+    // One film's uploads are finished before the next one's begin.
+    expect(yt.uploads.map((u) => u.title.split(" ")[0])).toEqual(["left", "left", "right", "right"]);
   });
 
   it("sends two Shorts on their own days, and picks up after the first when the second was cut off", async () => {

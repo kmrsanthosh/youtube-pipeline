@@ -464,7 +464,11 @@ class Person:
             grip = [self.rig.pose.bones[f"{P}{n}Hand{b}"] for n in ("Left", "Right") for b in ("Thumb3", "Index2")]
             mid = sum((b.tail for b in grip), Vector()) / 4 - wrist
             o = props.sheet(coll=coll, curl=0.02) if thing == "paper" else props.folder((0, 0, 0), 0, 0.012, coll=coll)
-            self.hold(o, "r", mid + Vector((0, -0.045, 0.045)), (45, 0, 180))
+            loc, n = mid + Vector((0, -0.045, 0.045)), Vector((0, 1, 1)).normalized()  # n: towards the reader
+            # The fingers are behind it: no fingertip may come through the page.
+            tips = [v for h in ("Left", "Right") for f in ("Index", "Middle", "Ring", "Pinky") for j in (1, 2, 3) for b in [self.rig.pose.bones.get(f"{P}{h}Hand{f}{j}")] if b for v in (b.head, b.tail)]
+            front = max((v - wrist).dot(n) for v in tips) + 0.010
+            self.hold(o, "r", loc + n * max(0.0, front - loc.dot(n)), (45, 0, 180))
         elif thing == "phone":  # between the palm and the ear, its lower end towards the mouth
             o = props.smartphone(coll, on=False)
             hand = self.rig.pose.bones[P + "RightHand"].matrix.to_3x3() @ self.rest[P + "RightHand"].to_3x3().inverted()

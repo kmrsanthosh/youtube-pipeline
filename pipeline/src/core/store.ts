@@ -25,6 +25,12 @@ export const VideoStateSchema = z.object({
   angleHint: z.string().nullable().default(null),
   createdAt: z.string(),
   stages: z.record(z.string(), StageStateSchema),
+  /** The AI that makes this film, from the first call to the last. Missing in films from before each had its own (core/ai.ts). */
+  ai: z.object({ provider: z.string(), model: z.string() }).optional(),
+  /** Shorts and no long film: how many of them (core/shorts.ts). */
+  shortsOnly: z.number().int().min(1).max(3).optional(),
+  /** The film is finished and stays as it is: runs only make its Shorts, until they are done (`shorts <id>`). */
+  justShorts: z.boolean().optional(),
   /** Notes you attach with `pipe rerun --note`, fed to the stage named. */
   notes: z.record(z.string(), z.array(z.string())).default({}),
   approvals: z
@@ -72,9 +78,18 @@ export class VideoStore {
     const date = now.toISOString().slice(0, 10);
     let id = `${date}-${slugify(topic) || "video"}`;
     let n = 2;
-    while (fs.existsSync(path.join(root, "videos", id))) id = `${date}-${slugify(topic)}-${n++}`;
+    fs.mkdirSync(path.join(root, "videos"), { recursive: true });
+    // Making the folder claims the name: the same topic may be started twice at once, on two AIs.
+    for (;;) {
+      try {
+        fs.mkdirSync(path.join(root, "videos", id));
+        break;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+        id = `${date}-${slugify(topic) || "video"}-${n++}`;
+      }
+    }
     const store = new VideoStore(root, id);
-    fs.mkdirSync(store.dir, { recursive: true });
     store.saveState({
       id,
       topic,

@@ -183,7 +183,13 @@ function md(src) {
 
 // ---------- pieces used on several screens ----------
 const bad = (v) => v.next.who === "you" && /failed|blocked/.test(v.current?.status ?? "");
-const pillOf = (v) => `<span class="pill ${bad(v) ? "bad" : v.next.who}">${bad(v) ? (v.current.status === "failed" ? "Failed" : "Stopped") : { you: "Needs you", work: "Working", ready: "Ready", wait: "Scheduled", paused: "Paused", done: v.sample ? "Test copy" : "Published" }[v.next.who]}</span>`;
+/** YouTube hasn't answered since the panel started, so what is public isn't known yet. */
+const unasked = () => S.o.youtube?.state === "asking" && !S.o.youtube.at;
+const gone = (v) => Boolean(v.published?.gone || (v.alone && v.shorts.length && v.shorts.every((s) => s.published?.gone)));
+const uploaded = (v) => Boolean(v.published || v.shorts.some((s) => s.published));
+const pillOf = (v) => uploaded(v) && unasked() && ["wait", "done"].includes(v.next.who) ? '<span class="pill">Asking YouTube</span>' : `<span class="pill ${bad(v) ? "bad" : gone(v) ? "" : v.next.who}">${bad(v) ? (v.current.status === "failed" ? "Failed" : "Stopped") : { you: "Needs you", work: "Working", ready: "Ready", wait: "Scheduled", paused: "Paused", done: v.sample ? "Test copy" : gone(v) ? "Not on YouTube" : "Published" }[v.next.who]}</span>`;
+/** What it is: a film of so many minutes, or Shorts. */
+const kindOf = (v) => v.alone ? `${many(v.alone, "Short")}, no film` : `${v.film.minutes.toFixed(v.film.minutes < 10 ? 1 : 0)} min film${v.film.measured ? "" : " (expected)"}${v.shortsOff ? ", no Shorts" : ""}`;
 /** In demo mode the steps are pretend, so real films say nothing about them until one has run. */
 const canGuess = (v) => !(S.demo && !v.track.basis);
 const YOURS = ["review", "final", "specreview"];
@@ -191,7 +197,7 @@ const YOURS = ["review", "final", "specreview"];
 /** Bars for the pipeline's work, coins for your turns. Big: with names, for the video's own page. */
 function rail(v, big) {
   const by = Object.fromEntries(v.track.steps.map((s) => [s.name, s]));
-  const parts = S.o.phases.filter((ph) => by[ph.stages[0]]).map((ph) => {
+  const parts = v.phases.map((ph) => {
     const steps = ph.stages.map((n) => by[n]);
     const state = ["running", "failed", "blocked", "paused", "waiting"].find((x) => steps.some((s) => s.status === x)) ?? (steps.every((s) => s.status === "done") ? "done" : steps.some((s) => s.status === "done") ? "part" : "pending");
     const weight = steps.reduce((n, s) => n + s.estimate, 0) || 1;
@@ -228,8 +234,8 @@ function nowCard(v, onPage) {
   return `<div class="card now">
     <div class="row between"><div class="row"><span class="dot"></span><h2>${esc(v.next.title)}</h2>${pct !== null ? `<span class="muted">${pct}%</span>` : ""}</div>
       <div class="row">${onPage ? "" : `<a class="btn small" href="#/video/${encodeURIComponent(v.id)}">Open</a>`}${j ? `<button class="btn small" data-act="log" data-v="${j.id}">Log</button><button class="btn small danger" data-act="stop" data-v="${j.id}">Stop</button>` : ""}</div></div>
-    ${onPage ? "" : `<p class="soft" style="margin-top:4px">${esc(v.topic)}</p>`}
-    <div class="stats"><div><span>This step</span><b>${step && t.slow && !t.progress ? "Longer than usual" : step && (known || t.progress >= 0.05) ? `${dur(t.left)} left` : t.elapsed !== null ? `${took(Math.max(1, t.elapsed))} so far` : "Starting"}</b></div>
+    ${onPage ? "" : `<p class="soft" style="margin-top:4px">${esc(v.topic)} <span class="muted">· ${esc(v.ai.name)}</span></p>`}
+    <div class="stats"><div><span>This step</span><b>${v.live?.waiting ? "Waiting its turn" : step && t.slow && !t.progress ? "Longer than usual" : step && (known || t.progress >= 0.05) ? `${dur(t.left)} left` : t.elapsed !== null ? `${took(Math.max(1, t.elapsed))} so far` : "Starting"}</b></div>
       <div><span>${t.stop ? `Needs you: ${esc(label(t.stop.stage).replace(/^Your /, ""))}` : "Finished"}</span><b>${known ? (t.stop ? clock(t.stop.seconds) : clock(t.total)) + (t.slow ? " or later" : "") : "After this run"}</b></div>
       <div><span>${t.stop ? "Work left after that" : "All work left"}</span><b>${known && !(S.demo && !t.basisAll) ? dur(t.stop ? t.total - t.stop.seconds : t.total) : "Not timed yet"}</b></div></div>
     ${onPage ? "" : rail(v)}
@@ -239,9 +245,20 @@ function nowCard(v, onPage) {
 }
 
 const thumb = (v) => (v.thumb ? `<img class="thumb" src="${fileUrl(v.thumb)}" alt="" loading="lazy">` : `<div class="thumb">${document.querySelector(".brand .mark").innerHTML}</div>`);
-const videoRow = (v) => `<div class="item vid">${thumb(v)}<div class="tight"><a class="t clamp" href="#/video/${encodeURIComponent(v.id)}">${esc(v.topic)}</a><p class="small muted">${dayOf(v.createdAt)} · ${v.film.minutes.toFixed(v.film.minutes < 10 ? 1 : 0)} min film${v.film.measured ? "" : " (expected)"}${v.cost ? ` · ${money(v.cost)}` : ""}</p></div>
+const videoRow = (v) => `<div class="item vid">${thumb(v)}<div class="tight"><a class="t clamp" href="#/video/${encodeURIComponent(v.id)}">${esc(v.topic)}</a><p class="small muted">${dayOf(v.createdAt)} · ${esc(v.ai.name)} · ${kindOf(v)}${v.cost ? ` · ${money(v.cost)}` : ""}</p></div>
   <div class="tight nx"><div class="row">${pillOf(v)}<b class="small">${esc(v.next.title)}</b></div><p class="small muted clamp">${esc(v.current?.limit ? istNote(v.next.detail) : etaLine(v) || v.next.detail)}</p></div>
   <div>${v.sample ? "" : rail(v)}</div></div>`;
+
+/** Where the dates come from, and what to do when YouTube can't be asked. */
+function fromYouTube(any) {
+  const y = S.o.youtube;
+  if (!y) return "";
+  const again = '<button class="btn small" data-act="askYouTube">Ask again</button>';
+  if (y.state === "asking") return '<p class="small muted">Asking YouTube what is public…</p>';
+  if (y.state === "ok") return any ? `<div class="row between"><p class="small muted grow">What is public comes from YouTube, asked ${esc(ago(y.at))}.</p>${again}</div>` : "";
+  const last = y.at ? `These are its answers from ${esc(when(y.at))}.` : "These are the last dates it gave, and may be out of date.";
+  return `<div class="stack"><p class="small" style="color:var(--warn)">${y.state === "signin" ? "The YouTube sign-in no longer works." : `YouTube couldn't be asked what is public: ${esc(y.why)}.`} ${any ? last : ""}</p><div class="row">${y.state === "signin" ? `<button class="btn small" data-act="youtube" data-v="${S.ch}">Sign in to YouTube</button>` : ""}${again}</div></div>`;
+}
 
 // ---------- overview ----------
 function overview() {
@@ -250,7 +267,7 @@ function overview() {
   const others = o.jobs.filter((j) => j.status === "running" && !vids.some((v) => v.jobId === j.id));
   const what = S.ch === "tut" ? "tutorial" : "video";
   const h1 = you.length ? `${many(you.length, what)} ${you.length === 1 ? "needs" : "need"} you` : busy.length ? `${many(busy.length, what)} in the works` : paused.length ? `${many(paused.length, what)} paused` : ready.length ? `${many(ready.length, what)} ready for you` : vids.length ? "All quiet" : `Make your first ${what}`;
-  const sub = busy.length ? (canGuess(busy[0]) ? `${busy[0].next.title}. ${etaLine(busy[0])}.` : `${busy[0].next.title}.`) : others.length ? `Running: ${others[0].title}.` : paused.length ? `${paused[0].next.title}. ${istNote(paused[0].next.detail)}` : "Nothing is running.";
+  const sub = busy.length > 1 ? "Side by side, taking turns on the graphics card." : busy.length ? (canGuess(busy[0]) ? `${busy[0].next.title}. ${etaLine(busy[0])}.` : `${busy[0].next.title}.`) : others.length ? `Running: ${others[0].title}.` : paused.length ? `${paused[0].next.title}. ${istNote(paused[0].next.detail)}` : "Nothing is running.";
   put($("oHead"), `<div><h1>${h1}</h1><p class="muted">${esc(sub)}</p></div><button class="btn primary" data-act="new">New ${what}</button>`);
   put($("oNow"), (busy.length ? busy.map((v) => nowCard(v)).join("") : "") + others.map((j) => `<div class="card now"><div class="row between"><div class="row"><span class="dot"></span><h2>${esc(j.title)}</h2></div><div class="row"><button class="btn small" data-act="log" data-v="${j.id}">Log</button><button class="btn small danger" data-act="stop" data-v="${j.id}">Stop</button></div></div><p class="note" style="margin-top:10px">${esc(j.lastLine || "Starting…")}</p></div>`).join(""));
   $("oNowSec").hidden = !(busy.length || others.length);
@@ -259,12 +276,12 @@ function overview() {
     : `<div class="card muted">${vids.length ? "Nothing waits for you right now." : `Start one yourself, or let the scout find topics under <a href="#/topics">Topics</a>.`}</div>`);
   put($("oAll"), vids.length ? `<div class="list">${vids.slice(0, 6).map(videoRow).join("")}</div>${vids.length > 6 ? `<p style="margin-top:11px"><a href="#/videos">All ${vids.length} videos</a></p>` : ""}` : "");
   $("oAllSec").hidden = !vids.length;
-  const soon = vids.flatMap((v) => [[v.published, v.topic], ...v.shorts.map((s) => [s.published, `Short ${s.n}: ${v.topic}`])]).filter(([p]) => p?.publishAt && Date.parse(p.publishAt) > Date.now()).sort((a, b) => a[0].publishAt.localeCompare(b[0].publishAt));
+  const soon = vids.flatMap((v) => [[v.published, v.topic], ...v.shorts.map((s) => [s.published, `Short ${s.n}: ${v.topic}`])]).filter(([p]) => p?.publishAt && !p.gone && !p.public && Date.parse(p.publishAt) > Date.now()).sort((a, b) => a[0].publishAt.localeCompare(b[0].publishAt));
   const slot = (name, iso) => `<div><b>${name}</b><p class="small muted">${esc(when(iso))}</p></div>`;
   const left = setupTodo().filter((t) => !t[0]);
-  const onYoutube = vids.some((v) => v.published?.videoId);
+  const onYoutube = vids.some(uploaded);
   put($("oSide"), `<section><h2>Going public</h2><div class="card stack">${soon.map(([p, t]) => slot(esc(t), p.publishAt)).join("")}${slot("Next free slot for a video", o.slots.video)}${S.ch === "tut" ? "" : o.slots.shorts.map((at, i) => slot(o.slots.shorts.length > 1 ? `Its Short ${i + 1}` : "Its Short", at)).join("")}
-      <p class="small muted">${!o.auto ? "Automatic upload is off: you upload each film." : o.checkpoints.C === "auto" ? "Films upload by themselves once they're finished." : "Films upload by themselves once you approve them."} <a href="#/setup/youtubeCard">Change</a></p>${onYoutube && !S.demo ? '<div><button class="btn small" data-act="pubCheck">Check with YouTube</button></div>' : ""}</div></section>
+      <p class="small muted">${!o.auto ? "Automatic upload is off: you upload each film." : o.checkpoints.C === "auto" ? "Films upload by themselves once they're finished." : "Films upload by themselves once you approve them."} <a href="#/setup/youtubeCard">Change</a></p>${S.demo ? "" : fromYouTube(onYoutube)}</div></section>
     ${left.length ? `<section><h2>Before your first upload</h2><div class="card stack">${left.map(([, name, why, go]) => `<div><b>${name}</b><p class="small muted">${why} <a href="#/setup/${go}">Set up</a></p></div>`).join("")}</div></section>` : ""}
     <section><h2>Recent activity</h2><div class="card">${o.jobs.length ? `<table class="mini-table">${o.jobs.slice(0, 5).map((j) => `<tr><td><a href="#/activity/${j.id}" class="soft clamp">${esc(j.title)}</a></td><td>${jobPill(j)}</td></tr>`).join("")}</table>` : '<p class="muted small">Runs you start show up here.</p>'}</div></section>`);
 }
@@ -287,7 +304,7 @@ function video() {
   const v = S.o.videos.find((x) => x.id === S.id);
   if (!v || !S.detail || S.detail.id !== S.id) return;
   const d = { ...S.detail, ...v };
-  put($("dHead"), `<div><p class="small" style="margin:0 0 6px"><a href="#/videos">Videos</a></p><h1>${esc(d.topic)}</h1><div class="row small muted" style="margin-top:9px">${pillOf(d)}<span>${d.film.minutes.toFixed(1)} min film${d.film.measured ? "" : " (expected)"}</span><span>Started ${esc(dayOf(d.createdAt))}</span>
+  put($("dHead"), `<div><p class="small" style="margin:0 0 6px"><a href="#/videos">Videos</a></p><h1>${esc(d.topic)}</h1><div class="row small muted" style="margin-top:9px">${pillOf(d)}<span>${kindOf(d)}</span><span>Started ${esc(dayOf(d.createdAt))}</span><span title="${esc(d.ai.model)}">Made with ${esc(d.ai.name)}</span>
     ${d.cost ? `<span title="Counted at API prices; on a subscription it isn't a separate bill">Model use ${money(d.cost)} of ${money(d.limit)}</span><div class="bar ${d.cost >= d.limit ? "full" : ""}" style="width:90px"><i style="width:${Math.min(100, (100 * d.cost) / d.limit)}%"></i></div>` : ""}</div>${d.angle ? `<p class="small muted">Angle: ${esc(d.angle)}</p>` : ""}</div>
     <button class="btn" data-act="folder">Open folder</button>`);
   put($("dRail"), d.sample ? "" : rail(d, true));
@@ -297,7 +314,7 @@ function video() {
   $("dBody").setAttribute("aria-labelledby", `tab-${S.tab}`);
   put($("dLive"), S.tab === "now" && d.running ? nowCard(d, true) : "");
   $("dBody").hidden = S.tab === "log"; $("dLog").hidden = S.tab !== "log";
-  if (S.tab === "now") { put($("dBody"), (d.running ? (player(d) ? `<div class="card"><h2 style="margin-bottom:12px">The version before this run</h2>${player(d)}</div>` : "") : refused(d) + nextCard(d) + wantedCard(d)) + autoNote(d)); newYorkNotes(); }
+  if (S.tab === "now") { put($("dBody"), (d.running ? (player(d) ? `<div class="card"><h2 style="margin-bottom:12px">The version before this run</h2>${player(d)}</div>` : "") : refused(d) + nextCard(d) + wantedCard(d)) + shortsNote(d) + autoNote(d)); newYorkNotes(); }
   if (S.tab === "files") put($("dBody"), filesTab(d));
   if (S.tab === "redo") put($("dBody"), redoTab(d));
   if (S.tab === "log") {
@@ -318,7 +335,7 @@ function stepsPanel(d) {
     return `<li class="${s.status}"><span class="sr">${s.status}</span>${more ? `<details data-k="s-${s.name}"><summary>${line}</summary><div class="m">${esc(more)}</div></details>` : `<div class="s">${line}</div>`}</li>`;
   };
   const costs = S.detail.costs.filter((c) => c.usd >= 0.005);
-  return `<div class="card"><h2 style="margin-bottom:13px">Steps</h2><ul class="steps">${S.o.phases.filter((ph) => by[ph.stages[0]]).map((ph) => (ph.stages.length > 1 ? `<li class="ph">${esc(ph.name)}</li>` : "") + ph.stages.map((n) => row(by[n])).join("")).join("")}</ul></div>
+  return `<div class="card"><h2 style="margin-bottom:13px">Steps</h2><ul class="steps">${d.phases.map((ph) => (ph.stages.length > 1 ? `<li class="ph">${esc(ph.name)}</li>` : "") + ph.stages.map((n) => row(by[n])).join("")).join("")}</ul></div>
     ${costs.length ? `<div class="card"><details data-k="costs"><summary>Model use by step</summary><table class="mini-table">${costs.map((c) => `<tr><td>${esc(label(c.step))}</td><td>${money(c.usd)}</td></tr>`).join("")}</table></details></div>` : ""}`;
 }
 
@@ -354,19 +371,31 @@ const pages = (d, f, text) => (has(d, f) ? `<a class="btn" href="${fileUrl(has(d
 
 /** On the final check: what approving does on YouTube, and the way out of it. */
 function goesOut(d) {
+  if (d.alone) {
+    if (!d.uploads) return '<p class="small muted">Nothing is uploaded when you approve. You do that afterwards, when you\'re ready.</p>';
+    return `<div class="panel stack"><label class="check"><input type="checkbox" id="up-${esc(d.id)}" checked><b>Upload and schedule ${d.alone > 1 ? "them" : "it"} when I approve</b></label><p class="small soft">Private until ${d.slots.shorts.map((iso) => `<b>${esc(when(iso))}</b> (${esc(newYork(iso))} in New York)`).join(" and ")}. You can change the time until then.</p>${S.demo ? '<p class="small muted">Demo videos never reach YouTube.</p>' : ""}</div>`;
+  }
   if (!d.uploads) return '<p class="small muted">Approving packages it. You upload it afterwards, when you\'re ready.</p>';
   if (d.published) return '<p class="small muted">An earlier cut is already on YouTube, and YouTube can\'t swap the file. To replace it, delete that video in Studio first.</p>';
   const time = (iso) => `<b>${esc(when(iso))}</b> (${esc(newYork(iso))} in New York)`;
   return `<div class="panel stack"><label class="check"><input type="checkbox" id="up-${esc(d.id)}" checked><b>Upload and schedule it when I approve</b></label>
-    <p class="small soft">It goes up private, with title and thumbnail 1. The film goes public ${time(d.slots.video)}.${S.ch === "tut" ? "" : ` ${d.slots.shorts.length > 1 ? "Its Shorts follow" : "Its Short follows"} ${d.slots.shorts.map(time).join(" and ")}.`} Until then only you can see them, and you can change the time.</p>${S.demo ? '<p class="small muted">Demo videos never reach YouTube.</p>' : ""}</div>`;
+    <p class="small soft">It goes up private, with title and thumbnail 1. The film goes public ${time(d.slots.video)}.${S.ch === "tut" ? "" : ` ${!d.shortsWanted ? "" : `${d.slots.shorts.length > 1 ? "Its Shorts follow" : "Its Short follows"} ${d.slots.shorts.map(time).join(" and ")}.`}`} Until then only you can see them, and you can change the time.</p>${S.demo ? '<p class="small muted">Demo videos never reach YouTube.</p>' : ""}</div>`;
 }
 /** On a film still being made: that it goes to YouTube by itself, and the way out of it. */
 function autoNote(d) {
   const atFinal = d.current?.stage === "final" && d.current.status === "waiting" && !d.running;
-  if (!d.current || d.published || d.sample || S.demo || !S.o.auto || atFinal) return "";
+  if (!d.current || uploaded(d) || d.sample || S.demo || !S.o.auto || atFinal) return "";
   if (d.held) return `<div class="card row between"><p class="small soft grow"><b>Kept back.</b> It won't go to YouTube by itself.</p><button class="btn small" data-act="holdOff">Upload it when it's finished</button></div>`;
-  return S.o.checkpoints.C === "auto" ? `<div class="card row between"><p class="small soft grow">Once finished, it uploads by itself and goes public in the next free weekly slot.</p><button class="btn small" data-act="holdOn">Keep this one back</button></div>` : "";
+  return S.o.checkpoints.C === "auto" ? `<div class="card row between"><p class="small soft grow">Once finished, ${d.alone > 1 ? "they upload by themselves and go" : "it uploads by itself and goes"} public in the next free weekly slot${d.alone > 1 ? "s" : ""}.</p><button class="btn small" data-act="holdOn">Keep this one back</button></div>` : "";
 }
+/** On a film still being made: whether it gets Shorts. Can be changed until they are done, also while the pipeline works. */
+function shortsNote(d) {
+  if (S.ch === "tut" || d.alone || d.sample || !d.current || d.shorts.some((s) => s.published)) return "";
+  if (d.shortsOff) return `<div class="card row between"><p class="small soft grow"><b>No Shorts.</b> Only the film is made.</p><button class="btn small" data-act="shortsOn">Make Shorts too</button></div>`;
+  const now = d.running && d.track.at === "shorts", made = d.shorts.length > 0 && !now;
+  return `<div class="card row between"><p class="small soft grow">${made ? `Its ${d.shorts.length > 1 ? "Shorts are" : "Short is"} made and will be uploaded after the film.` : now ? `Its ${d.shortsWanted > 1 ? `${d.shortsWanted} Shorts are` : "Short is"} being made now. What is done so far is kept if you stop them.` : `${d.shortsWanted > 1 ? `${d.shortsWanted} Shorts are` : "A Short is"} made from this film once it is packaged.`}</p><button class="btn small" data-act="shortsOff">${made ? "Don't upload them" : "Turn Shorts off"}</button></div>`;
+}
+const switchShorts = async (on) => { await send("/api/shorts", { id: S.id, on, demo: S.demo }); toast(on ? "This film gets Shorts" : "No Shorts for this film"); await refresh(); };
 const hold = async (held) => { await send("/api/hold", { id: S.id, held, ch: S.ch, demo: S.demo }); toast(held ? "Kept back: it won't upload by itself" : "It uploads by itself once it's finished"); await refresh(); };
 const keepBack = () => { const c = $(`up-${S.id}`); return c && !c.checked ? ["--no-upload"] : []; };
 
@@ -400,6 +429,10 @@ function nextCard(d) {
         <div class="row" style="margin-top:9px"><button class="btn" data-act="rewrite">Rewrite with this note</button>${stuck ? '<button class="btn" data-act="useIssues">Add the blocking issues</button>' : ""}</div></details>${stuck ? override : ""}</div>${findings("Fact check", issues)}${latest}`;
   if (c.status === "waiting" && c.stage === "final") {
     const qa = d.qa ?? [], block = qa.filter((x) => !x.ok && x.severity === "block");
+    if (d.alone) return `<div class="card warn stack"><h2>Watch the ${d.alone > 1 ? "Shorts" : "Short"}</h2>${d.shorts.map((s) => `<div class="stack">${s.title ? `<b>${esc(s.title)}</b>` : ""}${shortPlayer(d, s.n)}</div>`).join("")}
+      ${goesOut(d)}
+      <div class="row"><button class="btn primary" data-act="approve">Approve the ${d.alone > 1 ? "Shorts" : "Short"}</button></div>${after}${block.length ? override : ""}</div>${shortsAgain(d)}
+      ${qa.some((x) => !x.ok) ? findings("Quality check", qa.filter((x) => !x.ok).map((x) => ({ block: x.severity === "block", name: x.name, detail: x.detail }))) : ""}`;
     return `<div class="card warn stack"><h2>Watch the video</h2>${player(d)}
       <p class="small muted">Listen once at normal speed: the same voice throughout, numbers and names said right, dry lines that land. Then check that pictures match the words and numbers are readable.</p>
       ${goesOut(d)}
@@ -434,16 +467,41 @@ function nextCard(d) {
   return `<div class="card stack"><h2>Paused before ${esc(label(c.stage))}</h2><p class="muted">Nothing is running. This happens after a usage limit, a restart or a stop. Finished steps aren't repeated.</p>${after}<div><button class="btn primary" data-act="run">Continue</button></div></div>${latest}`;
 }
 
+/** Both cuts of a Short, each in the shape of a phone. The one for YouTube first. */
+function shortPlayer(d, n) {
+  const done = d.track.steps.find((s) => s.name === "shorts")?.finishedAt;
+  const cut = (file, name) => { const f = d.files.find((x) => x.path.endsWith(`/${n === 1 ? "shorts" : `shorts/${n}`}/${file}`)); return f ? `<figure class="phone"><video controls preload="metadata" src="${fileUrl(f.path, done)}"></video><figcaption class="small muted">${name}</figcaption></figure>` : ""; };
+  return `<div class="row phones">${cut("short-youtube.mp4", "YouTube")}${cut("short-long.mp4", "TikTok and Facebook")}</div>`;
+}
+/** New Shorts for something that has some. Never touches the ones on YouTube; one you deleted there makes room for a new one. */
+function shortsAgain(d) {
+  const left = d.shorts.filter((s) => !s.published || s.published.gone);
+  if (!left.length || d.sample) return "";
+  const them = left.length > 1 ? "Shorts" : d.shorts.length > 1 ? `Short ${left[0].n}` : "Short";
+  return `<div class="card"><details data-k="shortsAgain"><summary>Make ${left.length > 1 ? "new" : "a new"} ${them}</summary><div class="stack">
+    <p class="small muted">Another story from the same research, with new pictures.${d.alone ? "" : " The film stays as it is."}${canGuess(d) ? ` It takes about ${dur(left.length * (d.track.steps.find((s) => s.name === "shorts")?.estimate ?? 0) / Math.max(1, d.shortsWanted))}.` : ""}</p>
+    <textarea id="shortsNote" rows="2" aria-label="What to do differently (optional)" placeholder="What to do differently (optional), e.g. open on the factory, not the robot"></textarea><div><button class="btn" data-act="shortsAgain">Make ${left.length > 1 ? "them" : "it"} again</button></div></div></details></div>`;
+}
+/** A finished film without Shorts: they can still be made, on their own. */
+function makeShorts(d) {
+  if (S.ch === "tut" || d.alone || d.shorts.some((s) => !s.published?.gone) || d.published?.gone) return "";
+  const n = d.slots.shorts.length, out = Boolean(d.published), up = S.o.auto && !S.demo && out;
+  return `<div class="card stack"><h2>Make ${d.shorts.length ? "new Shorts" : n > 1 ? `${n} Shorts` : "a Short"} from this film</h2><p class="small muted">${d.shorts.length ? "The old ones were deleted on YouTube. " : ""}Written and drawn for a phone from the film's own facts. The film itself stays as it is.${canGuess(d) ? ` It takes about ${dur(S.o.shortSeconds * n)}.` : ""}</p>
+    ${up ? `<label class="check"><input type="checkbox" id="shortsUp" checked>Upload and schedule ${n > 1 ? "them" : "it"} when ${n > 1 ? "they're" : "it's"} finished</label>` : ""}<div><button class="btn primary" data-act="shortsMake">Make ${n > 1 ? "the Shorts" : "the Short"}</button></div></div>`;
+}
+
 function finishedCard(d) {
   const tut = S.ch === "tut", pub = d.published, studio = (p) => (p.videoId ? `<a class="btn small" href="https://studio.youtube.com/video/${esc(p.videoId)}/edit" target="_blank" rel="noopener">Open in YouTube Studio</a>` : "");
   const up = (p, short) => {
+    if (p.gone) return `<p class="small"><b>It isn't on YouTube any more.</b> You deleted it there, or you're signed in with another account. It won't be uploaded again by itself.</p><div><button class="btn small" data-act="askYouTube">Ask YouTube again</button></div>`;
+    if (unasked()) return '<div class="row"><span class="pill">Asking YouTube</span><span class="soft small">Is it public yet, and when?</span></div>';
     const ahead = p.publishAt && Date.parse(p.publishAt) > Date.now() && !p.public, act = short ? "moveShort" : "moveFilm", id = short ? `moveShort-${short}` : "moveFilm";
     const missing = short ? [] : [["thumbnail", "thumbnail"], ["captions", "captions"]].filter(([k]) => p[k] === false).map(([, n]) => n);
     return `${p.problem ? `<p class="small" style="color:var(--bad)" role="alert"><b>${esc(p.problem)}</b> Open it in Studio to see why.</p>` : ""}
       <div class="row"><span class="pill ${p.problem ? "bad" : ahead ? "wait" : "ok"}">${p.problem ? "Needs a look" : ahead ? "Scheduled" : p.public ? "Public" : "Uploaded"}</span>${p.publishAt ? `<span class="soft small">${ahead ? "Goes" : "Went"} public ${esc(when(p.publishAt))}</span>` : ""}</div>
       ${missing.length ? `<p class="small" style="color:var(--warn)">YouTube didn't take the ${missing.join(" or the ")}. Add ${missing.length > 1 ? "them" : "it"} in Studio, from the Files tab.</p>` : ""}
       <div class="row">${studio(p)}<button class="btn small" data-act="pubCheck" data-v="${esc(d.id)}">Check with YouTube</button></div>
-      ${short && !p.problem ? '<p class="small muted">In Studio, set its <b>Related video</b> to the film. YouTube gives programs no way to do that.</p>' : ""}
+      ${short && !p.problem && !d.alone ? '<p class="small muted">In Studio, set its <b>Related video</b> to the film. YouTube gives programs no way to do that.</p>' : ""}
       ${ahead ? `<details data-k="${id}"><summary class="small">Change the time</summary><div class="row"><input type="datetime-local" id="${id}" aria-label="New time, in IST" value="${istInput(p.publishAt)}"><span class="muted small">IST</span><button class="btn" data-act="${act}" data-v="${short ?? ""}">Move it</button></div></details>` : ""}`;
   };
   const film = `<div class="card stack"><h2>The finished film</h2>${player(d)}</div>`;
@@ -454,15 +512,17 @@ function finishedCard(d) {
     <div class="row"><button class="btn" data-act="pubDry">Check</button><button class="btn primary" data-act="pubReal" ${S.demo ? "disabled" : ""}>Upload and schedule</button></div>${S.demo ? '<p class="small muted">Demo videos can only be checked: nothing goes to YouTube.</p>' : ""}`}
     ${has(d, "studio-checklist.md") ? `<p class="small muted">Afterwards, 5 to 7 minutes of settings: <button class="btn small" data-act="file" data-v="${esc(has(d, "studio-checklist.md").path)}" data-n="Studio checklist">Studio checklist</button></p>` : ""}</div>`;
   const several = d.shorts.length > 1;
-  const short = d.shorts.map(({ n, title, published }) => `<div class="card stack"><h2>${several ? `Publish Short ${n}` : "Publish the Short"}</h2>${title ? `<p class="small soft">${esc(title)}</p>` : ""}${published ? up(published, n) : `<label class="field" style="max-width:300px"><span>Goes public at (IST)</span><input type="datetime-local" id="shortAt-${n}" value="${istInput(d.slots.shorts[n - 1] ?? d.slots.shorts.at(-1))}"></label><p class="small muted" id="shortNy-${n}"></p>
-    <div class="row"><button class="btn" data-act="shortDry" data-v="${n}">Check</button><button class="btn primary" data-act="shortReal" data-v="${n}" ${S.demo || !pub ? "disabled" : ""}>Upload ${several ? `Short ${n}` : "the Short"}</button></div>
-    <p class="small muted">${pub ? "Then set the Short's <b>Related video</b> to the long video in Studio." : "Upload the long video first; the Short links to it."}</p>`}</div>`).join("");
+  const short = d.shorts.map(({ n, title, published }) => `<div class="card stack"><h2>${several ? `Publish Short ${n}` : "Publish the Short"}</h2>${title ? `<p class="small soft">${esc(title)}</p>` : ""}${shortPlayer(d, n)}${published ? up(published, n) : `<label class="field" style="max-width:300px"><span>Goes public at (IST)</span><input type="datetime-local" id="shortAt-${n}" value="${istInput(d.slots.shorts[n - 1] ?? d.slots.shorts.at(-1))}"></label><p class="small muted" id="shortNy-${n}"></p>
+    <div class="row"><button class="btn" data-act="shortDry" data-v="${n}">Check</button><button class="btn primary" data-act="shortReal" data-v="${n}" ${S.demo || (!pub && !d.alone) || pub?.gone ? "disabled" : ""}>Upload ${several ? `Short ${n}` : "the Short"}</button></div>
+    <p class="small muted">${d.alone ? "It goes up private and goes public at the time you pick." : pub ? "Then set the Short's <b>Related video</b> to the long video in Studio." : "Upload the long video first; the Short links to it."}</p>`}</div>`).join("");
   const after = `<div class="card stack"><h2>After publishing</h2><table class="mini-table">
     <tr><td><b>Analytics</b><br><span class="small muted">Where viewers left, traced to the sentence playing at that moment</span></td><td><button class="btn small" data-act="analytics">Pull analytics</button></td></tr>
     <tr><td><b>Golden set</b><br><span class="small muted">Films that model and prompt changes are tested against</span></td><td><button class="btn small" data-act="golden">Add this film</button></td></tr>
     <tr><td><b>Appeal kit</b><br><span class="small muted">Your evidence of authorship, in case a monetization review starts</span></td><td><button class="btn small" data-act="appeal">Build it</button></td></tr></table></div>`;
+  if (d.alone) return short + shortsAgain(d) + (has(d, "posting.md") ? `<div class="card row between"><p class="small muted grow">Captions for TikTok and Facebook</p><button class="btn small" data-act="file" data-v="${esc(has(d, "posting.md").path)}" data-n="Shorts posting notes">Posting notes</button></div>` : "");
   // Whatever is next comes first.
-  return (!pub ? [long, film, short, after] : d.shorts.some((x) => !x.published) ? [short, film, long, after] : [film, long, short, after]).join("");
+  if (pub && !pub.gone && !d.shorts.some((x) => !x.published?.gone)) return makeShorts(d) + film + long + short + after;
+  return (!pub ? [long, film, short, after] : d.shorts.some((x) => !x.published) ? [short, shortsAgain(d), film, long, after] : [film, long, short, shortsAgain(d), after]).join("") + (pub ? "" : makeShorts(d));
 }
 async function move(short) {
   const at = fromInput(short ? `moveShort-${short}` : "moveFilm"), v = vid();
@@ -479,7 +539,7 @@ function newYorkNotes() {
 }
 
 function filesTab(d) {
-  const groups = [["Film", /final\.mp4$|qa\.md$/], ["Thumbnails and description", /package\//], ["Script and sources", /review\.html$|script\.md$|spec\.md$|dossier|outline|teleprompter|sources\.md$|TO-DO/], ["Shorts", /shorts\//], ["Posts and analytics", /owned\/|analytics\//]];
+  const groups = [[S.detail?.alone ? "Quality check" : "Film", /final\.mp4$|qa\.md$/], ["Thumbnails and description", /package\//], ["Script and sources", /review\.html$|script\.md$|spec\.md$|dossier|outline|teleprompter|sources\.md$|TO-DO/], ["Shorts", /shorts\//], ["Posts and analytics", /owned\/|analytics\//]];
   if (!d.files.length) return '<div class="card empty">No files yet. They appear here as steps finish.</div>';
   const one = (f) => /\.png$/.test(f.path) ? `<button type="button" class="file pic" data-act="file" data-v="${esc(f.path)}" data-n="${esc(f.label)}"><img src="${fileUrl(f.path)}" alt="" loading="lazy"><span>${esc(f.label)}</span></button>`
     : /\.html$/.test(f.path) ? `<a class="file" href="${fileUrl(f.path)}" target="_blank">${ICON.doc}${esc(f.label)}</a>`
@@ -595,10 +655,9 @@ function setup() {
       ${KEYS.map(([k, name, why, url]) => `<form class="keyform" data-key="${k}" autocomplete="off"><label for="${k}"><b>${name}</b><br><span class="pill ${v.keys[k] ? "ok" : ""}">${v.keys[k] ? "Saved" : "Not set"}</span></label>
         <input type="password" id="${k}" autocomplete="new-password" spellcheck="false" placeholder="${v.keys[k] ? "Paste a new key to replace it" : "Paste the key"}" aria-describedby="${k}-help ${k}-err"><button type="button" class="btn" data-act="showKey" data-v="${k}" aria-label="Show the ${name} key">Show</button><button class="btn" aria-label="Save the ${name} key">Save</button>
         <div class="help small muted" id="${k}-help">${why} <a href="${url}" target="_blank" rel="noopener">Get the key</a></div><div class="err small" id="${k}-err" role="alert" hidden></div></form>`).join("")}</div>
-    <div class="card stack" id="modelCard"><h2>AI model</h2><p class="small muted">The one model that researches, writes and fact-checks. Both run on your subscriptions through their command-line tools, not paid API keys.</p>
-      <label class="check"><input type="radio" name="llm" id="llmClaude" value="claude" ${v.llm.choice === "claude" ? "checked" : ""}><span><b>Claude</b> (Claude Code, ${esc(v.llm.choice === "claude" ? v.llm.model : "claude-opus-5-6")})</span></label>
-      <label class="check"><input type="radio" name="llm" id="llmCodex" value="codex" ${v.llm.choice === "codex" ? "checked" : ""}><span><b>OpenAI</b> (Codex CLI, ${esc(v.llm.codexModel)})</span></label>
-      <label class="field" style="max-width:300px"><span>Highest effort Codex may use</span><select id="cxEffort">${["low", "medium", "high", "xhigh", "max"].map((e) => opt(e, e, v.llm.codexMaxEffort)).join("")}</select></label><p class="small muted">On ChatGPT Plus, GPT-6.3 Astra offers low and medium; Pro offers more.</p>
+    <div class="card stack" id="modelCard"><h2>AI model</h2><p class="small muted">The AI for new videos and for finding topics. Each video can be started on the other one, and keeps its AI until it's finished, so you can change this at any time. Everything else is the same for both: instructions, effort, checks, voice, 3D and rendering. Both run on your subscriptions, not paid API keys.</p>
+      ${aiPicker("llm", v.llm.choice)}
+      ${v.llm.held ? `<p class="small" style="color:var(--warn)">OpenAI is held at ${esc(v.llm.held)} effort (llm.codex.maxEffort in config.yaml), so its videos get less thought than Claude's.</p>` : ""}
       <div class="row"><button class="btn primary" data-act="saveLlm">Save</button><button class="btn" data-act="doctor">Check it works</button></div>
       <p class="small muted">Codex needs a one-time setup in a terminal: <code>npm install -g @openai/codex</code>, then <code>codex login</code> (signs in with your ChatGPT account).</p></div>
     <div class="card stack" id="voiceCard"><h2>Narrator</h2><table class="mini-table"><tr><td>Voice service</td><td>${esc(v.provider)}${v.provider === "elevenlabs" ? ` (${esc(v.model)})` : ""}</td></tr><tr><td>ElevenLabs key</td><td>${ok(v.hasElevenKey, "Found", "Missing")}</td></tr><tr><td>Your narrator</td><td>${v.voiceId ? `<code>${esc(v.voiceId)}</code> ${ok(true, "Set")}` : ok(false, "", "Not designed yet")}</td></tr></table>
@@ -634,13 +693,30 @@ function setup() {
 function jump(id) { const c = $(id); if (!c) return; c.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); c.querySelector("input, textarea, select, button:not(:disabled)")?.focus({ preventScroll: true }); }
 
 // ---------- new video ----------
-function openNew() {
+const aiPicker = (name, now) => S.o.ais.map((a) => `<label class="check"><input type="radio" name="${name}" id="${name}-${a.id}" value="${a.id}" ${a.id === now ? "checked" : ""}><span><b>${esc(a.name)}</b> (${esc(a.model)})</span></label>`).join("");
+const picked = (name) => document.querySelector(`input[name="${name}"]:checked`)?.value;
+
+/** `slate`: a topic the scout found, with its date and number. */
+function openNew(slate = null) {
   const f = (name, id, hint, value = "") => `<label class="field"><span>${name}</span><input type="text" id="${id}" placeholder="${hint}" value="${value}"></label>`;
   $("newBody").innerHTML = S.ch === "tut" ? `<h2 id="newTitle">New tutorial</h2><p class="small muted">Sign in to the tool once first (Setup, Tutorial tools), so the agent can use your account without seeing your password.</p>
     ${f("Tool", "nTool", "Notion", S.demo ? "Notely" : "")}${f("What the viewer will do", "nTask", "build a habit tracker", S.demo ? "create a tagged note and export it" : "")}${f("Start page (optional)", "nUrl", "https://www.notion.so/")}${f("Official docs sites, separated by commas (optional)", "nDocs", "notion.so, notion.com")}`
-    : `<h2 id="newTitle">New documentary</h2>${f("Topic, as a question", "nTopic", "Why did Blockbuster lose to Netflix?", S.demo ? "How does Northgate Wholesale really make money?" : "")}${f("Angle (optional)", "nAngle", "the late-fee decision, not the streaming story")}
+    : slate ? `<h2 id="newTitle">New documentary</h2><p><b>${esc(slate.q)}</b></p>` : `<h2 id="newTitle">New documentary</h2>${f("Topic, as a question", "nTopic", "Why did Blockbuster lose to Netflix?", S.demo ? "How does Northgate Wholesale really make money?" : "")}${f("Angle (optional)", "nAngle", "the late-fee decision, not the streaming story")}
     <p class="small muted">It researches, writes and fact-checks by itself, then ${S.o.checkpoints.B === "auto" ? "makes the film" : "stops for you to approve the script"}.${S.demo ? "" : " Stories with primary sources work best: annual reports, court records, official statistics."} Want ideas? <a href="#/topics" data-act="closeDialog">Topics</a> finds some.</p>`;
-  if (S.o.auto && S.o.checkpoints.C === "auto" && !S.demo) $("newBody").insertAdjacentHTML("beforeend", '<label class="check"><input type="checkbox" id="nUpload" checked>Upload and schedule it when it\'s finished</label><p class="small muted">Untick this for a test, or it goes public on your channel.</p>');
+  S.slate = slate;
+  if (S.ch !== "tut") {
+    const n = S.o.slots.shorts.length;
+    $("newBody").insertAdjacentHTML("beforeend", `<fieldset class="stack" id="nWhat" style="border:0;padding:0;margin:16px 0 0"><legend class="small muted" style="padding:0 0 6px">What to make</legend>
+      <label class="check"><input type="radio" name="nKind" value="both" checked>The film and ${n > 1 ? `${n} Shorts` : "a Short"}</label>
+      <label class="check"><input type="radio" name="nKind" value="film">The film alone, no Shorts</label>
+      <label class="check"><input type="radio" name="nKind" value="shorts">Shorts only, no film</label>
+      <label class="field" id="nCountRow" style="max-width:220px" hidden><span>How many Shorts</span><select id="nCount"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label></fieldset>`);
+  }
+  if (!S.demo) {
+    const going = S.o.videos.filter((v) => v.running).length;
+    $("newBody").insertAdjacentHTML("beforeend", `<fieldset class="stack" style="border:0;padding:0;margin:16px 0 0"><legend class="small muted" style="padding:0 0 6px">Made with</legend>${aiPicker("nAi", S.o.ais[0].id)}</fieldset>${going ? `<p class="small muted">${many(going, "video")} already in the works: this one is made beside ${going === 1 ? "it" : "them"}. They take turns on the graphics card, so each takes longer, and none looks worse.</p>` : ""}`);
+  }
+  if (S.o.auto && S.o.checkpoints.C === "auto" && !S.demo) $("newBody").insertAdjacentHTML("beforeend", '<label class="check"><input type="checkbox" id="nUpload" checked>Upload and schedule when finished</label><p class="small muted">Untick this for a test, or it goes public on your channel.</p>');
   $("newDlg").showModal();
 }
 $("newForm").onsubmit = async (e) => {
@@ -651,11 +727,17 @@ $("newForm").onsubmit = async (e) => {
     if (!val("nTool") || !val("nTask")) return toast("Fill in the tool and the task", true);
     args = ["new", "--tool", val("nTool"), "--task", val("nTask"), ...(val("nUrl") ? ["--url", val("nUrl")] : []), ...(val("nDocs") ? ["--docs", val("nDocs")] : [])];
     title = `New tutorial: ${val("nTool")}: ${val("nTask")}`;
+  } else if (S.slate) {
+    args = ["new", "--from-slate", S.slate.date, "--pick", S.slate.n];
+    title = `New: ${S.slate.q}`;
   } else {
     if (!val("nTopic")) return toast("Write the topic first", true);
     args = ["new", val("nTopic"), ...(val("nAngle") ? ["--angle", val("nAngle")] : [])];
     title = `New: ${val("nTopic")}`;
   }
+  if (picked("nKind") === "film") args.push("--no-shorts");
+  if (picked("nKind") === "shorts") { args.push("--shorts-only", "--count", $("nCount").value); title = title.replace(/^New/, "New Shorts"); }
+  if (picked("nAi")) args.push("--ai", picked("nAi"));
   if ($("nUpload") && !$("nUpload").checked) args.push("--no-upload");
   $("newDlg").close();
   S.pendingNew = (await job(args, title))?.id ?? null;
@@ -684,7 +766,7 @@ async function publish(short, dry) {
 }
 const carryOn = async (auto) => { await send("/api/limit", { id: S.id, auto, ch: S.ch, demo: S.demo }); toast(auto ? "It will continue by itself" : "It waits for you now"); await refresh(); };
 const ACT = {
-  new: openNew,
+  new: () => openNew(),
   closeDialog: (b) => b.closest("dialog").close(),
   filter: (b) => { S.filter = b.dataset.v; draw(); },
   tab: (b) => { S.tab = b.dataset.v; draw(); $(`tab-${S.tab}`)?.focus({ preventScroll: true }); },
@@ -707,6 +789,10 @@ const ACT = {
   override: () => { const r = $("overrideReason").value.trim(); if (!r) throw new Error("Write the reason first"); return job(["approve", S.id, "--override", r, ...keepBack()], `Approve anyway: ${vid().topic}`); },
   run: () => job(["run", S.id], `Continue: ${vid().topic}`),
   holdOn: () => hold(true), holdOff: () => hold(false),
+  shortsOn: () => switchShorts(true), shortsOff: () => switchShorts(false),
+  shortsMake: () => { S.tab = "now"; return job(["shorts", S.id, ...($("shortsUp") && !$("shortsUp").checked ? ["--no-upload"] : [])], `Shorts: ${vid().topic}`); },
+  shortsAgain: () => { const n = noted("shortsNote"), v = vid(); S.tab = "now"; return job(["shorts", S.id, "--again", ...n, ...(v.held ? ["--no-upload"] : [])], `New Shorts: ${v.topic}`); },
+  askYouTube: async () => { S.o.youtube = { ...S.o.youtube, state: "asking" }; draw(); await send("/api/youtube", {}); await refresh(); },
   autoOff: () => carryOn(false), autoOn: () => carryOn(true),
   edit: async () => { $("scriptText").value = (await api(`/api/script?${qs()}&id=${encodeURIComponent(S.id)}`)).text; $("scriptDlg").showModal(); },
   scriptSave: async () => { await saveScript(); toast("Saved"); },
@@ -750,12 +836,12 @@ const ACT = {
   golden: () => job(["golden", "add", S.id], `Golden set: ${vid().topic}`, showLog),
   appeal: () => job(["appeal-kit", S.id], `Appeal kit: ${vid().topic}`, showLog),
   scout: () => job(["scout", ...$("seeds").value.split("\n").map((s) => s.trim()).filter(Boolean).flatMap((s) => ["--seed", s])], "Find topics", showLog),
-  pick: async (b) => { S.pendingNew = (await job(["new", "--from-slate", b.dataset.date, "--pick", b.dataset.n], `New: ${b.dataset.q}`))?.id ?? null; },
+  pick: (b) => openNew({ date: b.dataset.date, n: b.dataset.n, q: b.dataset.q }),
   memo: () => job(["memo"], "Weekly memo", showLog), dashboard: () => job(["dashboard"], "Dashboard", showLog), analyticsAll: () => job(["analytics"], "Analytics (all videos)", showLog), goldenList: () => job(["golden"], "Golden set", showLog), drift: () => job(["drift"], "Tutorial check", showLog),
   jump: (b) => jump(b.dataset.v),
   doctor: () => job(["doctor"], "Health check", real), youtube: (b) => job(["youtube-auth"], `Sign in to YouTube${b.dataset.v === "tut" ? " (tutorial channel)" : ""}`, { scope: { ch: b.dataset.v || "doc", demo: false }, show: true }),
   showKey: (b) => { const i = $(b.dataset.v), show = i.type === "password"; i.type = show ? "text" : "password"; b.textContent = show ? "Hide" : "Show"; },
-  saveLlm: async () => { await send("/api/llm", { choice: document.querySelector('input[name="llm"]:checked')?.value, maxEffort: $("cxEffort").value }); toast("Saved. New work uses this model."); await loadSetup(); draw(); },
+  saveLlm: async () => { await send("/api/llm", { choice: picked("llm") }); toast("Saved. New videos use this AI."); await loadSetup(); await refresh(); draw(); },
   saveSettings: async () => {
     const limit = Number($("sLimit").value);
     if (!(limit >= 1 && limit <= 200)) throw new Error("The spending limit must be between $1 and $200");
@@ -788,6 +874,7 @@ document.addEventListener("click", async (e) => {
 });
 document.addEventListener("input", (e) => {
   if (e.target.tagName === "SELECT") e.target._touched = true;
+  if (e.target.name === "nKind") $("nCountRow").hidden = e.target.value !== "shorts";
   if (e.target.id === "find") { S.find = e.target.value; videos(); }
   if (e.target.id === "pubAt" || e.target.id.startsWith("shortAt-")) newYorkNotes();
 });

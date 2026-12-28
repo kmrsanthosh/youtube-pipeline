@@ -13,6 +13,8 @@ import { cutReport } from "../cuts";
 import { heldTooLong, planSfx } from "../direct";
 import { durationMs, frameIssues, loudness, sampleFrames } from "../core/media";
 import type { Stage, StageContext } from "../core/runner";
+import { onlyShorts, SHORT_NUMBERS, shortDir, shortFile } from "../core/shorts";
+import type { VideoStore } from "../core/store";
 import type { Sources } from "./assets";
 import { PARTS } from "./render";
 import { lookAtStills, repairLog, REPAIRS, repairPictures, type Look, type Repair, type RepairLog } from "./repair";
@@ -158,15 +160,16 @@ export const makeQaStage = (sources: Sources | null = null, lookWith: (ctx: Stag
 function readOpenings(ctx: StageContext): { id: string; opening: string }[] {
   const f = path.join(ctx.dataRoot, ...OPENINGS);
   if (!fs.existsSync(f)) return [];
-  return fs.readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).slice(-30);
+  const rows = fs.readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { id: string; opening: string });
+  // A film checked again has a later row, and that one counts.
+  return [...new Map(rows.map((r) => [r.id, r])).values()].slice(-30);
 }
 
 function recordOpening(ctx: StageContext, opening: string) {
   const f = path.join(ctx.dataRoot, ...OPENINGS);
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  const rows = readOpenings(ctx).filter((o) => o.id !== ctx.store.id);
-  rows.push({ id: ctx.store.id, opening });
-  fs.writeFileSync(f, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  // Added to, never rewritten: another film may be adding its own.
+  fs.appendFileSync(f, JSON.stringify({ id: ctx.store.id, opening }) + "\n");
 }
 
 function qaMarkdown(qa: Qa, id: string, fixed: Repair[]): string {
@@ -182,6 +185,60 @@ function qaMarkdown(qa: Qa, id: string, fixed: Repair[]): string {
 }
 
 export const FINAL_FILES = ["final.mp4", "qa.json"];
+/** What the final check approves: the film, or the Shorts themselves where there is no film. */
+export const finalFiles = (store: VideoStore): string[] => {
+  const n = onlyShorts(store);
+  return n === null ? FINAL_FILES : ["qa.json", ...SHORT_NUMBERS.slice(0, n).flatMap((k) => [shortFile(k), `${shortDir(k)}/short-youtube.mp4`, `${shortDir(k)}/short-long.mp4`])];
+};
+
+/** Checkpoint C where there is no film: the finished Shorts are measured, then approve themselves or wait for you. */
+export const shortsFinalStage: Stage = {
+  name: "final",
+  inputs: ({ store }) => finalFiles(store).filter((f) => f !== "qa.json"),
+  outputs: ["qa.json", "qa.md"],
+  prompts: [],
+  configKeys: ["checkpoints"],
+  extraHash: (ctx) => JSON.stringify(ctx.store.state().approvals.C ?? null),
+  run: async (ctx) => {
+    const { store, config } = ctx;
+    const approval = store.state().approvals.C;
+    if (approval && approval.hash === store.hashFiles(finalFiles(store))) return { status: "done", message: `approved ${approval.at.slice(0, 16)}` };
+    const checks: Check[] = [];
+    for (const n of SHORT_NUMBERS.slice(0, onlyShorts(store) ?? 0)) {
+      for (const [cut, least, most] of [["youtube", 25, 60], ["long", 61, 92]] as const) {
+        const file = store.path(`${shortDir(n)}/short-${cut}.mp4`);
+        const add = (name: string, ok: boolean, detail: string, severity: "block" | "warn" = "block") => checks.push({ name: `Short ${n}, ${cut === "youtube" ? "YouTube" : "TikTok/Facebook"}: ${name}`, ok, detail, severity });
+        const seconds = (await durationMs(file)) / 1000;
+        add("length", seconds >= least && seconds <= most, `${seconds.toFixed(1)}s (${least} to ${most}s)`);
+        const loud = await loudness(file);
+        add("loudness", Math.abs(loud.lufs - config.voice.targetLufs) <= 2, `${loud.lufs.toFixed(1)} LUFS (target ${config.voice.targetLufs})`, "warn");
+        add("true peak", loud.truePeak <= -1, `${loud.truePeak.toFixed(1)} dBTP (maximum −1)`, "warn");
+        const { black, frozen } = frameIssues(await sampleFrames(file, 2), 2);
+        const spans = (list: { start: number; end: number }[]) => list.map((b) => `${b.start.toFixed(1)}–${b.end.toFixed(1)}s`).join(", ") || "none";
+        add("black frames", black.length === 0, spans(black));
+        add("frozen picture", frozen.length === 0, spans(frozen));
+      }
+    }
+    const qa: Qa = { passed: checks.every((c) => c.ok || c.severity === "warn"), checks };
+    store.writeJson("qa.json", qa);
+    store.writeText("qa.md", qaMarkdown(qa, store.id, []));
+    // There is no stop at the script here, so whoever wants to read one gets to see the finished Shorts instead.
+    if (config.checkpoints.C === "auto" && config.checkpoints.B === "auto" && qa.passed) {
+      store.updateState((s) => {
+        s.approvals.C = { at: new Date().toISOString(), mode: "auto", hash: store.hashFiles(finalFiles(store)), override: null, upload: config.publish.auto };
+      });
+      return { status: "done", message: "approved automatically: every check passed" };
+    }
+    const open = checks.filter((c) => !c.ok && c.severity === "block").length;
+    const demo = store.root.endsWith("demo") ? " --demo" : "";
+    return {
+      status: "waiting",
+      message:
+        `${open ? `${open} check(s) failed: see qa.md. ` : "Every check that can block a Short passed. "}checkpoint C: watch the Shorts in ${path.join(path.relative(process.cwd(), store.dir) || ".", "shorts")}, ` +
+        `then run: npm run pipe -- approve ${store.id}${demo}. To have them made again: npm run pipe -- shorts ${store.id} --again --note "what to change"${demo}`,
+    };
+  },
+};
 
 /** Checkpoint C: a film that passes every check approves itself, or you watch it and approve (`checkpoints.C`). */
 export const finalStage: Stage = {

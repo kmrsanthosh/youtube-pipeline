@@ -21,7 +21,7 @@ import { looksGenerated } from "../src/stages/assets";
 import { sceneFits, thumbnailProps, usableTitles } from "../src/stages/package";
 import { FINAL_FILES } from "../src/stages/qa";
 import { compactTitle, shortTitle, spokenWords, tagFor } from "../src/stages/render";
-import { captionPhrases } from "../src/stages/shorts";
+import { captionPhrases } from "../src/checks/short-look";
 import { musicDrops } from "../src/stages/sound";
 import { buildPlan } from "../src/stages/visualplan";
 import { loadConfig } from "../src/core/config";

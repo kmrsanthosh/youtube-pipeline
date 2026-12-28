@@ -14,6 +14,8 @@ sys.path.insert(0, HERE)
 
 
 def main():
+    from studio import load
+
     path = sys.argv[sys.argv.index("--") + 1]
     with open(path, encoding="utf-8") as fh:
         spec = json.load(fh)
@@ -25,18 +27,19 @@ def main():
         tmp = os.path.join(out, f"{name}.{os.getpid()}.tmp")
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(value, fh)
-        os.replace(tmp, os.path.join(out, name))
+        load.replace(tmp, os.path.join(out, name))
 
     write("state.json", {"pid": os.getpid(), "stage": "building"})
     done = {"ok": False, "error": "it stopped without a reason"}
     try:
-        from studio import assets, build, check, core, load, models, render
+        from studio import assets, build, check, core, models, render, shelf
 
         import bpy
 
         core.log_to(os.path.join(out, "log.txt"))
         assets.configure(spec.get("assets") or os.path.join(HERE, "..", "data", "blender-assets"), offline=bool(spec.get("offline")))
-        load.turn()
+        shelf.ROOT = spec.get("shelf") or shelf.ROOT
+        load.turn(out=out)
         profile = spec.get("profile", "standard")
         s = build.make(spec)
         write("state.json", {"pid": os.getpid(), "stage": "checking"})
@@ -83,7 +86,7 @@ def main():
         done = {"ok": True, "seconds": round(time.time() - started), "gpu": card, "blender": bpy.app.version_string, "findings": report["findings"]}
     except Exception as e:
         wrong = type(e).__name__ == "WrongCard"
-        done = {"ok": False, "wrongCard": wrong, "gpu": str(e) if wrong else None, "error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-3000:]}
+        done = {"ok": False, "busy": type(e).__name__ == "Busy", "wrongCard": wrong, "gpu": str(e) if wrong else None, "error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-3000:]}
         traceback.print_exc()
         if "core" in locals():
             core.log(done["trace"])

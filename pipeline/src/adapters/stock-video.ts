@@ -18,8 +18,13 @@ async function json<T>(name: string, url: string, headers: Record<string, string
   return (await res.json()) as T;
 }
 
-/** The smallest version that still fills a 1080p frame, else the largest there is. */
-export function bestFile<T extends { width: number; height: number }>(files: T[]): T | undefined {
+/** The smallest version that still fills a 1080p frame, else the largest there is. For an upright frame, an upright film or a strip of a large wide one. */
+export function bestFile<T extends { width: number; height: number }>(files: T[], upright = false): T | undefined {
+  if (upright) {
+    const strip = (f: T) => Math.min(f.width, (f.height * 9) / 16);
+    const up = [...files].sort((a, b) => strip(a) - strip(b));
+    return up.find((f) => strip(f) >= 1070) ?? up.at(-1);
+  }
   const wide = files.filter((f) => f.width > f.height).sort((a, b) => a.height - b.height);
   return wide.find((f) => f.height >= 1080) ?? wide.at(-1);
 }
@@ -29,13 +34,15 @@ interface PexelsVideo { id: number; url: string; image: string; duration: number
 const slugTitle = (url: string) => (url.split("/").filter(Boolean).at(-1) ?? "").replace(/-?\d+$/, "").replace(/-/g, " ").trim();
 
 export class PexelsFootage implements FootageSearch {
-  readonly name = "pexels";
-  constructor(private readonly key: string) {}
+  readonly name: string;
+  constructor(private readonly key: string, private readonly upright = false) {
+    this.name = upright ? "pexels-upright" : "pexels"; // a shelf of its own for remembered searches
+  }
   async search(text: string): Promise<FootageCandidate[]> {
-    const q = new URLSearchParams({ query: text, per_page: "8", orientation: "landscape" });
+    const q = new URLSearchParams({ query: text, per_page: "8", orientation: this.upright ? "portrait" : "landscape" });
     const { videos } = await json<{ videos: PexelsVideo[] }>("Pexels", `https://api.pexels.com/v1/videos/search?${q}`, { Authorization: this.key });
     return videos.flatMap((v) => {
-      const f = bestFile(v.video_files.filter((x): x is typeof x & { width: number; height: number } => x.file_type === "video/mp4" && Boolean(x.width && x.height)));
+      const f = bestFile(v.video_files.filter((x): x is typeof x & { width: number; height: number } => x.file_type === "video/mp4" && Boolean(x.width && x.height)), this.upright);
       return f ? [{
         title: slugTitle(v.url) || text, pageUrl: v.url, downloadUrl: f.link, previewUrl: v.image, via: "Pexels", width: f.width, height: f.height, mime: "video/mp4", author: v.user.name,
         license: "Pexels License", licenseUrl: "https://www.pexels.com/license/", attributionRequired: false, allowsTvAndLicensing: false, fingerprint: `pexels:${v.id}`, durationSec: v.duration,
@@ -72,9 +79,11 @@ interface CoverrVideo { id: string; title: string; description?: string | null; 
 /** Said once in the description of any film that uses Coverr: the free API asks for it. */
 export const COVERR_CREDIT = "Videos by Coverr (coverr.co)";
 export class CoverrFootage implements FootageSearch {
-  readonly name = "coverr";
+  readonly name: string;
   private restUntil = 0;
-  constructor(private readonly key: string) {}
+  constructor(private readonly key: string, private readonly upright = false) {
+    this.name = upright ? "coverr-upright" : "coverr";
+  }
   async search(text: string): Promise<FootageCandidate[]> {
     const found = await this.ask(text);
     // Coverr wants every word to match: "delivery van" finds nothing where "delivery" does. The longest word says the most.
@@ -84,7 +93,7 @@ export class CoverrFootage implements FootageSearch {
   private async ask(text: string): Promise<FootageCandidate[]> {
     // A free key gets 50 searches an hour. After a refusal, don't keep knocking.
     if (Date.now() < this.restUntil) throw new Error("Coverr is resting: its hourly limit was reached");
-    const q = new URLSearchParams({ query: text, page_size: "12", urls: "true", filter: "is_vertical:false,is_premium:false,-is_ai_generated:true" });
+    const q = new URLSearchParams({ query: text, page_size: "12", urls: "true", filter: `is_vertical:${this.upright},is_premium:false,-is_ai_generated:true` });
     const { hits } = await json<{ hits: CoverrVideo[] }>("Coverr", `https://api.coverr.co/videos?${q}`, { "x-api-key": this.key }).catch((e: Error) => {
       // Over the limit is a 403 here ("Exceeded query limit"), though their guide says 429.
       if (/HTTP (403|429)/.test(e.message)) this.restUntil = Date.now() + 15 * 60_000;
@@ -92,10 +101,10 @@ export class CoverrFootage implements FootageSearch {
     });
     return hits.flatMap((v) => {
       const url = v.urls?.mp4_download || v.urls?.mp4;
-      const [w, h] = [v.max_width || 1920, v.max_height || 1080];
+      const [w, h] = [v.max_width || (this.upright ? 1080 : 1920), v.max_height || (this.upright ? 1920 : 1080)];
       // Asked for already, but its own filter lets some through: premium files are watermarked, and film made by a model is not a picture of anything.
-      if (!url || v.is_premium || v.is_ai_generated || v.is_vertical || h > w || h < 720) return [];
-      const scale = Math.min(1, 1080 / h); // what a free key is given
+      if (!url || v.is_premium || v.is_ai_generated || Boolean(v.is_vertical) !== this.upright || h > w !== this.upright || Math.min(w, h) < 720) return [];
+      const scale = Math.min(1, 1080 / Math.min(w, h)); // what a free key is given
       return [{
         title: v.title, description: v.description || v.tags?.join(", ") || null, pageUrl: `https://coverr.co/videos/${v.id}`, downloadUrl: new URL(url).href, previewUrl: v.thumbnail ?? v.poster, via: "Coverr", width: Math.round(w * scale), height: Math.round(h * scale), mime: "video/mp4", author: null,
         license: "Coverr License", licenseUrl: "https://coverr.co/license", attributionRequired: true, allowsTvAndLicensing: false, fingerprint: `coverr:${v.id}`, durationSec: Number(v.duration) || 0,

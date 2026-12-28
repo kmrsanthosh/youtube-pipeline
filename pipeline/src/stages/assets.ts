@@ -6,9 +6,9 @@ import path from "node:path";
 import { z } from "zod";
 import { stopsTheRun } from "../core/llm-call";
 import { log } from "../core/log";
-import { progress } from "../core/progress";
+import { progress, readLive } from "../core/progress";
 import type { Stage, StageContext } from "../core/runner";
-import { sha256 } from "../core/store";
+import { sha256, VideoStore } from "../core/store";
 import { estimateWordStarts, scriptWords, timeShots } from "../checks/visual";
 import { ffmpeg } from "../core/media";
 import { loadPrompt } from "../core/prompts";
@@ -34,12 +34,22 @@ const MusicIndex = z.array(
 );
 
 const USED_FILE = ["data", "assets-used.jsonl"];
+/** What a film has picked so far, for others that are being made at the same time. Counts only while its run goes on. */
+const PICKED = "assets/picked-now.jsonl";
 
 function usedFingerprints(dataRoot: string, exceptVideo: string): Set<string> {
   const file = path.join(dataRoot, ...USED_FILE);
   if (!fs.existsSync(file)) return new Set();
   const rows = fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { video: string; fingerprint: string });
   return new Set(rows.filter((r) => r.video !== exceptVideo).map((r) => r.fingerprint));
+}
+
+/** Pictures that films being made at this moment have taken since they started looking. */
+export function takenNow(dataRoot: string, exceptVideo: string): string[] {
+  return VideoStore.list(dataRoot).flatMap((id) => {
+    const store = new VideoStore(dataRoot, id);
+    return id !== exceptVideo && store.has(PICKED) && readLive(store.dir) ? store.readJsonl<string>(PICKED) : [];
+  });
 }
 
 const own = (id: string, type: string, today: string): LedgerEntry => ({
@@ -50,7 +60,13 @@ const own = (id: string, type: string, today: string): LedgerEntry => ({
 export interface Moment {
   narration: string;
   seconds: number;
+  /** For a Short: of a wide picture only an upright strip is shown. */
+  upright?: boolean;
 }
+
+/** How many pixels across the strip is that fills a phone from top to bottom: 1080 is as sharp as it gets. */
+const strip = (c: { width: number; height: number }) => Math.min(c.width, (c.height * 9) / 16);
+const SHARP_STRIP = 600;
 
 /** Where pictures come from; each is null when it isn't set up. */
 export interface Sources {
@@ -97,7 +113,18 @@ export function pictureDesk(ctx: StageContext, from: Sources, momentOf: (shot: S
     entries.push(e);
     fingerprints.push(e.source);
     for (const f of usedBy(e)) used.add(f);
+    ctx.store.appendJsonl(PICKED, e.source);
   };
+  /** Looks again when a film that is made at the same time took the very same picture while this one was choosing. */
+  const unshared = async <T extends { entry: LedgerEntry }>(find: () => Promise<T | null>): Promise<T | null> => {
+    for (;;) {
+      for (const f of takenNow(ctx.dataRoot, ctx.store.id)) used.add(f);
+      const got = await find();
+      if (!got || !takenNow(ctx.dataRoot, ctx.store.id).includes(got.entry.source)) return got;
+    }
+  };
+  const photo = (shot: Shot) => unshared(() => findPhoto(ctx, search!, shot, used, today, momentOf(shot)));
+  const clipOf = (shot: Shot) => unshared(() => findFootage(ctx, films!, shot, used, today, momentOf(shot)));
   /** Records a picture the pipeline draws itself, and returns its id. */
   const ownWork = (id: string, type: string): string => {
     entries.push(own(`render-${id}`, type, today));
@@ -107,17 +134,17 @@ export function pictureDesk(ctx: StageContext, from: Sources, momentOf: (shot: S
   /** A film clip or photograph for a shot, or null when the archives have nothing that fits. */
   const picture = async (shot: Shot, shots: Shot[]): Promise<Shot | null> => {
     if (shot.type === "footage") {
-      const clip = films ? await findFootage(ctx, films, shot, used, today, momentOf(shot)) : null;
+      const clip = films ? await clipOf(shot) : null;
       if (clip) {
         keep(clip.entry);
-        return { ...shot, caption: clip.caption, clipSeconds: clip.seconds, assets: [clip.entry.id] };
+        return { ...shot, caption: clip.caption, clipSeconds: clip.seconds, ...(clip.focus ? { focus: clip.focus } : {}), assets: [clip.entry.id] };
       }
       // No film of it: a photograph of the same thing is the next best.
     }
     // Back to a picture the film has already shown: the very same one, or there is nothing to recognise.
     const again = shot.returnsTo ? shots.find((s) => s.id === shot.returnsTo && s.type === "photo" && s.assets.length) : undefined;
     if (again) return { ...shot, type: "photo", caption: null, focus: again.focus, aspect: again.aspect, fillsFrame: again.fillsFrame, subject: again.subject ?? null, assets: again.assets };
-    const found = search ? await findPhoto(ctx, search, shot, used, today, momentOf(shot)) : null;
+    const found = search ? await photo(shot) : null;
     if (!found) return null;
     keep(found.entry);
     return { ...shot, type: "photo", caption: found.caption, focus: found.focus, aspect: found.aspect, fillsFrame: found.fillsFrame, subject: found.subject, returnsTo: null, assets: [found.entry.id] };
@@ -130,14 +157,14 @@ export function pictureDesk(ctx: StageContext, from: Sources, momentOf: (shot: S
   const dress = async (shot: Shot, shots: Shot[]): Promise<Shot | null> => {
     if (shot.type === "quote" && shot.photoQuery && search) {
       // A portrait beside the quote, when an archive has one that is titled with the speaker's name.
-      const p = await findPhoto(ctx, search, shot, used, today, momentOf(shot));
+      const p = await photo(shot);
       if (p) keep(p.entry);
       entries.push(own(`render-${shot.id}`, shot.type, today));
       return { ...shot, assets: [`render-${shot.id}`, ...(p ? [p.entry.id] : [])], ...(p ? { focus: p.focus } : {}) };
     }
     if ((shot.type === "number" || shot.type === "statement") && shot.photoQuery && search) {
       // Type over a real photograph, when there is one large enough to fill the frame.
-      const p = await findPhoto(ctx, search, shot, used, today, momentOf(shot));
+      const p = await photo(shot);
       const wide = p && p.fillsFrame && p.aspect >= 1.25 ? p : null;
       if (wide) keep(wide.entry);
       // Nothing new that is large enough: the photograph of the same thing seen a moment ago stays, dimmed.
@@ -147,7 +174,7 @@ export function pictureDesk(ctx: StageContext, from: Sources, momentOf: (shot: S
     }
     if (shot.type === "pricetag") {
       // The product itself, or a photograph of it seen a moment ago. Without one, the tags lie on the desk.
-      const p = search ? await findPhoto(ctx, search, shot, used, today, momentOf(shot)) : null;
+      const p = search ? await photo(shot) : null;
       if (p) keep(p.entry);
       const same = p ? undefined : shots.slice(-4).reverse().find((s) => s.type === "photo" && s.photoQuery === shot.photoQuery);
       const seen = p ? { focus: p.focus, aspect: p.aspect, fillsFrame: p.fillsFrame } : same ? { focus: same.focus, aspect: same.aspect, fillsFrame: same.fillsFrame } : {};
@@ -177,7 +204,7 @@ export function pictureDesk(ctx: StageContext, from: Sources, momentOf: (shot: S
     }
     if (shot.type === "staged") {
       // A photograph of the real thing, in case the scene can't be built.
-      const p = search && shot.photoQuery ? await findPhoto(ctx, search, shot, used, today, momentOf(shot)) : null;
+      const p = search && shot.photoQuery ? await photo(shot) : null;
       if (p) keep(p.entry);
       entries.push(own(`render-${shot.id}`, shot.type, today));
       return { ...shot, assets: [`render-${shot.id}`, ...(p ? [p.entry.id] : [])], ...(p ? { caption: p.caption, focus: p.focus, aspect: p.aspect, fillsFrame: p.fillsFrame, subject: p.subject } : {}) };
@@ -234,6 +261,7 @@ export function makeAssetsStage(images: Sources["images"], footage: Sources["foo
     prompts: ["photo-pick"],
     configKeys: ["assets"],
     run: async (ctx) => {
+      fs.rmSync(ctx.store.path(PICKED), { force: true });
       const plan = ctx.store.read("visualplan.json", VisualPlanSchema);
       const script = ctx.store.read("script.json", ScriptSchema);
       const shots: Shot[] = [];
@@ -350,7 +378,7 @@ async function pickByEye<T extends ImageCandidate>(ctx: StageContext, list: T[],
   }
   if (!seen.length) return null;
   const prompt = loadPrompt(ctx.root, "photo-pick");
-  const ask = `Narration at this moment: "${moment.narration}"\nThe editor wants (${kind}): ${shot.photoQuery}${kind === FILMS ? `\nEach picture is one still from a whole film; go by the title and description too. If you choose one, you will then see moments from it and pick the clip. If you suggest another search, make it one or two plain words for something people film: these libraries need every word to match. ${NO_FACES}` : ""}${query === shot.photoQuery ? "" : `\nThat found nothing usable; these came from searching "${query}"`}${shot.caption ? `\nHoped-for caption: ${shot.caption}` : ""}`;
+  const ask = `Narration at this moment: "${moment.narration}"\nThe editor wants (${kind}): ${shot.photoQuery}${kind === FILMS ? `\nEach picture is one still from a whole film; go by the title and description too. If you choose one, you will then see moments from it and pick the clip. If you suggest another search, make it one or two plain words for something people film: these libraries need every word to match. ${NO_FACES}` : ""}${query === shot.photoQuery ? "" : `\nThat found nothing usable; these came from searching "${query}"`}${shot.caption ? `\nHoped-for caption: ${shot.caption}` : ""}${moment.upright ? "\nThe frame is a phone held upright (9:16), filled to its edges: of a wide picture only a narrow upright strip is seen, about a third of its width. Choose one whose subject is large and still reads in that strip, and give as focus the middle of the strip." : ""}`;
   const out = await cached(ctx.store, `assets/picks/${shot.id}-${kind.split(",")[0]}${query === shot.photoQuery ? "" : "-again"}.json`, [prompt.text, ask, seen.map((s) => s.c.fingerprint)], () =>
     ctx.llm.json({
       role: "visual_planner",
@@ -416,7 +444,8 @@ async function findPhoto(ctx: StageContext, search: ImageSearch, shot: Shot, use
   try {
     const portrait = shot.type === "quote";
     const what = shot.type === "pricetag" ? "a photograph of the product, clear and alone, for its price tags to hang from" : "a photograph";
-    const found = closest(usable(await search.search(shot.photoQuery ?? ""), used), `${shot.caption ?? ""} ${shot.heading ?? ""}`);
+    const sharp = (list: ImageCandidate[]) => (moment.upright ? list.filter((c) => strip(c) >= SHARP_STRIP) : list);
+    const found = closest(sharp(usable(await search.search(shot.photoQuery ?? ""), used)), `${shot.caption ?? ""} ${shot.heading ?? ""}`);
     // Whoever put a picture in library/photos by hand meant it to be looked at.
     const mine = (c: ImageCandidate) => c.fingerprint.startsWith("own-photo:");
     let list = [...found.filter(mine), ...found.filter((c) => !mine(c))];
@@ -434,7 +463,7 @@ async function findPhoto(ctx: StageContext, search: ImageSearch, shot: Shot, use
       if (!next) return null;
       log.info(`${shot.id}: searching again for "${next}"`);
       const looked = new Set(list.slice(0, lookAt(list)).map((c) => c.fingerprint));
-      const again = usable(await search.search(next), used).filter((c) => !looked.has(c.fingerprint));
+      const again = sharp(usable(await search.search(next), used)).filter((c) => !looked.has(c.fingerprint));
       pick = await pickByEye(ctx, again, shot, moment, what, next);
     }
     if (!pick || "searchInstead" in pick) return null;
@@ -456,8 +485,8 @@ async function findPhoto(ctx: StageContext, search: ImageSearch, shot: Shot, use
 }
 
 // The frame is filled by the renderer: Remotion's ffmpeg has no crop or fps filter.
-export const cutClip = (from: string, at: number, seconds: number, fps: number, to: string) =>
-  ffmpeg(["-ss", at.toFixed(2), "-i", from, "-t", String(seconds), "-an", "-r", String(fps), "-vf", "scale=-2:1080", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "14", to]);
+export const cutClip = (from: string, at: number, seconds: number, fps: number, to: string, height = 1080) =>
+  ffmpeg(["-ss", at.toFixed(2), "-i", from, "-t", String(seconds), "-an", "-r", String(fps), "-vf", `scale=-2:${height}`, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "14", to]);
 export const cutFrame = (from: string, at: number, to: string) => ffmpeg(["-ss", at.toFixed(2), "-i", from, "-frames:v", "1", "-vf", "scale=720:-2", to]);
 
 const MomentLlm = z.object({ choice: z.number().int().describe("The frame where the clip should start, or 0 if none is usable"), reason: z.string() });
@@ -520,12 +549,12 @@ async function findFootage(ctx: StageContext, search: FootageSearch, shot: Shot,
       at = chosen;
     }
     const rel = `assets/footage/${shot.id}.mp4`;
-    await cutClip(raw, at, need, ctx.config.render.fps, ctx.store.path(rel));
+    await cutClip(raw, at, need, ctx.config.render.fps, ctx.store.path(rel), moment.upright ? 1920 : 1080);
     const entry: LedgerEntry = {
       id: `footage-${shot.id}`, kind: "stock", file: rel, source: c.fingerprint, sourceUrl: c.pageUrl, author: c.author, license: c.license, licenseUrl: c.licenseUrl,
       attribution: credit(c), allowsTvAndLicensing: c.allowsTvAndLicensing, aiGenerated: false, retrieved: today, sha256: sha256(fs.readFileSync(ctx.store.path(rel))),
     };
-    return { entry, caption: pick.caption, seconds: need };
+    return { entry, caption: pick.caption, seconds: need, focus: moment.upright ? pick.focus : null };
   } catch (e) {
     if (stopsTheRun(e)) throw e;
     log.warn(`${shot.id}: footage search failed: ${(e as Error).message}`);

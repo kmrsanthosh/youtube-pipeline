@@ -109,7 +109,7 @@ export class CombinedFootage implements FootageSearch {
   download(c: FootageCandidate, file: string): Promise<void> {
     const from: Record<string, string> = { archive: "prelinger", pexels: "pexels", pixabay: "pixabay", coverr: "coverr", dvids: "dvids", own: "library/footage" };
     const name = from[c.fingerprint.split(":")[0]!];
-    const part = this.parts.find((p) => p.name === name) ?? this.parts.find((p) => !Object.values(from).includes(p.name)) ?? this.parts[0]!;
+    const part = this.parts.find((p) => p.name.replace(/-upright$/, "") === name) ?? this.parts.find((p) => !Object.values(from).includes(p.name)) ?? this.parts[0]!;
     return part.download(c, file);
   }
 }

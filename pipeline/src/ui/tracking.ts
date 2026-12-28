@@ -30,6 +30,16 @@ export const TUTORIAL_PHASES: Phase[] = [
   { name: "Packaging", stages: ["package", "owned"] },
   { name: "Upload", stages: ["upload"] },
 ];
+/** Shorts with no film. */
+export const SHORTS_PHASES: Phase[] = [
+  { name: "Research", stages: ["research"] },
+  { name: "Shorts", stages: ["shorts"] },
+  { name: "Your final check", stages: ["final"] },
+  { name: "Upload", stages: ["upload"] },
+];
+/** The phases with only the steps this one has (no Shorts, or no upload), and none that is empty. */
+export const phasesWith = (phases: Phase[], names: readonly string[]): Phase[] => phases.map((p) => ({ ...p, stages: p.stages.filter((s) => names.includes(s)) })).filter((p) => p.stages.length);
+
 const CHECKPOINTS: Record<string, "S" | "B" | "C"> = { specreview: "S", review: "B", final: "C" };
 
 // ---------- how long a step takes ----------
@@ -42,10 +52,13 @@ const CHECKPOINTS: Record<string, "S" | "B" | "C"> = { specreview: "S", review: 
 const TYPICAL: Record<string, [fixed: number, perFilmMinute: number]> = {
   research: [370, 0], outline: [20, 4], script: [0, 60], editor: [18, 8], factcheck: [10, 21],
   visualplan: [360, 56], assets: [870, 59], voice: [0, 26], earth: [360, 0], scenes3d: [900, 240], storyboard: [60, 55], sound: [14, 3],
-  render: [60, 174], qa: [0, 38], package: [45, 2], owned: [17, 2], shorts: [600, 0], upload: [60, 60],
+  render: [60, 174], qa: [0, 38], package: [45, 2], owned: [17, 2], upload: [60, 60],
   docs: [300, 0], spec: [90, 0], explore: [300, 0], codify: [120, 0], record: [60, 60], verify: [90, 0],
 };
-const typical = (stage: string, filmMinutes: number) => {
+/** Each Short, however long the film is. Measured on 2026-12-28: 25 pictures, 5 scenes filmed at 5 to 22 seconds a frame. */
+const PER_SHORT = 10_800;
+const typical = (stage: string, filmMinutes: number, shorts: number) => {
+  if (stage === "shorts") return PER_SHORT * shorts;
   const [fixed, per] = TYPICAL[stage] ?? [0, 0];
   return fixed + per * filmMinutes;
 };
@@ -53,24 +66,27 @@ const typical = (stage: string, filmMinutes: number) => {
 export interface TimedFilm {
   minutes: number;
   timings: Timing[];
+  /** How many Shorts it got; two when left out. */
+  shorts?: number;
 }
 
 /** Seconds each step should take for a film of this length: the typical time, corrected by how this computer's films really went. */
-export function estimator(films: TimedFilm[]): (stage: string, filmMinutes: number) => { seconds: number; from: number } {
+export function estimator(films: TimedFilm[]): (stage: string, filmMinutes: number, shorts?: number) => { seconds: number; from: number } {
   const ratios = new Map<string, number[]>();
   for (const f of films) {
     // A redo reuses most of the earlier work, so a film's longest run of a step is the real one.
     const longest = new Map<string, number>();
-    for (const t of f.timings) longest.set(t.stage, Math.max(longest.get(t.stage) ?? 0, t.seconds));
+    // With none made, the step was over at once, which says nothing about how long they take.
+    for (const t of f.timings) if (t.stage !== "shorts" || f.shorts !== 0) longest.set(t.stage, Math.max(longest.get(t.stage) ?? 0, t.seconds));
     for (const [stage, s] of longest) {
-      const usual = typical(stage, f.minutes);
+      const usual = typical(stage, f.minutes, f.shorts ?? 2);
       if (usual > 0) ratios.set(stage, [...(ratios.get(stage) ?? []), s / usual]);
     }
   }
-  return (stage, minutes) => {
+  return (stage, minutes, shorts = 2) => {
     const r = (ratios.get(stage) ?? []).sort((a, b) => a - b);
     const mid = r.length ? (r[(r.length - 1) >> 1]! + r[r.length >> 1]!) / 2 : 1;
-    return { seconds: typical(stage, minutes) * mid, from: r.length };
+    return { seconds: typical(stage, minutes, shorts) * mid, from: r.length };
   };
 }
 
@@ -128,6 +144,8 @@ export interface TrackInput {
   live: Live | null;
   timings: Timing[];
   filmMinutes: number;
+  /** How many Shorts it gets; two when left out. */
+  shorts?: number;
   estimate: ReturnType<typeof estimator>;
   /** Checkpoints set to approve themselves in config.yaml. */
   auto?: ("B" | "C" | "S")[];
@@ -160,11 +178,13 @@ export function track(i: TrackInput): Track {
       limit: kept ? (s?.limit ?? null) : null,
       finishedAt: kept ? (s?.finishedAt ?? null) : null,
       took: status === "done" ? (i.timings.filter((t) => t.stage === name).at(-1)?.seconds ?? null) : null,
-      estimate: i.estimate(name, i.filmMinutes).seconds,
+      estimate: i.estimate(name, i.filmMinutes, i.shorts).seconds,
     };
   });
 
-  const elapsed = stage && i.live?.stageSince ? Math.max(0, (now - Date.parse(i.live.stageSince)) / 1000) : null;
+  // While it waits for its turn, the step's clock stands still.
+  const clock = i.live?.waiting ? Date.parse(i.live.waiting.since) : now;
+  const elapsed = stage && i.live?.stageSince ? Math.max(0, (clock - Date.parse(i.live.stageSince)) / 1000) : null;
   const progress = stage ? (i.live?.progress ?? null) : null;
   const left = liveAt >= 0 ? remaining(steps[liveAt]!.estimate, elapsed ?? 0, progress) : null;
   let total = 0;
@@ -181,7 +201,7 @@ export function track(i: TrackInput): Track {
     }
     total += k === liveAt ? left! : s.estimate;
     if (s.estimate > 0) {
-      const from = i.estimate(s.name, i.filmMinutes).from;
+      const from = i.estimate(s.name, i.filmMinutes, i.shorts).from;
       basisAll = Math.min(basisAll, from);
       // Waiting at a stop, the work that counts is what follows it.
       if (stops.filter((x) => x.seconds > 0).length === 0) basis = Math.min(basis, from);
@@ -249,9 +269,18 @@ export const label = (stage: string) => LABELS[stage]?.name ?? stage;
 export interface Upload {
   publishAt?: string | null;
   problem?: string | null;
+  /** YouTube no longer has it. */
+  gone?: boolean;
+  /** YouTube says so. */
+  public?: boolean;
 }
 
-export function nextStep(v: { sample: boolean; track: Track; live: boolean; published: Upload | null; shorts: { n: number; published: Upload | null }[]; hasAnalytics: boolean; now?: number }): Next {
+export function nextStep(v: { sample: boolean; track: Track; live: boolean; published: Upload | null; shorts: { n: number; published: Upload | null }[]; hasAnalytics: boolean; now?: number;
+  /** Shorts with no film. */
+  alone?: boolean;
+  /** The film was to get Shorts and has none yet. */
+  missing?: number;
+}): Next {
   const now = v.now ?? Date.now();
   const { track: t } = v;
   if (v.live) {
@@ -267,7 +296,7 @@ export function nextStep(v: { sample: boolean; track: Track; live: boolean; publ
       const ask: Record<string, [string, string]> = {
         review: ["Review the script", "Read it beside its sources, then approve it or ask for changes."],
         specreview: ["Check the spec", "The next step works in your account, so read it first."],
-        final: ["Watch the video", "Then approve it, or send it back with a note."],
+        final: v.alone ? ["Watch the Shorts", "Then approve them, or have them made again."] : ["Watch the video", "Then approve it, or send it back with a note."],
         voice: ["Add the narration", "It waits for your recording."],
         upload: ["Sign in to YouTube", "Then it uploads and schedules by itself."],
         earth: ["Make the Google Earth shots", "Sign in to Earth Studio once, or use free pictures."],
@@ -285,17 +314,27 @@ export function nextStep(v: { sample: boolean; track: Track; live: boolean; publ
     if (at.status === "blocked") return { who: "you", title: `Unblock ${label(at.name)}`, detail: m.split("\n")[0]!.slice(0, 200) };
     return { who: "you", title: "Continue", detail: `Paused before ${label(at.name)}. Finished steps aren't repeated.` };
   }
-  const bad = v.shorts.find((s) => s.published?.problem);
+  const goneNote = "It's still here, and it won't be uploaded again by itself.";
+  if (v.published?.gone) return { who: "done", title: "Deleted from YouTube", detail: goneNote };
+  const bad = v.shorts.find((s) => s.published?.problem && !s.published.gone);
   const trouble = v.published?.problem ? `The film: ${v.published.problem}` : bad ? `Short ${bad.n}: ${bad.published!.problem}` : null;
   if (trouble) return { who: "you", title: "Look at it on YouTube", detail: trouble };
-  if (!v.published) return { who: "ready", title: "Publish it", detail: "Approved and packaged. Pick a date and upload." };
+  if (v.alone && v.shorts.length && v.shorts.every((s) => s.published?.gone)) return { who: "done", title: "Deleted from YouTube", detail: goneNote };
+  if (!v.published && !v.alone) return { who: "ready", title: "Publish it", detail: "Approved and packaged. Pick a date and upload." };
   const unsent = v.shorts.filter((s) => !s.published);
-  if (unsent.length) return { who: "ready", title: unsent.length > 1 ? "Upload the Shorts" : v.shorts.length > 1 ? `Upload Short ${unsent[0]!.n}` : "Upload the Short", detail: unsent.length > 1 ? "They link to the long video." : "It links to the long video." };
-  const goes = v.published.publishAt ? Date.parse(v.published.publishAt) : NaN;
-  if (goes > now) return { who: "wait", title: "Scheduled", detail: "Do the Studio checklist before it goes public." };
-  if (!v.hasAnalytics) return { who: "ready", title: "Pull analytics", detail: "See where viewers left." };
+  if (unsent.length) return { who: "ready", title: unsent.length > 1 ? "Upload the Shorts" : v.shorts.length > 1 ? `Upload Short ${unsent[0]!.n}` : "Upload the Short", detail: v.alone ? "Approved. Pick a date and upload." : unsent.length > 1 ? "They link to the long video." : "It links to the long video." };
+  if (v.missing) {
+    const again = v.shorts.length > 0;
+    return { who: "ready", title: `Make ${again && v.missing === 1 ? "a new" : again ? "new" : "its"} ${v.missing > 1 ? "Shorts" : "Short"}`, detail: `${again ? "The old ones were deleted on YouTube." : "The film has none yet."} The film stays as it is.` };
+  }
+  const ahead = (p: Upload | null) => Boolean(p?.publishAt && !p.gone && !p.public && Date.parse(p.publishAt) > now);
+  if (v.alone ? v.shorts.some((s) => ahead(s.published)) : ahead(v.published)) return { who: "wait", title: "Scheduled", detail: v.alone ? "Nothing to do until then." : "Do the Studio checklist before it goes public." };
+  if (!v.hasAnalytics && !v.alone) return { who: "ready", title: "Pull analytics", detail: "See where viewers left." };
   return { who: "done", title: "Published", detail: "Nothing left to do." };
 }
+
+/** Shorts have no film: about a minute each, in the longer cut. */
+export const SHORT_MINUTES = 1.2;
 
 /** How long the film is, or will be, in minutes: the recorded voice, else the script's words, else the usual length. */
 export function filmMinutes(voiceMs: number | null, words: number | null, script: { minWords: number; maxWords: number }, wordsPerMinute: number): number {

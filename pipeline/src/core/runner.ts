@@ -11,6 +11,7 @@ import { UsageLimitError } from "../ports/llm";
 import { log } from "./log";
 import { LiveRun } from "./progress";
 import { sha256, type VideoStore } from "./store";
+import { introduce } from "./turns";
 import { pausedStep, type Limit } from "./usage-limit";
 
 export interface HistoryRow {
@@ -112,6 +113,7 @@ export interface RunResult {
 const MAX_TURNS = 8;
 
 export async function runStages(ctx: StageContext, stages: Stage[], opts: { until?: string } = {}): Promise<RunResult> {
+  introduce(ctx.store.state().topic);
   const live = new LiveRun(ctx.store);
   try {
     return await runEach(ctx, stages, opts, live);

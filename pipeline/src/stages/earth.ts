@@ -13,6 +13,7 @@ import { piece } from "../core/progress";
 import { exec, ffmpeg, ffprobePath, probeVideo } from "../core/media";
 import type { Stage, StageContext } from "../core/runner";
 import { sha256, slugify } from "../core/store";
+import { onTheCard } from "../core/turns";
 import type { LedgerEntry, Shot } from "../schemas";
 import { buildRenderProps } from "./render";
 
@@ -223,7 +224,8 @@ export const makeEarthStage = (rendererFor: () => EarthRenderer | null): Stage =
         piece(done.size, clips);
         done.add(t.slug);
         try {
-          await makeClip(ctx, renderer, t);
+          // One at a time for its Chrome profile too: a second window on it closes the first.
+          await onTheCard(() => makeClip(ctx, renderer, t));
         } catch (e) {
           trouble = (e as Error).message;
           log.warn(`Google Earth Studio, ${t.shot}: ${trouble}`);

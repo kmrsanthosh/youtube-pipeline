@@ -140,7 +140,7 @@ export class Llm {
     });
     log.info(
       `← ${req.label} ${((Date.now() - started) / 1000).toFixed(0)}s, ` +
-        (route.provider === "claude-code" ? `≈$${usd.toFixed(3)} at API rates (covered by your plan)` : `$${usd.toFixed(3)}`) +
+        (route.provider === "claude-code" || (route.provider === "codex" && !process.env.CODEX_API_KEY) ? `≈$${usd.toFixed(3)} at API rates (covered by your plan)` : `$${usd.toFixed(3)}`) +
         (result.servedByFallback ? " (answered by the refusal fallback model)" : ""),
     );
     return result;

@@ -5,26 +5,29 @@ import { parseArgs } from "node:util";
 import { FakeFetcher, FakeLlm, FakeTts } from "./adapters/fake";
 import { SapiTts } from "./adapters/sapi-tts";
 import { loadBible, loadConfig, pipelineRoot, ROLES, routeFor, type Config } from "./core/config";
+import { aiFor, aiOf, AIS, isAiChoice, settingsFor, withAi } from "./core/ai";
 import { forgetAnswers } from "./core/answers";
 import { loadKeys } from "./core/env";
 import { readHistory } from "./core/history";
 import { Llm } from "./core/llm-call";
 import { log } from "./core/log";
 import { slotText, videoSlots } from "./core/schedule";
-import { SHORT_NUMBERS } from "./core/shorts";
+import { onlyShorts, retireDeleted, SHORT_NUMBERS, shortDir, shortRecord, setShortsOff } from "./core/shorts";
 import { demoWouldOverwrite } from "./core/settings";
 import { FileCostSink, readCosts } from "./core/runner";
+import { readLive } from "./core/progress";
 import { VideoStore } from "./core/store";
+import { atYouTube } from "./core/turns";
 import { PAUSED_EXIT } from "./core/usage-limit";
-import { buildContext, documentaryStages, realAdapters, runVideo, STAGE_NAMES, TUTORIAL_STAGE_NAMES, type Adapters } from "./pipeline";
+import { buildContext, documentaryStages, JUST_SHORTS, realAdapters, runVideo, stageNamesOf, STAGE_NAMES, TUTORIAL_STAGE_NAMES, type Adapters } from "./pipeline";
 import { DEMO_URL, startDemoApp } from "./tutorial/demo-app";
 import { driftCheck } from "./tutorial/drift";
 import { addEarthClip, earthTasks, skipEarth } from "./stages/earth";
-import { FINAL_FILES } from "./stages/qa";
+import { finalFiles } from "./stages/qa";
 import { approveScript } from "./stages/review";
 import { setHeld } from "./stages/upload";
-import { authorize } from "./adapters/youtube";
-import { appealKit, checkPublished, dashboard, publish, publishShort, pullAnalytics, reschedule, weeklyMemo } from "./ops";
+import { authorize, signedIn } from "./adapters/youtube";
+import { appealKit, checkPublished, dashboard, publish, publishShort, pullAnalytics, reschedule, syncPublished, weeklyMemo } from "./ops";
 import { goldenAdd, goldenList, runEval } from "./evals";
 import { QaSchema } from "./schemas";
 import { repairLog, REPAIRS } from "./stages/repair";
@@ -41,6 +44,13 @@ Usage: npm run pipe -- <command> [options]
   new "<topic>" [--angle "..."]  Start a documentary from a topic
   new --from-slate <date> --pick <n>
                                  Start one from a slate entry
+  new ... --no-shorts            The film alone, without Shorts
+  new "<topic>" --shorts-only [--count 1|2|3]
+                                 Shorts on this topic and no film (one unless you say more)
+  shorts <id> [--again] [--note "..."] [--no-upload]
+                                 Make a finished film's Shorts and nothing else: the film stays as it is.
+                                 --again writes new ones; those already on YouTube are never touched
+  shorts <id> on|off             Switch a film's Shorts on or off, also while it is being made
   run <id> [--until <stage>]     Run or resume a video's stages
   status [id]                    List videos, or show one video's stages
   approve <id> [--override "reason"]
@@ -111,6 +121,7 @@ async function main() {
     allowPositionals: true,
     options: {
       demo: { type: "boolean", default: false },
+      ai: { type: "string" },
       angle: { type: "string" },
       "from-slate": { type: "string" },
       pick: { type: "string" },
@@ -125,6 +136,10 @@ async function main() {
       short: { type: "boolean", default: false },
       move: { type: "boolean", default: false },
       "no-upload": { type: "boolean", default: false },
+      "no-shorts": { type: "boolean", default: false },
+      "shorts-only": { type: "boolean", default: false },
+      count: { type: "string" },
+      again: { type: "boolean", default: false },
       off: { type: "boolean", default: false },
       skip: { type: "boolean", default: false },
       label: { type: "string" },
@@ -153,11 +168,16 @@ async function main() {
   const tutorial = values.tutorial;
   // The tutorial channel keeps its own videos, history and site in tutorials/.
   const dataRoot = path.join(demo ? path.join(root, "demo") : root, tutorial ? "tutorials" : "");
-  const NAMES: readonly string[] = tutorial ? TUTORIAL_STAGE_NAMES : STAGE_NAMES;
+  const ALL: readonly string[] = tutorial ? TUTORIAL_STAGE_NAMES : STAGE_NAMES;
+  const namesOf = (store: VideoStore) => stageNamesOf(store, tutorial);
   if (positionals[1] && demoWouldOverwrite(positionals[0] ?? "", demo, readCosts(path.join(dataRoot, "videos", positionals[1], "costs.jsonl"))))
     fail("this sample was made with a real model; demo mode would overwrite it with the made-up company. Start it as a real video instead.");
   const runConfig: Config = demo ? { ...config, script: { ...config.script, minWords: 100 } } : config;
-  const adapters = (): Adapters =>
+  const wanted = values.ai;
+  if (wanted !== undefined && !isAiChoice(wanted)) fail(`--ai must be ${Object.keys(AIS).join(" or ")}`);
+  /** A new film's AI: the one asked for, else the default (config.yaml, or Setup in the panel). It keeps it to the end. */
+  const chooseAi = (store: VideoStore) => store.updateState((s) => void (s.ai = isAiChoice(wanted) ? aiFor(config, wanted) : { ...config.llm.default }));
+  const adapters = (config: Config = runConfig): Adapters =>
     demo
       ? {
           llm: new FakeLlm(),
@@ -174,8 +194,29 @@ async function main() {
     if (!store.exists()) fail(`no video "${id}" in ${path.join(dataRoot, "videos")}`);
     return store;
   };
+  /** Everything a film needs, on its own AI. */
+  const contextOf = (store: VideoStore) => {
+    const its = settingsFor(store, runConfig);
+    return buildContext(root, store, adapters(its), { config: its, tutorial });
+  };
+  /** What is really on the channel, and when: asked at the start of every run, so nothing rests on what was saved here. */
+  const askYouTube = async () => {
+    if (demo || !signedIn(dataRoot)) return;
+    try {
+      const all = await syncPublished(dataRoot);
+      const n = (what: (r: (typeof all)[number]["record"]) => boolean | undefined) => all.filter((x) => what(x.record)).length;
+      if (all.length) console.log(`On YouTube now: ${n((r) => r.public)} public, ${n((r) => !r.public && !r.problem)} scheduled${n((r) => r.gone) ? `, ${n((r) => r.gone)} deleted` : ""}`);
+    } catch (e) {
+      log.warn(`YouTube couldn't be asked what is published (${(e as Error).message.split("\n")[0]}); going by what it said last`);
+    }
+  };
   const run = async (store: VideoStore) => {
-    const ctx = buildContext(root, store, adapters(), { config: runConfig, tutorial });
+    if (wanted !== undefined && cmd !== "new") fail("a film keeps the AI it was started with; --ai goes with new");
+    const other = readLive(store.dir);
+    if (other) fail(`${store.id} is already being worked on (process ${other.pid}): two runs would overwrite each other. Other videos can run beside it.`);
+    const ctx = contextOf(store);
+    if (!demo) console.log(`AI: ${ctx.config.llm.default.model} for ${onlyShorts(store) ? "all of it" : "the whole film"}`);
+    await askYouTube();
     // The tutorial demo drives a real browser against a small local app.
     const server = demo && tutorial ? await startDemoApp() : null;
     let r;
@@ -188,7 +229,7 @@ async function main() {
     console.log(`\n${store.id}: ${r.stopped}${r.stage ? ` at ${r.stage}` : ""} · model cost so far $${spent.toFixed(2)}`);
     if (r.message) console.log(r.message);
     if (r.limit) console.log("Nothing is lost. Run it again once the limit resets; an open control panel does that by itself for the 5-hour limit.");
-    if (r.stopped === "complete") console.log(`Done: ${path.join(store.dir, "final.mp4")} (narration and sources in ${path.join(store.dir, "outputs")})`);
+    if (r.stopped === "complete") console.log(onlyShorts(store) ? `Done: the Shorts are in ${path.join(store.dir, "shorts")}` : `Done: ${path.join(store.dir, "final.mp4")} (narration and sources in ${path.join(store.dir, "outputs")})`);
     if (r.stopped === "failed") process.exitCode = r.limit ? PAUSED_EXIT : 1;
   };
 
@@ -200,11 +241,13 @@ async function main() {
         if (!fs.existsSync(path.join(root, "prompts", `${p}.md`))) fail(`missing prompt prompts/${p}.md`);
       }
       console.log("prompts OK");
-      for (const r of ROLES) {
-        const rt = routeFor(config, r);
-        console.log(`  ${r.padEnd(15)} ${rt.provider}/${rt.model} effort ${rt.effort}`);
+      for (const [choice, { name }] of Object.entries(AIS)) {
+        const its = withAi(config, aiFor(config, choice as keyof typeof AIS));
+        const usual = its.llm.default.provider === config.llm.default.provider;
+        console.log(`Films made with ${name} (--ai ${choice}${usual ? ", the default" : ""}): ${its.llm.default.model}; effort ${ROLES.map((r) => `${r} ${routeFor(its, r).effort}`).join(", ")}`);
       }
-      const providers = new Set(ROLES.map((r) => routeFor(config, r).provider));
+      // Both, because each film chooses. The one you don't use may be missing.
+      const providers = new Set([...Object.keys(AIS) as (keyof typeof AIS)[]].map((c) => aiFor(config, c).provider));
       if (providers.has("claude-code")) {
         const { spawnSync } = await import("node:child_process");
         const v = spawnSync(process.env.CLAUDE_CODE_BIN ?? "claude", ["--version"], { encoding: "utf8", windowsHide: true });
@@ -221,7 +264,7 @@ async function main() {
         const v = spawnSync(bin.file, [...bin.pre, "--version"], { encoding: "utf8", windowsHide: true });
         console.log(
           v.status === 0
-            ? `Codex CLI: ${v.stdout.trim()} · ${config.llm.codex.model}, effort capped at ${config.llm.codex.maxEffort} (calls run on your ChatGPT plan; sign in once with: codex login)`
+            ? `Codex CLI: ${v.stdout.trim()} · ${config.llm.codex.model}${config.llm.codex.maxEffort === "max" ? "" : `, effort held at ${config.llm.codex.maxEffort}: below Claude's where a job asks for more`} (calls run on your ChatGPT plan; sign in once with: codex login)`
             : "Codex CLI: not found. Install it with: npm install -g @openai/codex, then sign in with: codex login",
         );
         if (process.env.CODEX_API_KEY) console.log("  CODEX_API_KEY is set: Codex calls are billed to that API key, not your ChatGPT plan.");
@@ -265,6 +308,12 @@ async function main() {
     }
 
     case "new": {
+      const alone = values["shorts-only"];
+      const count = Number(values.count ?? 1);
+      if (alone && tutorial) fail("Shorts are made on the documentary channel only");
+      if (alone && values["no-shorts"]) fail("--shorts-only and --no-shorts leave nothing to make");
+      if (values.count !== undefined && !alone) fail("--count goes with --shorts-only; a film gets one Short for each weekly slot (publish.schedule.shorts in config.yaml)");
+      if (!SHORT_NUMBERS.includes(count)) fail(`--count must be 1 to ${SHORT_NUMBERS.length}`);
       if (tutorial) {
         if (!values.tool || !values.task) fail('a tutorial needs --tool "Name" and --task "what the viewer will do"');
         const store = VideoStore.create(dataRoot, `${values.tool}: ${values.task}`, null);
@@ -274,6 +323,7 @@ async function main() {
           startUrl: values.url ?? (demo ? `${DEMO_URL}reset` : null),
           docsDomains: values.docs ? values.docs.split(",").map((d) => d.trim()).filter(Boolean) : demo ? ["docs.notely.invalid"] : [],
         });
+        chooseAi(store);
         if (values["no-upload"]) setHeld(store, true);
         console.log(`Created tutorial ${store.id}${demo ? " (demo)" : ""}`);
         await run(store);
@@ -294,6 +344,9 @@ async function main() {
       }
       if (!topic) fail('give a topic: new "Why did X fail?"');
       const store = VideoStore.create(dataRoot, topic, angle);
+      if (alone) store.updateState((s) => void (s.shortsOnly = count));
+      if (values["no-shorts"]) setShortsOff(store, true);
+      chooseAi(store);
       if (values["no-upload"]) setHeld(store, true);
       console.log(`Created ${store.id}${demo ? " (demo)" : ""}`);
       await run(store);
@@ -303,6 +356,41 @@ async function main() {
     case "run":
       await run(openVideo(arg));
       break;
+
+    case "shorts": {
+      if (tutorial) fail("Shorts are made on the documentary channel only");
+      const store = openVideo(arg);
+      const alone = onlyShorts(store);
+      const turn = positionals[2];
+      if (turn !== undefined) {
+        if (turn !== "on" && turn !== "off") fail(`shorts <id> takes on or off, not "${turn}"`);
+        if (alone) fail("this one is Shorts and nothing else; there is nothing to switch");
+        setShortsOff(store, turn === "off");
+        console.log(turn === "off" ? "No Shorts for this film. Any that are on YouTube stay there." : "This film gets its Shorts. If it is finished already, make them with: npm run pipe -- shorts " + store.id);
+        break;
+      }
+      const st = store.state();
+      if (!alone && (!store.has("final.mp4") || st.stages.package?.status !== "done" || st.stages.final?.status !== "done")) fail("the film isn't finished yet. Its Shorts are made from its facts and pictures, and come by themselves once it is packaged");
+      if (readLive(store.dir)) fail(`${store.id} is being worked on: wait for it to finish`);
+      await askYouTube(); // one you deleted there makes room for a new one
+      const redo = retireDeleted(store).length > 0 || values.again || values.note !== undefined;
+      if (redo) for (const n of SHORT_NUMBERS) if (!store.has(shortRecord(n))) fs.rmSync(store.path(`${shortDir(n)}/draft.json`), { force: true }); // the words it settled on
+      setShortsOff(store, false);
+      store.updateState((s) => {
+        if (redo) {
+          delete s.stages.shorts;
+          forgetAnswers(store, ["shorts"]);
+        }
+        if (values.note) (s.notes.shorts ??= []).push(values.note);
+        if (!alone) s.justShorts = true;
+        // The film is out already, so all this can send is its Shorts. One that isn't out keeps to what you said when you approved it.
+        if (!alone && store.has("publish.json") && s.approvals.C) s.approvals.C.upload = config.publish.auto && !values["no-upload"];
+      });
+      if (values["no-upload"]) setHeld(store, true);
+      else if (store.has("publish.json")) setHeld(store, false);
+      await run(store);
+      break;
+    }
 
     case "hold": {
       const store = openVideo(arg);
@@ -335,9 +423,9 @@ async function main() {
           break;
         }
         store.updateState((s) => {
-          s.approvals.C = { at: new Date().toISOString(), mode: "manual", hash: store.hashFiles(FINAL_FILES), override: values.override ?? null, upload: config.publish.auto && !values["no-upload"] };
+          s.approvals.C = { at: new Date().toISOString(), mode: "manual", hash: store.hashFiles(finalFiles(store)), override: values.override ?? null, upload: config.publish.auto && !values["no-upload"] };
         });
-        console.log(`Final cut approved${values.override ? ` with override: ${values.override}` : ""}. ${demo ? "" : store.state().approvals.C?.upload ? "It uploads by itself once it's packaged." : "It won't upload by itself."}`);
+        console.log(`${onlyShorts(store) ? "Shorts" : "Final cut"} approved${values.override ? ` with override: ${values.override}` : ""}. ${demo ? "" : store.state().approvals.C?.upload ? `Uploading by itself${onlyShorts(store) ? "" : " once it's packaged"}.` : "Nothing uploads by itself."}`);
         await run(store);
         break;
       }
@@ -359,6 +447,7 @@ async function main() {
     case "rerun": {
       const store = openVideo(arg);
       const from = values.from;
+      const NAMES = namesOf(store);
       const idx = NAMES.findIndex((s) => s === from);
       if (idx < 0) fail(`--from must be one of ${NAMES.join(", ")}`);
       store.updateState((s) => {
@@ -366,9 +455,12 @@ async function main() {
         // Asked for again: the model answers afresh.
         forgetAnswers(store, NAMES.slice(idx));
         if (values.note) (s.notes[from!] ??= []).push(values.note);
+        // Its Shorts again is no reason to go over a finished film; going back further is.
+        if (JUST_SHORTS.includes(from!) && !tutorial && !onlyShorts(store) && s.stages.package?.status === "done") s.justShorts = true;
+        else delete s.justShorts;
         // Only checkpoints at or after the re-run point need approving again.
         if (NAMES.includes("specreview") && idx <= NAMES.indexOf("specreview")) delete s.approvals.S;
-        if (idx <= NAMES.indexOf("review")) delete s.approvals.B;
+        if (NAMES.includes("review") && idx <= NAMES.indexOf("review")) delete s.approvals.B;
         if (idx <= NAMES.indexOf("final")) delete s.approvals.C;
       });
       // A film sent back by you gets its full number of repair rounds again.
@@ -395,10 +487,11 @@ async function main() {
       for (const p of ids) takes[p] = (takes[p] ?? 0) + 1;
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, JSON.stringify(takes, null, 2));
-      const from = NAMES.indexOf("voice");
+      const from = ALL.indexOf("voice");
       store.updateState((s) => {
-        for (const name of NAMES.slice(from)) delete s.stages[name];
+        for (const name of ALL.slice(from)) delete s.stages[name];
         delete s.approvals.C;
+        delete s.justShorts;
       });
       console.log(`Re-voicing ${ids.join(", ")}; every other paragraph keeps its take.`);
       await run(store);
@@ -411,15 +504,15 @@ async function main() {
         if (!ids.length) console.log("No videos yet. Start one with: npm run pipe -- new \"<topic>\"");
         for (const id of ids) {
           const st = new VideoStore(dataRoot, id).state();
-          const last = NAMES.map((s) => [s, st.stages[s]] as const).filter(([, v]) => v).at(-1);
+          const last = namesOf(new VideoStore(dataRoot, id)).map((s) => [s, st.stages[s]] as const).filter(([, v]) => v).at(-1);
           console.log(`${id}  ${last ? `${last[0]}: ${last[1]!.status}` : "not started"}`);
         }
         break;
       }
       const store = openVideo(arg);
       const st = store.state();
-      console.log(`${st.id}\nTopic: ${st.topic}${st.angleHint ? `\nAngle: ${st.angleHint}` : ""}`);
-      for (const name of NAMES) {
+      console.log(`${st.id}\nTopic: ${st.topic}${st.angleHint ? `\nAngle: ${st.angleHint}` : ""}\nAI: ${aiOf(store, config).model}`);
+      for (const name of namesOf(store)) {
         const v = st.stages[name];
         console.log(`  ${name.padEnd(10)} ${v ? `${v.status.padEnd(8)} ${v.finishedAt.slice(0, 16)}${v.message ? `  ${v.message}` : ""}` : "-"}`);
       }
@@ -460,39 +553,43 @@ async function main() {
     }
 
     case "publish": {
-      const store = openVideo(arg);
-      if (demo && !values["dry-run"]) fail("demo videos are never uploaded; add --dry-run to see the request");
-      if (!values.at) fail("give the publish time: --at next (the next free weekly slot) or --at 2027-01-10T15:00:00Z (the video uploads private and goes public then)");
-      const slots = values.at === "next" ? videoSlots(dataRoot, store.id, runConfig.publish.schedule) : null;
-      const short = values.short ? Number(positionals[2] ?? 1) : null;
-      if (short !== null && !SHORT_NUMBERS.includes(short)) fail(`--short takes the Short's number, 1 to ${SHORT_NUMBERS.length}`);
-      const at = slots ? (short ? slots.shorts[short - 1] : slots.video) : values.at!;
-      if (!at) return fail(`Short ${short} has no weekly slot (publish.schedule.shorts in config.yaml): give the time yourself`);
-      if (values.move) {
-        if (demo) fail("demo videos are never on YouTube");
-        const rec = await reschedule(store, { at, short });
-        console.log(`Goes public ${slotText(rec.publishAt)}.`);
-        break;
-      }
-      if (slots) console.log(`Next free slot: ${slotText(at)}`);
-      const ctx = buildContext(root, store, adapters(), { config: runConfig, tutorial });
-      if (short) {
-        const rec = await publishShort(ctx, short, { at, dryRun: values["dry-run"] });
-        if (rec) console.log(`Short ${short} uploaded: ${rec.url} (private, goes public ${slotText(rec.publishAt)}). In Studio, set its Related video to the long video.`);
-        break;
-      }
-      const rec = await publish(ctx, { at, thumbnail: Number(values.thumbnail ?? 1), dryRun: values["dry-run"] });
-      if (rec) {
-        console.log(`Uploaded: ${rec.url} (private, goes public ${slotText(rec.publishAt)})`);
-        console.log(`Thumbnail ${rec.thumbnail ? "set" : "NOT set"} · captions ${rec.captions ? "added" : "NOT added"} · playlist ${rec.playlist ? "added" : "none"}`);
-        console.log(`Now the Studio checklist: ${store.path("package/studio-checklist.md")}`);
-      }
+      const publishing = async () => {
+        const store = openVideo(arg);
+        if (demo && !values["dry-run"]) fail("demo videos are never uploaded; add --dry-run to see the request");
+        if (!values.at) fail("give the publish time: --at next (the next free weekly slot) or --at 2027-01-10T15:00:00Z (the video uploads private and goes public then)");
+        const slots = values.at === "next" ? videoSlots(dataRoot, store.id, runConfig.publish.schedule) : null;
+        const short = values.short ? Number(positionals[2] ?? 1) : null;
+        if (short !== null && !SHORT_NUMBERS.includes(short)) fail(`--short takes the Short's number, 1 to ${SHORT_NUMBERS.length}`);
+        const at = slots ? (short ? slots.shorts[short - 1] : slots.video) : values.at!;
+        if (!at) return fail(`Short ${short} has no weekly slot (publish.schedule.shorts in config.yaml): give the time yourself`);
+        if (values.move) {
+          if (demo) fail("demo videos are never on YouTube");
+          const rec = await reschedule(store, { at, short });
+          console.log(`Goes public ${slotText(rec.publishAt)}.`);
+          return;
+        }
+        if (slots) console.log(`Next free slot: ${slotText(at)}`);
+        const ctx = contextOf(store);
+        if (short) {
+          const rec = await publishShort(ctx, short, { at, dryRun: values["dry-run"] });
+          if (rec) console.log(`Short ${short} uploaded: ${rec.url} (private, goes public ${slotText(rec.publishAt)}). In Studio, set its Related video to the long video.`);
+          return;
+        }
+        const rec = await publish(ctx, { at, thumbnail: Number(values.thumbnail ?? 1), dryRun: values["dry-run"] });
+        if (rec) {
+          console.log(`Uploaded: ${rec.url} (private, goes public ${slotText(rec.publishAt)})`);
+          console.log(`Thumbnail ${rec.thumbnail ? "set" : "NOT set"} · captions ${rec.captions ? "added" : "NOT added"} · playlist ${rec.playlist ? "added" : "none"}`);
+          console.log(`Now the Studio checklist: ${store.path("package/studio-checklist.md")}`);
+        }
+      };
+      // One upload at a time, from choosing the slot to the end: two at once would choose the same Sunday.
+      await (values["dry-run"] ? publishing() : atYouTube(publishing));
       break;
     }
 
     case "publish-check": {
       if (demo) fail("demo videos are never on YouTube");
-      const out = await checkPublished(dataRoot, arg ? [openVideo(arg).id] : VideoStore.list(dataRoot));
+      const out = arg ? await checkPublished(dataRoot, [openVideo(arg).id]) : await syncPublished(dataRoot);
       if (!out.length) console.log("Nothing is uploaded yet.");
       for (const o of out) console.log(`${o.id}${o.short ? ` (Short ${o.short})` : ""}: ${o.record.problem ?? (o.record.public ? "public" : `private, goes public ${slotText(o.record.publishAt)}`)}  ${o.record.url}`);
       break;
@@ -523,7 +620,7 @@ ${o.report}`);
     }
 
     case "dashboard": {
-      console.log(`Dashboard: ${dashboard(dataRoot, NAMES)}`);
+      console.log(`Dashboard: ${dashboard(dataRoot, ALL)}`);
       break;
     }
 
@@ -571,7 +668,8 @@ ${o.report}`);
       fs.copyFileSync(file!, store.path(`voice/recording.${ext}`));
       if (config.voice.provider !== "recorded") console.log('Note: set voice.provider to "recorded" in config.yaml so the voice stage uses it.');
       store.updateState((s) => {
-        for (const name of NAMES.slice(NAMES.indexOf("voice"))) delete s.stages[name];
+        for (const name of ALL.slice(ALL.indexOf("voice"))) delete s.stages[name];
+        delete s.justShorts;
         delete s.approvals.C;
       });
       console.log(`Saved your recording. Aligning it to the script…`);
@@ -591,7 +689,7 @@ ${o.report}`);
     case "earth": {
       const store = openVideo(arg);
       if (!store.has("shots.json") || !store.has("voice/timings.json")) fail("this video has no pictures or narration yet; run it first");
-      const ctx = buildContext(root, store, realAdapters(config), { config });
+      const ctx = contextOf(store);
       const tasks = earthTasks(ctx);
       if (!tasks.length) {
         console.log("This video has no zooms.");
@@ -616,7 +714,8 @@ ${o.report}`);
         }
       }
       store.updateState((s) => {
-        for (const name of NAMES.slice(NAMES.indexOf("earth"))) delete s.stages[name];
+        for (const name of ALL.slice(ALL.indexOf("earth"))) delete s.stages[name];
+        delete s.justShorts;
         delete s.approvals.C;
       });
       await run(store);

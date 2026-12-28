@@ -8,7 +8,7 @@ import { stripDirections } from "../src/adapters/fish";
 import { alignWords } from "../src/core/align";
 import { loadConfig } from "../src/core/config";
 import { candidateSetup } from "../src/evals";
-import { cutMs, repeats, shortProblems, shortProps, shortRequest } from "../src/stages/shorts";
+import { cutMs, repeats, shortProblems, shortRequest } from "../src/stages/shorts";
 
 describe("music ducking", () => {
   const speech = speechSpans([
@@ -55,55 +55,36 @@ describe("Drama 3 directions", () => {
 
 describe("Shorts", () => {
   const claims = new Map([["c1", { text: "Fees were $3.3 billion.", quote: "$3.3 billion", value: 3.3 }]]);
-  const seg = (text: string, cut: "both" | "long", claims: string[] = [], shot: string | null = null) => ({ text, cut, claims, shot });
+  const seg = (text: string, cut: "both" | "long", claims: string[] = []) => ({ text, cut, claims });
   const good = {
-    segments: [seg("Northgate made $3.3 billion before you shop. How?", "both", ["c1"], "v1"), seg("Body.", "both"), seg("Extra detail.", "long"), seg("The full story is linked below.", "both")],
+    segments: [seg("Northgate made $3.3 billion before you shop. How?", "both", ["c1"]), seg("Body.", "both"), seg("Extra detail.", "long"), seg("Which is odd, for a shop.", "both")],
     title: "The fee machine",
-    onScreenHook: "Paid before you shop",
     caption: "Short caption #business",
   };
   it("accepts a well-formed draft and rejects broken ones", () => {
-    expect(shortProblems(good, claims, new Set(["v1"]), ["delve"], [])).toEqual([]);
-    const bad = { ...good, segments: [seg("It made $9 billion.", "long"), seg("Delve in.", "both"), seg("Body.", "both"), seg("See 3 more videos.", "both")] };
-    const p = shortProblems(bad, claims, new Set(["v1"]), ["delve"], []).join(" | ");
+    expect(shortProblems(good, claims, ["delve"], [])).toEqual([]);
+    const bad = { ...good, segments: [seg("It made $9 billion.", "long"), seg("Delve in.", "both"), seg("Body.", "both"), seg("See 3 more in the video linked below.", "both")] };
+    const p = shortProblems(bad, claims, ["delve"], []).join(" | ");
     expect(p).toMatch(/first segment/);
     expect(p).toMatch(/\$9/);
     expect(p).toMatch(/banned phrase "delve"/);
-    expect(p).toMatch(/pointer must not contain numbers/);
+    expect(p).toMatch(/last line must not contain numbers/);
+    expect(p).toMatch(/must not mention a link/);
   });
   it("tells a second story, not the first one again", () => {
-    const first = { n: 1, title: "The fee machine", segments: [seg("Hook.", "both", ["c1"], "v1"), seg("Body.", "both", ["c2", "c3"])] };
+    const first = { n: 1, title: "The fee machine", segments: [seg("Hook.", "both", ["c1"]), seg("Body.", "both", ["c2", "c3"])] };
     const draft = (title: string, ...segments: ReturnType<typeof seg>[]) => ({ ...good, title, segments });
-    expect(repeats(draft("Another one", seg("Hook.", "both", ["c4"], "v2"), seg("Body.", "both", ["c5", "c1"])), [first])).toEqual([]);
-    const p = repeats(draft("the fee machine", seg("Hook.", "both", ["c1"], "v1"), seg("Body.", "both", ["c2", "c5"])), [first]).join(" | ");
+    expect(repeats(draft("Another one", seg("Hook.", "both", ["c4"]), seg("Body.", "both", ["c5", "c1"])), [first])).toEqual([]);
+    const p = repeats(draft("the fee machine", seg("Hook.", "both", ["c1"]), seg("Body.", "both", ["c2", "c5"])), [first]).join(" | ");
     expect(p).toMatch(/title is the same/);
     expect(p).toMatch(/same fact as Short 1 \(c1\)/);
-    expect(p).toMatch(/same shot as Short 1 \(v1\)/);
     expect(p).toMatch(/2 of its 3 claims are already in Short 1/);
     expect(shortRequest(1, 1, [])).toBe("Write the Short.");
     expect(shortRequest(1, 2, [])).toMatch(/Short 1 of 2 .*most surprising/);
     expect(shortRequest(2, 2, [first])).toMatch(/Short 2 of 2 [\s\S]*different complete story[\s\S]*"The fee machine"[\s\S]*\[c2, c3\]/);
   });
-  it("measures cuts with pauses and re-times the long video's shots", () => {
+  it("measures cuts with pauses", () => {
     expect(cutMs([{ durationMs: 10_000 }, { durationMs: 5_000 }])).toBe(15_300);
-    const config = loadConfig(path.resolve(__dirname, ".."));
-    const shot = (id: string) => ({ id, startFrame: 0, durationInFrames: 100, heading: "h", sourceTag: null, note: "n", data: { type: "number" as const, display: "$3.3B", label: "x" } });
-    const props = shortProps(
-      { config },
-      [{ shot: "v1" }, { shot: null }, { shot: "v2" }],
-      [{ text: "Hello", startMs: 0, endMs: 400, paragraph: "s1" }, { text: "there.", startMs: 400, endMs: 900, paragraph: "s1" }],
-      [{ id: "s1", startMs: 0, endMs: 2000 }, { id: "s2", startMs: 2300, endMs: 4000 }, { id: "s3", startMs: 4300, endMs: 6000 }],
-      6000,
-      { shots: [shot("v1"), shot("v2")] } as never,
-      "Hook",
-      "Long title",
-      "short.wav",
-    );
-    expect(props.shots.map((s) => [s.id, s.startFrame])).toEqual([["v1-0", 0], ["v2-2", 129]]); // v1 carries through the shot-less segment
-    expect(props.shots[0]!.durationInFrames).toBe(129);
-    expect(props.shots.every((s) => s.heading === null && s.note === null)).toBe(true);
-    expect(props.pages[0]!.words.map((w) => w.text)).toEqual(["Hello", "there."]);
-    expect(props.pointerFrom).toBe(129);
   });
 });
 

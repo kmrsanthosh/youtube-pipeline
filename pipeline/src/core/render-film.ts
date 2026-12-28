@@ -11,6 +11,7 @@ import type { Config } from "./config";
 import { log } from "./log";
 import { ffmpeg } from "./media";
 import { renderQuality } from "./render-quality";
+import { onTheCard } from "./turns";
 
 export interface FilmJob {
   serveUrl: string;
@@ -35,7 +36,9 @@ export function filmParts(frames: number, browsers: number, longest = 1200): [nu
   return Array.from({ length: count }, (_, i) => [Math.round((i * frames) / count), Math.round(((i + 1) * frames) / count) - 1]);
 }
 
-export async function renderFilm(config: Config, job: FilmJob): Promise<void> {
+export const renderFilm = (config: Config, job: FilmJob): Promise<void> => onTheCard(() => draw(config, job));
+
+async function draw(config: Config, job: FilmJob): Promise<void> {
   const { makeCancelSignal, renderMedia } = await import("@remotion/renderer");
   const total = job.composition.durationInFrames;
   const parts = filmParts(total, config.gpu.browsers);

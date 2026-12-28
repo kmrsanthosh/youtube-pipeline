@@ -11,6 +11,7 @@ import { IsoRepublicSearch } from "../src/adapters/iso-republic";
 import { SmithsonianSearch } from "../src/adapters/smithsonian";
 import { CoverrFootage } from "../src/adapters/stock-video";
 import { loadConfig } from "../src/core/config";
+import { LiveRun } from "../src/core/progress";
 import { VideoStore } from "../src/core/store";
 import type { ImageCandidate, ImageSearch } from "../src/ports/assets";
 import { makeAssetsStage, spread } from "../src/stages/assets";
@@ -164,18 +165,19 @@ describe("a shot that found nothing while an archive was down", () => {
   const dirs: string[] = [];
   afterEach(() => dirs.splice(0).forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
   /** Three photographs; the archive fails the first `down` times "fridge" is searched for. */
-  const run = async (down: number, everFound = true) => {
+  const run = async (down: number, everFound = true, beside?: (root: string) => (c: ImageCandidate) => void) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "archives-"));
     dirs.push(root);
+    const taken = beside?.(root);
     let asked = 0;
     const flaky: ImageSearch = {
       name: "wikimedia",
       search: async (q) => {
-        if (q !== "fridge") return [found(q)];
+        if (q !== "fridge") return taken ? [found(q), found(`other ${q}`)] : [found(q)];
         if (asked++ < down) throw new Error("too busy");
         return everFound ? [found(q)] : [];
       },
-      download: async (_c, file) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, png); },
+      download: async (c, file) => { taken?.(c); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, png); },
     };
     const quiet: ImageSearch = { name: "other", search: async () => [], download: flaky.download };
     const store = VideoStore.create(root, "t", null);
@@ -189,8 +191,19 @@ describe("a shot that found nothing while an archive was down", () => {
     store.read = ((f: string, s: never) => files[f] ?? real(f, s)) as never;
     const config = loadConfig(process.cwd());
     await makeAssetsStage(() => new CombinedSearch([flaky, quiet])).run({ root: process.cwd(), dataRoot: root, config: { ...config, assets: { ...config.assets, pickByEye: false } }, store, notesFor: () => [], history: () => [] } as never);
-    return { shots: (store.readJson("shots.json") as { shots: { id: string }[] }).shots.map((s) => s.id), asked };
+    return { shots: (store.readJson("shots.json") as { shots: { id: string }[] }).shots.map((s) => s.id), asked, ...(beside ? { pictures: store.readJsonl<string>("assets/picked-now.jsonl") } : {}) };
   };
+  it("takes another picture when a film made at the same time took this one while it was choosing", async () => {
+    let end = () => {};
+    const r = await run(0, true, (root) => {
+      const other = VideoStore.create(root, "other", null);
+      const live = new LiveRun(other);
+      end = () => live.close();
+      return (c) => void (c.fingerprint === "w:shop" && other.appendJsonl("assets/picked-now.jsonl", c.fingerprint));
+    });
+    end();
+    expect(r.pictures).toEqual(["w:other shop", "w:fridge", "w:truck"]);
+  });
   it("is tried once more at the end, and goes back where it belongs", async () => {
     expect(await run(1)).toEqual({ shots: ["v1", "v2", "v3"], asked: 2 });
   });

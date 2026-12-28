@@ -406,6 +406,7 @@ def factory(s, period="1920s"):
                 for dz in (-0.02, 0.02):
                     geo.tube("Belt", [(x * 3.1, y - 0.3 * (1 if dz > 0 else -1), 4.7), (x * 4.5, y + dz * 4, 1.75)], 0.018, belt, s.coll, smooth_path=False)
             t = props.table((1.7, 0.7, 0.86), (x * 4.7, y + 1.8, 0), 90, mt.surface("worn table"), iron, s.coll)
+            t.name = "bench"  # what a scene means by it, and not the bench vice
             for n, dx in (("bench_vice_01", 0.5), ("metal_toolbox", -0.4)):
                 s.model(n, (t.location.x, t.location.y + dx, 0.86), s.rng.uniform(0, 360))
     s.model("tool_cart", (1.7, -5.4, 0), 30)

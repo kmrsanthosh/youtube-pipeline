@@ -8,6 +8,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -210,6 +211,17 @@ class OneAtATime(unittest.TestCase):
             load.turn(0, lock)
             try:
                 self.assertEqual(ask(), "busy")
+                # While it waits it says so, and stops saying so once it is its turn.
+                later = subprocess.Popen([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import load; load.turn(20, sys.argv[2], sys.argv[3])", os.path.join(HOME, "studio"), lock, d])
+                note = os.path.join(d, "waiting")
+                for _ in range(100):
+                    if os.path.exists(note):
+                        break
+                    time.sleep(0.1)
+                self.assertTrue(os.path.exists(note))
+                load._held.close()
+                self.assertEqual(later.wait(20), 0)
+                self.assertFalse(os.path.exists(note))
             finally:
                 load._held.close()
                 load._held = None

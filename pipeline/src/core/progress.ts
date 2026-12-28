@@ -18,6 +18,8 @@ export interface Live {
   progress: number | null;
   /** The last thing it logged. */
   note: string | null;
+  /** It is another film's turn (turns.ts): what this one waits for, and since when. */
+  waiting?: { for: string; since: string } | null;
   beat: string;
 }
 
@@ -45,10 +47,16 @@ export function piece(i: number, n: number): void {
   current?.piece(i, n);
 }
 
+/** The run has to wait for something another film is using. Call what it returns when the wait is over. The time isn't counted as work. */
+export function waiting(what: string): () => void {
+  return current?.wait(what) ?? (() => undefined);
+}
+
 export class LiveRun {
   private state: Live;
   private slice: [number, number] = [0, 1];
   private wrote = 0;
+  private waits = 0;
   private readonly timer: NodeJS.Timeout;
 
   constructor(private readonly store: VideoStore) {
@@ -80,6 +88,22 @@ export class LiveRun {
     if (!Number.isFinite(fraction) || !(n > 0)) return;
     this.state.progress = (i + Math.max(0, Math.min(1, fraction))) / n;
     this.write();
+  }
+
+  wait(what: string): () => void {
+    if (!this.waits++) this.state.waiting = { for: what, since: new Date().toISOString() };
+    this.write(true);
+    let over = false;
+    return () => {
+      if (over) return;
+      over = true;
+      const w = this.state.waiting;
+      if (--this.waits || !w) return;
+      // The step's clock moves on by as long as it stood still.
+      if (this.state.stageSince) this.state.stageSince = new Date(Date.parse(this.state.stageSince) + Date.now() - Date.parse(w.since)).toISOString();
+      this.state.waiting = null;
+      this.write(true);
+    };
   }
 
   /** The step is over. Only finished work is timed: a failure says nothing about how long the step takes. */

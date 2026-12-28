@@ -13,7 +13,16 @@ research → outline → script → editor → factcheck → review (checkpoint 
   → visualplan → assets → voice → earth (Google Earth zooms, if any) → scenes3d (Blender) → storyboard → sound → render → qa → final (checkpoint C)
   → package → owned → shorts → upload (private, with a publish date)
 ```
-then `analytics`, `memo`, `appeal-kit` and `dashboard` as commands. A finished film that passes every check uploads and is scheduled without waiting for you; `hold <id>` keeps one back.
+then `analytics`, `memo`, `appeal-kit` and `dashboard` as commands.
+
+You choose what is made (see "With, without or only Shorts"):
+
+```
+film and Shorts   everything above
+film alone        the same without shorts
+Shorts alone      research → shorts → final → upload
+```
+A finished film that passes every check uploads and is scheduled without waiting for you; `hold <id>` keeps one back.
 
 ## Setup
 
@@ -104,6 +113,8 @@ Other commands:
 | `status [id]` | Lists videos, or shows one video's stages |
 | `run <id> [--until outline]` | Runs or resumes a video. Finished stages whose inputs haven't changed are skipped, so re-running is free |
 | `rerun <id> --from script --note "Lead with the 2019 recall"` | Re-runs from a stage, giving the model your note |
+| `shorts <id> on` / `off` | Makes this film's Shorts, or leaves them out. Works while the film is being made |
+| `shorts <id> [--again] [--note "..."] [--no-upload]` | Makes the Shorts of a finished film and nothing else. `--again` writes and draws new ones, following your note |
 | `costs [id]` | Model spend per video and per call |
 
 ## What each video folder holds
@@ -304,6 +315,12 @@ The demo docs say "Save" but the app's button is "Save note". The explorer hits 
 - It never uploads twice. If the connection drops, it first looks for the video on your channel. Once a film is up, packaging keeps its title and description.
 - Without a sign-in it waits and says so. Demo videos are never sent.
 
+**YouTube has the last word on what is published.** The `publish.json` files only remember its last answer. The pipeline asks again at the start of every run and before it picks a publish time, and the panel asks when it opens and every half hour:
+- A date you changed in Studio, a film made public early, a rejection: taken over.
+- A video you deleted: marked as gone. It frees its weekly slot and is never uploaded again by itself. `publish <id>` still sends it if you ask. For a deleted Short the film's page offers **Make the Shorts** once more, or run `shorts <id>`: new ones take its place, and the old files keep their record as `publish.deleted.json`.
+- A finished film you uploaded by hand: found among the channel's last 50 uploads by its exact title, and linked instead of sent twice.
+- When YouTube can't be reached, the last answer stands, and the panel and the log say how old it is.
+
 ### Commands
 
 | Command | What it does |
@@ -312,7 +329,7 @@ The demo docs say "Save" but the app's button is "Save note". The explorer hits 
 | `publish <id> --at next [--thumbnail 2] [--dry-run]` | Uploads the video **private**, scheduled for the next free weekly slot (see "When to publish"; `--at 2027-01-10T15:00:00Z` picks an exact time), then sets the thumbnail, captions and playlist. `--dry-run` prints the exact request and sends nothing. It refuses to upload a video twice. |
 | `publish <id> --short --at next` | The same for its first Short, once the film is up. `--short 2` is the second |
 | `publish <id> [--short [2]] --move --at <time>` | Changes when an uploaded video goes public |
-| `publish-check [id]` | Asks YouTube about uploaded videos and saves the answer: a date changed in Studio, public, rejected, deleted |
+| `publish-check [id]` | Asks YouTube about uploaded videos and saves the answer: a date changed in Studio, public, rejected, deleted. The pipeline does this by itself when it starts |
 | `analytics [id]` | Pulls views, watch time, average percentage viewed, revenue (if monetized) and the retention curve. Every drop is traced to the sentence playing at that moment and written to `analytics/latest.md` |
 | `memo` | The weekly analyst memo (`data/memos/<date>.md`): what held viewers, where they left, and three testable changes |
 | `appeal-kit <id>` | Zips the evidence of human authorship (your approvals and edits, the drafts, sources, licenses, QA, costs) with a cover note. Use it if a monetization review starts; appeals are due within 21 days |
@@ -423,15 +440,27 @@ Tokens stay in `data/secrets/`, which git ignores. Custom thumbnails need a phon
   - `recorded`: **your own voice.** Read `outputs/teleprompter.html` in one take, then run `npm run pipe -- voice-file <id> <audio file>`. The recording is normalized and aligned word by word to the script. If it matches less than 90% of the script, the stage stops and lists what's missing or changed.
 - **Word timing:** each paragraph is voiced separately and cached, so editing one paragraph re-voices only that one. `retake <id> p7 p12` gives named paragraphs a fresh reading and keeps every other one. Voices that return no timestamps (Fish Audio, your recording) are timed with **whisper.cpp**, which runs locally and installs on first use (about 150 MB), plus a sequence alignment against the script. The narration is normalized to −14 LUFS.
 - **Transcribe-back check:** synthetic narration is transcribed and compared with the script. QA blocks the video if less than 85% was heard or a stretch of six or more words is missing (`voice/check.json`). A missing "not" or a number heard differently gets a retake, then a QA warning that quotes the words to listen for.
+- **With, without or only Shorts:** the panel asks when you start a video; in a terminal it is `new "<topic>"`, with `--no-shorts`, or with `--shorts-only [--count 1|2|3]`.
+  - While a film is being made its page has a switch, **Turn Shorts off** and **Make Shorts too**. Switched off half way through a Short, the step stops at the next safe point and keeps what is written.
+  - A finished film's page offers **Make the Shorts**. The film itself is left alone, even if prompts or code have changed since.
+  - Shorts only, on a new topic, are written straight from the research: no outline, script, film, website or newsletter. They skip checkpoint B; a check of the finished files (length, loudness, black or frozen pictures) stands in for the film's QA, and they stop for you at checkpoint C if it fails, or if you set B or C to `manual`. They take the first weekly Short slots that are free.
+  - Every Short, with a film or without, has its draft checked against the sources before it is voiced: facts by the fact checker, wording by the policy check. What was found is in `shorts/facts.json`.
 - **Shorts** (stage `shorts`, after packaging) are a different mini-story for each weekly slot, two by default, each in two cuts from one composition:
-  - **YouTube, 30–60 seconds**, with no music, because a Content ID claim on a Short over 60 seconds blocks it worldwide.
+  - **YouTube, 30–60 seconds**, because a Content ID claim on a Short over 60 seconds blocks it worldwide. The music is composed by the pipeline itself, so there is nothing to claim.
   - **TikTok and Facebook, 61–90 seconds**, since TikTok pays only from 61 seconds.
 
   How they're made:
-  - The model writes a hook, a body, extra segments for the long cut, and a pointer to the full video.
-  - The second is written knowing the first. Code sends it back if it opens on the same fact or shot, or if more than half its claims are in the first.
+  - The model writes a first line that is already the story, a body, extra segments for the long cut, and a last line that runs back into the first: a Short starts again by itself.
+  - The second is written knowing the first. Code sends it back if it opens on the same fact, or if more than half its claims are in the first.
   - Code checks every number against the claims, voices it, measures the real lengths, and asks for a revision until both cuts fit.
-  - The long video's shots are laid out again for an upright phone (`render/shots/PortraitShots.tsx`), with a two-second hook, phrase captions and a "full story" card at the end.
+  - It gets pictures of its own, made for an upright phone (`src/stages/short-look.ts`), not the long film's wide ones. A second prompt plans them: a new picture about every two to three seconds, on the word that names it. Code checks the timing, the claims and the marked words of a source (`src/checks/short-look.ts`).
+    - **3D scenes** filmed upright, up to `blender.shortScenes` (6) per Short, 1.5 to 5 seconds each, with the film's own people and rooms and closer cameras. They pass the same test pictures and review as the film's. Lifelike people that fill the picture take 5 to 22 seconds a frame on an RTX 4050 laptop, so a Short with five scenes took about three hours.
+    - Photographs and clips: upright stock first, then archive pictures large enough for a strip of them to stay sharp, or one of the film's own.
+    - A fall from space onto a place with its outline glowing, the source page under a lamp, amounts as columns, and single figures as large as the phone allows.
+  - One frame of every shot is looked at in order, together with what is heard over it. A wrong picture is replaced, moved or taken out before the scenes are filmed.
+  - The opening picture comes back over the last words and is played to its first frame, so the end runs into the beginning (`render/Short.tsx`). There is no title card and no end card.
+  - Pictures and 3D models that ask for credit are named in the Short's own description (`shorts/ledger.json`), and a Short with lifelike 3D people is marked as altered content.
+  - The study behind it: [shorts-study.md](../research_notes/shorts-study.md).
 
   Files are in `shorts/`, the second Short's in `shorts/2/`. The upload step sends the YouTube cuts after the long video; then set each one's Related video in Studio. A Short already on YouTube is never made again.
 - **License gate:** rendering stops if any shot's asset or the narration lacks a ledger record.
@@ -508,19 +537,30 @@ The rules follow [the research note](../research_notes/YouTube%20discovery/how_v
 - **Guide pages:** each one has a canonical address, a search description, link-preview tags and structured data. Once the video is published, the data includes the video with its chapters as clips, which Google can show as "key moments". `site/sitemap.xml` and `robots.txt` list every guide page. Set `links.site` to your site's address.
 - **Shorts:** titles name the subject early, and topic hashtags stay in the description.
 
+## Several films at once
+
+Start as many as you like, from the panel or in terminals, each on Claude or OpenAI. The AI is the only difference between them: prompts, effort, checks, voice, 3D and rendering are the same. Each film is a process of its own, with its own folder.
+
+- **At the same time:** research, writing, fact checks, planning, pictures, narration, thumbnails and packaging.
+- **In turns** (`src/core/turns.ts`): Blender, Earth Studio and full renders, because the graphics card's 6 GB holds only one of them. Also planning the story, so two films don't get the same structure, and uploading, so they don't get the same slot. A film says when it's waiting, and waiting never counts towards a time limit. If a run is stopped or crashes, its turn is free at once.
+- **Kept apart:** pictures (a film skips what another one is picking), borrowed 3D models, and the requests per minute that archives allow, which the films share.
+- **Time:** the 3D scenes and renders are about half of a film's time, so two films together take less than one after the other, but far more than one alone.
+- **Limits:** two films on the same AI use up its plan's limit twice as fast. One on each uses both plans.
+- **One run per film:** a second `run` of a film that is being worked on is refused.
+
 ## Changing models and prompts
 
 - **Models:** every role's model and effort live in `config.yaml`. Stages call `src/ports/llm.ts`, never a vendor SDK. Three providers:
   - `claude-code` (the default): Claude Code's headless mode on your Claude subscription (`src/adapters/claude-code.ts`).
   - `codex`: OpenAI's **GPT-6.3 Astra** through the Codex CLI's headless mode (`codex exec`) on your ChatGPT plan (`src/adapters/codex.ts`).
     - **Setup:** run `npm install -g @openai/codex`, then `codex login` once.
-    - **Switch:** `default: { provider: codex, model: gpt-6.3-astra }`. One model does all the work, fact checks included.
-    - **Effort cap:** `llm.codex.maxEffort` limits effort, because GPT-6.3 Astra offers only low and medium on ChatGPT Plus. If the plan refuses a higher effort, the call retries at medium.
-    - **How calls run:** read-only sandbox, no saved sessions, live web search only on calls that ask for it, structured answers through `--output-schema`, and images through `-i`. Costs are logged at API rates as estimates.
-    - **Not yet run against the live CLI;** it's tested against a stand-in that follows the documented output.
+    - **Use it:** for one film, pick OpenAI when you start it, or `new "<topic>" --ai codex`. For every new film, change the default in the panel, or `default: { provider: codex, model: gpt-6.3-astra }`.
+    - **Effort:** the same setting per job as Claude. If your plan refuses one, the run stops and says so instead of going on with less. `llm.codex.maxEffort` can hold it lower, which saves usage and weakens the film.
+    - **How calls run:** read-only sandbox, no saved sessions, without your own Codex settings, plugins or tools, live web search only on calls that ask for it, structured answers through `--output-schema`, and images through `-i`. Costs are logged at API rates as estimates.
+    - **When OpenAI is busy** a call is tried again up to four times. At the five-hour limit the run waits and goes on by itself, as with Claude.
   - `anthropic`: the Claude API with API credits (`src/adapters/anthropic.ts`).
 
-  The control panel's **Setup → AI model** switches between Claude and OpenAI. Whichever you pick does everything, including the fact check. The switch edits only those lines of `config.yaml`. **Setup** also saves your keys to `.env` (never shown again), and changes the music, the sound effects and each video's spending limit.
+  **One AI makes a whole film**, fact check included. It's chosen when the film is started and written to its `state.json`, so a film keeps it when it's resumed or the default changes (`src/core/ai.ts`). The control panel's **Setup → AI model** sets the default for new films and for finding topics. The switch edits only those lines of `config.yaml`. **Setup** also saves your keys to `.env` (never shown again), and changes the music, the sound effects and each video's spending limit.
 - **Prompts:** `prompts/*.md` are plain-text templates. Editing one makes the stages that use it re-run on the next `run`.
 - **Channel bible:** `bible/documentary.yaml` holds the voice rules, banned phrases, structures, title shapes and policy rules. Fill in the TODO fields in Phase 0.
 
@@ -546,7 +586,7 @@ How it works:
 ## Tests
 
 ```
-npm test            # 383 tests: checks, timing, direction, sound, formatting, licenses, alignment, ducking, Shorts, the browser and an end-to-end run
+npm test            # 533 tests: checks, timing, direction, sound, formatting, licenses, alignment, ducking, Shorts, the browser and an end-to-end run
 npm run typecheck
 ```
 
